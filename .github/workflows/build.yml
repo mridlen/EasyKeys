@@ -1,0 +1,63 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: macOS, os: macos-latest }
+          - { name: Windows, os: windows-latest }
+    env:
+      BUILD_DIR: ${{ github.workspace }}/build
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build xvfb libasound2-dev libjack-jackd2-dev \
+            libfreetype-dev libfontconfig1-dev libgl1-mesa-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+
+      - name: Configure
+        run: cmake -S . -B "${{ env.BUILD_DIR }}" -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'Linux' && '-G Ninja' || '' }}
+
+      - name: Build
+        run: cmake --build "${{ env.BUILD_DIR }}" --config Release --parallel 4
+
+      - name: Audio tests
+        if: runner.os != 'Linux'
+        run: ctest --test-dir "${{ env.BUILD_DIR }}" -C Release --output-on-failure
+
+      - name: Audio tests (virtual display)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ctest --test-dir "${{ env.BUILD_DIR }}" --output-on-failure
+
+      - name: Package
+        shell: bash
+        run: cd "$BUILD_DIR/EasyKeys_artefacts/Release" && tar -czf "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.tar.gz" *
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EasyKeys-${{ matrix.name }}
+          path: EasyKeys-${{ matrix.name }}.tar.gz
+          retention-days: 14
