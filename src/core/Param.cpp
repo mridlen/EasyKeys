@@ -73,4 +73,26 @@ Param::Spec Param::toggle (juce::String id, juce::String name, bool def)
              [] (float n) { return juce::String (n >= 0.5f ? "On" : "Off"); } };
 }
 
+Param::Spec Param::fader (juce::String id, juce::String name)
+{
+    // Linear in decibels near the top, and reaches silence at the bottom
+    auto gain = [] (float n) { return n <= 0.0f ? 0.0f : 2.0f * n * n * n; };
+    return { id, name, std::cbrt (0.5f), Kind::continuous, 0, false, gain,
+             [gain] (float n)
+             {
+                 const auto db = juce::Decibels::gainToDecibels (gain (n), -80.0f);
+                 return db <= -80.0f ? juce::String ("Silent") : (db > 0.05f ? "+" : "") + juce::String (db, 1) + " dB";
+             } };
+}
+
+Param::Spec Param::balance (juce::String id, juce::String name)
+{
+    return { id, name, 0.5f, Kind::continuous, 0, true, [] (float n) { return n * 2.0f - 1.0f; },
+             [] (float n)
+             {
+                 const auto v = juce::roundToInt ((n * 2.0f - 1.0f) * 100.0f);
+                 return v == 0 ? juce::String ("Centre") : juce::String (std::abs (v)) + (v < 0 ? " L" : " R");
+             } };
+}
+
 } // namespace ek

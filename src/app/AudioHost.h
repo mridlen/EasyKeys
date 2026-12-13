@@ -18,6 +18,12 @@ public:
         Returns an error message, or an empty string. */
     juce::String start (const juce::XmlElement* savedDevice);
 
+    /** Opens the sound card's inputs if they aren't open yet, which interrupts the sound for
+        a moment. Until this is called no microphone is touched. Returns an error message, or
+        an empty string. */
+    juce::String useInputs();
+    static constexpr int maxChannelsIn = 8;
+
     juce::AudioDeviceManager devices;
     juce::MidiKeyboardState keyboard; // on-screen keys, also lit by MIDI
 
@@ -35,6 +41,7 @@ public:
     float takePeak (int channel) { return peaks[channel].exchange (0.0f); }
     juce::StringArray connectedKeyboards() const;
     double latencyMs() const;
+    double throughLatencyMs() const; // from an input to the speakers
 
 private:
     void audioDeviceIOCallbackWithContext (const float* const*, int, float* const*, int, int,

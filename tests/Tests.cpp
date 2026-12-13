@@ -109,6 +109,69 @@ static bool waitFor (const SampleBank* b)
     return b != nullptr && b->state() == SampleBank::State::ready;
 }
 
+/** A sound card made of code: plays into nothing and hears a tone on its first input. */
+struct FakeCard final : juce::AudioIODevice
+{
+    FakeCard (bool in) : AudioIODevice ("Fake", "Fake"), hasInput (in) {}
+    juce::StringArray getOutputChannelNames() override { return { "L", "R" }; }
+    juce::StringArray getInputChannelNames() override  { return hasInput ? juce::StringArray { "Mic", "Line" } : juce::StringArray(); }
+    juce::Array<double> getAvailableSampleRates() override { return { 48000.0 }; }
+    juce::Array<int> getAvailableBufferSizes() override    { return { 128, 256 }; }
+    int getDefaultBufferSize() override                    { return 256; }
+    juce::String open (const juce::BigInteger& i, const juce::BigInteger& o, double, int b) override
+    {
+        ins = i; outs = o; ins.setRange (hasInput ? 2 : 0, 64, false); block = b;
+        return ins.isZero() || ! refuse ? juce::String() : "in use";
+    }
+    void close() override                              {}
+    bool isOpen() override                             { return true; }
+    void start (juce::AudioIODeviceCallback* c) override { callback = c; if (c != nullptr) c->audioDeviceAboutToStart (this); }
+    void stop() override                               { if (auto* c = std::exchange (callback, nullptr)) c->audioDeviceStopped(); }
+    bool isPlaying() override                          { return callback != nullptr; }
+    juce::String getLastError() override               { return {}; }
+    int getCurrentBufferSizeSamples() override         { return block; }
+    double getCurrentSampleRate() override             { return 48000.0; }
+    int getCurrentBitDepth() override                  { return 24; }
+    juce::BigInteger getActiveOutputChannels() const override { return outs; }
+    juce::BigInteger getActiveInputChannels() const override  { return ins; }
+    int getOutputLatencyInSamples() override           { return block; }
+    int getInputLatencyInSamples() override            { return block; }
+
+    /** Runs the program for a while. Returns the peak, or -1 if it isn't connected. */
+    float run (double seconds, int size = 0)
+    {
+        if (callback == nullptr) return -1.0f;
+        if (size == 0) size = block;
+        juce::AudioBuffer<float> in (2, size), out (2, size);
+        float peak = 0;
+        for (int done = 0; done < (int) (seconds * 48000.0); done += size)
+        {
+            for (int i = 0; i < size; ++i) { in.setSample (0, i, 0.25f * (float) std::sin (0.05 * clock++)); in.setSample (1, i, 0.0f); }
+            callback->audioDeviceIOCallbackWithContext (in.getArrayOfReadPointers(), ins.countNumberOfSetBits(), out.getArrayOfWritePointers(), 2, size, {});
+            peak = out.getMagnitude (0, size);
+        }
+        return peak;
+    }
+
+    static inline bool refuse = false;
+    bool hasInput;
+    int block = 256, clock = 0;
+    juce::BigInteger ins, outs;
+    juce::AudioIODeviceCallback* callback = nullptr;
+};
+
+struct FakeCards final : juce::AudioIODeviceType
+{
+    FakeCards (bool in) : AudioIODeviceType ("Fake"), input (in) {}
+    void scanForDevices() override {}
+    juce::StringArray getDeviceNames (bool wantInput) const override { return wantInput && ! input ? juce::StringArray() : juce::StringArray { "Fake" }; }
+    int getDefaultDeviceIndex (bool) const override { return 0; }
+    int getIndexOfDevice (juce::AudioIODevice* d, bool) const override { return d != nullptr ? 0 : -1; }
+    bool hasSeparateInputsAndOutputs() const override { return true; }
+    juce::AudioIODevice* createDevice (const juce::String&, const juce::String& in) override { return new FakeCard (in.isNotEmpty()); }
+    bool input;
+};
+
 int main (int argc, char** argv)
 {
     const juce::ScopedJuceInitialiser_GUI juceInit;
@@ -185,8 +248,20 @@ int main (int argc, char** argv)
         song.name = "Into Cinemas";
         view.selectLayout (1);
         save ("layouts");
+        view.addInput (AudioInput::Kind::voice);
+        view.showScreen (MainView::Screen::mixer);
+        save ("mixer");
+        view.edit (*song.inputs()[0]);
+        song.inputsLive = true;
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+        save ("input");
+        view.setSize (800, 600); save ("input-small"); view.setSize (1280, 800);
         while (view.addLayout (true) != nullptr) {}
+        view.showSplit (false);
         save ("layouts-full");
+        while (view.addInput (AudioInput::Kind::guitar) != nullptr) {}
+        view.showScreen (MainView::Screen::mixer);
+        save ("mixer-full");
         return 0;
     }
 
@@ -503,10 +578,224 @@ int main (int argc, char** argv)
         }
     }
 
+    section ("audio inputs and the song's mixer");
+    {
+        constexpr int block = 256;
+        constexpr double sr = 48000.0;
+        juce::AudioBuffer<float> in (4, block), out (2, block);
+        juce::int64 clock = 0;
+        float volume = 0.25f;
+        /** Plays the song with a low tone on input 1, half of it on input 2, and nothing on 3 and 4. */
+        const auto play = [&] (Song& s, double seconds, int channels = 4, const juce::MidiBuffer& first = {})
+        {
+            Render r;
+            static float last = 0.0f;
+            double sum = 0; int count = 0;
+            for (int b = 0; b < (int) (seconds * sr / block); ++b)
+            {
+                in.clear();
+                for (int i = 0; i < block; ++i, ++clock)
+                {
+                    const auto x = volume * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * (double) clock / sr);
+                    in.setSample (0, i, x); in.setSample (1, i, 0.5f * x);
+                }
+                s.render (out, b == 0 ? first : juce::MidiBuffer(), { in.getArrayOfReadPointers(), channels });
+                for (int i = 0; i < block; ++i)
+                {
+                    const auto x = out.getSample (0, i);
+                    if (! std::isfinite (x)) r.finite = false;
+                    r.maxStep = juce::jmax (r.maxStep, std::abs (x - last));
+                    last = x;
+                    sum += x * x; ++count;
+                }
+                r.peak = juce::jmax (r.peak, out.getMagnitude (0, block));
+                r.tail = out.getMagnitude (0, block);
+            }
+            r.rms = (float) std::sqrt (sum / juce::jmax (1, count));
+            return r;
+        };
+
+        Song s;
+        s.prepare (sr, block);
+        check (play (s, 0.2).peak == 0.0f, "without inputs nothing is heard");
+        auto* a = s.addInput (AudioInput::Kind::other);
+        check (a != nullptr && ! s.inputsLive, "a new input starts off");
+        check (play (s, 0.5).peak == 0.0f, "and silent");
+        s.inputsLive = true;
+        play (s, 0.5);
+        auto r = play (s, 0.5);
+        check (std::abs (r.tail - 0.25f) < 0.005f, "an input goes through at the level it came in: " + juce::String (r.tail));
+        const auto smooth = r.maxStep;
+
+        // Nothing here may click
+        auto& module = a->chain.input();
+        const auto gentle = [&] (const juce::String& what, float allowed = 1.6f)
+        {
+            const auto step = play (s, 0.4).maxStep;
+            check (step < smooth * allowed, what + " doesn't click: " + juce::String (step / smooth));
+        };
+        module.setSource (1); gentle ("changing the source");
+        check (std::abs (play (s, 0.1).tail - 0.125f) < 0.005f, "input 2 is heard");
+        check (module.status().isEmpty(), "with nothing to complain about");
+        module.setSource (InputModule::numMono); gentle ("changing to stereo");
+        check (std::abs (out.getMagnitude (0, 0, block) - 0.25f) < 0.005f && std::abs (out.getMagnitude (1, 0, block) - 0.125f) < 0.005f, "a stereo pair keeps its sides");
+        module.setSource (0); gentle ("going back");
+        a->param ("mute").set (1.0f); gentle ("muting");
+        check (play (s, 0.1).tail == 0.0f, "a muted input is silent");
+        a->param ("mute").set (0.0f); gentle ("unmuting");
+        s.inputsLive = false; gentle ("switching inputs off");
+        s.inputsLive = true; gentle ("switching inputs on");
+        a->param ("pan").set (0.0f); gentle ("panning");
+        check (out.getMagnitude (1, 0, block) < 1.0e-4f, "panned to one side");
+        a->param ("pan").reset(); play (s, 0.2);
+
+        module.setSource (6);
+        play (s, 0.2);
+        check (play (s, 0.1).tail < 1.0e-4f && module.status().isNotEmpty(), "a socket that isn't there is silent, and says so");
+        play (s, 0.1, 0);
+        check (module.status().contains ("Audio"), "no inputs at all: " + module.status());
+        module.setSource (0); play (s, 0.3);
+
+        module.param ("gain").set ((6.0f + 12.0f) / 60.0f); play (s, 0.3);
+        check (std::abs (play (s, 0.1).tail - 0.5f) < 0.01f, "gain of 6 dB doubles it");
+        module.param ("gain").set (12.0f / 60.0f);
+        module.param ("lowCut").set (1.0f); play (s, 0.3);
+        r = play (s, 0.1);
+        check (r.tail < 0.11f && r.tail > 0.03f, "low cut at 400 Hz holds back 220 Hz: " + juce::String (r.tail));
+        module.param ("lowCut").set (0.0f); play (s, 0.3);
+
+        module.param ("gate").set (0.5f); // opens at -50 dB
+        play (s, 0.3);
+        check (std::abs (play (s, 0.1).tail - 0.25f) < 0.005f, "an open gate changes nothing");
+        volume = 0.001f; play (s, 1.0);
+        check (play (s, 0.1).tail < 1.0e-5f, "a closed gate is silent");
+        volume = 0.25f; play (s, 0.1);
+        check (std::abs (play (s, 0.1).tail - 0.25f) < 0.005f, "and opens again");
+        module.param ("gate").set (0.0f);
+
+        module.param ("comp").set (1.0f);
+        volume = 0.9f; play (s, 0.5); const auto loud = play (s, 0.2).tail;
+        volume = 0.03f; play (s, 0.8); const auto quiet = play (s, 0.2).tail;
+        check (loud < 0.9f && quiet > 0.03f && loud / quiet < 12.0f, "the compressor narrows 30:1 to " + juce::String (loud / quiet) + ":1, loudest " + juce::String (loud));
+        module.param ("comp").set (0.0f); volume = 0.25f; play (s, 0.3);
+
+        in.clear();
+        const auto bad = std::numeric_limits<float>::quiet_NaN();
+        for (int i = 0; i < 20; ++i) in.setSample (0, i, bad);
+        s.render (out, {}, { in.getArrayOfReadPointers(), 4 });
+        check (play (s, 0.2).finite && std::abs (play (s, 0.2).tail - 0.25f) < 0.005f, "recovers from a broken sample");
+
+        // The other channels
+        for (int n = 1; n < Song::maxInputs; ++n) check (s.addInput (AudioInput::Kind::voice) != nullptr, "four inputs fit");
+        check (s.addInput (AudioInput::Kind::voice) == nullptr, "and no more");
+        juce::StringArray names; for (auto* x : s.inputs()) names.addIfNotAlreadyThere (x->name);
+        check (names.size() == 4 && s.inputs()[3]->chain.input().source() == 3, "each has its own name and socket");
+        s.inputsLive = true;
+        play (s, 0.3);
+        while (s.inputs().size() > 1) s.removeInput (*s.inputs().back());
+        play (s, 0.5); gentle ("removing inputs");
+
+        // Layouts and their levels
+        s.inputsLive = false; play (s, 0.2);
+        juce::MidiBuffer chord; for (auto n : { 48, 60, 64 }) chord.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 0);
+        s.takeKeysPeak(); s.current().takePeak();
+        const auto full = play (s, 1.0, 4, chord).rms;
+        check (full > 0.01f && s.takeKeysPeak() > 0.02f && s.current().takePeak() > 0.02f, "the keys have meters");
+        s.current().level.set (std::cbrt (0.25f)); play (s, 0.1); // half
+        const auto half = play (s, 1.0).rms;
+        s.keysLevel.set (0.0f); play (s, 0.1);
+        check (play (s, 0.2).peak == 0.0f, "the keys can be turned down to nothing");
+        check (half < full * 0.75f && half > full * 0.2f, "a layout's level: " + juce::String (half / full));
+
+        // Saving
+        auto* second = s.addLayout(); second->level.set (0.5f);
+        a = s.inputs()[0];
+        a->name = "Lead vocal"; a->param ("level").set (0.6f); module.param ("gain").set (0.4f);
+        a->chain.effectAt (3).enabled = true; a->chain.moveEffect (3, 0);
+        const auto saved = s.saveState()->toString();
+        Song t;
+        check (t.loadState (*juce::parseXML (saved)) && t.saveState()->toString() == saved, "a song remembers its inputs and mixer");
+        check (! t.inputsLive && t.inputs().size() == 1 && t.inputs()[0]->name == "Lead vocal", "but they start off");
+        t.clear();
+        check (t.inputs().empty() && t.keysLevel.get() == t.keysLevel.spec.defaultValue, "a new song has none");
+        check (! t.saveState()->toString().contains ("evel="), "levels nobody touched aren't written"); // so older songs still match their files
+
+        // Opening songs one after another while playing
+        s.inputsLive = true;
+        for (int k = 0; k < 30; ++k)
+        {
+            auto xml = juce::parseXML (saved);
+            if (k % 2 == 0) xml->removeChildElement (xml->getChildByName ("Module"), true);
+            check (s.loadState (*xml), "opens");
+            const auto p = play (s, 0.06);
+            s.sync();
+            check (p.finite && s.inputs().size() == (size_t) (k % 2), "keeps its inputs when songs change");
+        }
+        s.stopped();
+    }
+
+    section ("sound card inputs");
+    for (const auto hasInput : { true, false })
+        for (const auto refuse : { false, true })
+        {
+            FakeCard::refuse = refuse;
+            Song s; AudioHost host (s);
+            host.devices.addAudioDeviceType (std::make_unique<FakeCards> (hasInput));
+            check (host.start (nullptr).isEmpty(), "the output opens");
+            const auto card = [&] { return dynamic_cast<FakeCard*> (host.devices.getCurrentAudioDevice()); };
+            check (card() != nullptr && card()->ins.isZero(), "the microphone isn't touched until it is wanted");
+            s.addInput (AudioInput::Kind::other);
+            const auto error = host.useInputs();
+            check (error.isEmpty() == (hasInput && ! refuse), "says whether it worked: " + error);
+            check (card() != nullptr && card()->isPlaying(), "and plays on either way");
+            if (card() == nullptr) continue;
+            s.inputsLive = true;
+            const auto expected = hasInput && ! refuse ? 0.2f : 0.0f; // the master volume is 0.8
+            for (int size : { 0, 1000, 37 }) // whatever was agreed, and not
+            {
+                const auto peak = card()->run (0.3, size);
+                check (std::abs (peak - expected) < 0.03f, "the tone is heard: " + juce::String (peak) + ", expected " + juce::String (expected));
+            }
+            host.panic();
+            card()->run (0.2);
+            check (card()->run (0.1) < 1.0e-4f && ! s.inputsLive, "panic silences inputs");
+
+            AudioHost again (s); // a song that has inputs from the start
+            again.devices.addAudioDeviceType (std::make_unique<FakeCards> (hasInput));
+            check (again.start (nullptr).isEmpty() == (hasInput && ! refuse), "and they are opened at the start");
+        }
+
+    section ("inputs on screen");
+    {
+        Song song; AudioHost host (song); SongLibrary songs (temp);
+        MainView view (song, host, library, songs, nullptr);
+        view.setSize (1280, 800);
+        const auto wait = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (80); };
+        view.showScreen (MainView::Screen::mixer);
+        auto* in = view.addInput (AudioInput::Kind::voice);
+        view.edit (*in); wait();
+        const auto sound = view.selectedPart().soundName;
+        view.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+        check (view.selectedPart().soundName == sound, "arrow keys leave the hidden sound alone");
+        view.addLayout (true); wait();
+        song.select (*song.layouts()[0]); view.selectLayout (1); wait();
+        view.addPart (PartTabs::NewPart::layer); wait();
+        view.edit (*in); view.showSplit (true); wait(); view.showSplit (false);
+        view.edit (*in); view.removeInput (*in); wait();
+        check (song.inputs().empty(), "an input can be removed while its effects are on show");
+        view.showScreen (MainView::Screen::mixer);
+        for (int i = 0; i < 4; ++i) view.addInput (AudioInput::Kind::guitar);
+        while (! song.inputs().empty()) { view.removeInput (*song.inputs()[0]); wait(); }
+        for (int i = 0; i < 3; ++i) view.addLayout (false);
+        wait();
+        song.removeLayout (*song.layouts()[1]); view.selectLayout (0); wait();
+    }
+
     section ("every panel control names a real parameter");
     {
         Chain c;
-        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm() };
+        Chain forInput (Chain::Source::audioInput);
+        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &forInput.input() };
         for (int i = 0; i < c.numEffects(); ++i) all.push_back (&c.effectAt (i));
         for (auto* m : all)
         {
@@ -896,7 +1185,8 @@ int main (int argc, char** argv)
             std::thread audio ([&]
             {
                 const juce::ScopedNoDenormals fast;
-                juce::AudioBuffer<float> x (2, block);
+                juce::AudioBuffer<float> x (2, block), mic (2, block);
+                mic.clear();
                 juce::MidiBuffer m;
                 juce::Random r (1);
                 while (! stop)
@@ -904,7 +1194,8 @@ int main (int argc, char** argv)
                     m.clear();
                     m.addEvent (M::programChange (1, r.nextInt (5)), 3);
                     m.addEvent (r.nextBool() ? on (50 + r.nextInt (5)) : off (50 + r.nextInt (5)), 9);
-                    s.render (x, m);
+                    for (int i = 0; i < block; ++i) mic.setSample (0, i, r.nextFloat() * 0.2f - 0.1f);
+                    s.render (x, m, { mic.getArrayOfReadPointers(), 2 });
                     if (! std::isfinite (x.getMagnitude (0, block))) finite = false;
                 }
             });
@@ -913,6 +1204,19 @@ int main (int argc, char** argv)
             {
                 s.sync();
                 auto& c = s.current();
+                switch (r.nextInt (4))
+                {
+                    case 0: s.addInput ((AudioInput::Kind) r.nextInt (3)); break;
+                    case 1: if (! s.inputs().empty()) s.removeInput (*s.inputs()[(size_t) r.nextInt ((int) s.inputs().size())]); break;
+                    case 2: s.inputsLive = ! s.inputsLive; s.keysLevel.set (r.nextFloat()); c.level.set (r.nextFloat()); s.takeKeysPeak(); break;
+                    default:
+                        for (auto* in : s.inputs())
+                        {
+                            in->chain.input().setSource (r.nextInt (12));
+                            in->chain.input().param ("gate").set (r.nextFloat());
+                            in->takePeak(); in->chain.input().takePeak(); in->chain.input().status();
+                        }
+                }
                 switch (r.nextInt (7))
                 {
                     case 0: if (s.layouts().size() < 5) s.addLayout (&c); break;

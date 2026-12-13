@@ -35,6 +35,7 @@ std::unique_ptr<Layout> Song::make (const juce::XmlElement* state) const
     {
         l->keysplit.prepare (rate, block);
         l->keysplit.settle();
+        l->gain.reset (rate, 0.02);
     }
     return l;
 }
@@ -86,6 +87,7 @@ Layout* Song::addLayout (const Layout* toCopy)
     if (made == nullptr) return nullptr;
 
     made->name = unusedName();
+    if (toCopy != nullptr) made->level.set (toCopy->level.get());
     auto& l = publish (std::move (made));
     const auto at = indexOf (*shown) + 1;
     const juce::SpinLock::ScopedLockType lock (orderLock);
@@ -137,7 +139,55 @@ void Song::clear()
     one.push_back (make (nullptr));
     one.front()->name = "Layout 1";
     replaceAll (std::move (one), 0);
+    while (! liveInputs.empty()) removeInput (*liveInputs.back());
+    keysLevel.reset();
     name = {};
+}
+
+//==============================================================================
+AudioInput* Song::reserveInput()
+{
+    if ((int) liveInputs.size() >= maxInputs) return nullptr;
+    for (size_t i = 0; i < inputPool.size(); ++i)
+    {
+        auto& p = inputPool[i];
+        if (p != nullptr && p->state != AudioInput::State::free) continue;
+        if (p == nullptr) p = std::make_unique<AudioInput>();
+        else              p->loadState (*AudioInput().saveState()); // back to factory settings
+        if (rate > 0.0) p->prepare (rate, block);
+        visibleInputs[i] = p.get();
+        p->state = AudioInput::State::live;
+        liveInputs.push_back (p.get());
+        return p.get();
+    }
+    return nullptr; // only if many were removed within the last few milliseconds
+}
+
+AudioInput* Song::addInput (AudioInput::Kind kind)
+{
+    const juce::String base = kind == AudioInput::Kind::voice ? "Voice" : kind == AudioInput::Kind::guitar ? "Guitar" : "Input";
+    const auto taken = [this] (auto test) { return std::any_of (liveInputs.begin(), liveInputs.end(), test); };
+    auto name = base;
+    for (int i = 2; taken ([&] (auto* in) { return in->name == name; }); ++i) name = base + " " + juce::String (i);
+    int source = 0;
+    while (source < InputModule::numMono - 1 && taken ([&] (auto* in) { return in->chain.input().source() == source; })) ++source;
+
+    inputsLive = false; // whatever is plugged in, the player gets to check its level first
+    auto* in = reserveInput();
+    if (in == nullptr) return nullptr;
+    in->name = name;
+    in->chain.input().setSource (source);
+    in->setUp (kind);
+    return in;
+}
+
+void Song::removeInput (AudioInput& in)
+{
+    const auto it = std::find (liveInputs.begin(), liveInputs.end(), &in);
+    if (it == liveInputs.end()) return;
+    liveInputs.erase (it);
+    in.state = AudioInput::State::retiring;
+    if (! running) in.state = AudioInput::State::free;
 }
 
 //==============================================================================
@@ -146,18 +196,31 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
     auto xml = std::make_unique<juce::XmlElement> ("Song");
     xml->setAttribute ("format", 1);
     xml->setAttribute ("name", name);
+    // Only what differs from the default, so that songs from before the mixer still compare equal
+    const auto saveLevel = [] (juce::XmlElement& e, const char* id, const Param& p)
+    {
+        if (p.get() != p.spec.defaultValue) e.setAttribute (id, p.get());
+    };
+    saveLevel (*xml, "keysLevel", keysLevel);
     for (auto* l : order)
     {
         auto* e = xml->createNewChildElement ("Layout");
         e->setAttribute ("name", l->name);
+        saveLevel (*e, "level", l->level);
         e->addChildElement (l->keysplit.saveState().release());
     }
+    for (auto* in : liveInputs) xml->addChildElement (in->saveState().release());
     return xml;
 }
 
 bool Song::loadState (const juce::XmlElement& xml, int toSelect)
 {
     std::vector<std::unique_ptr<Layout>> made;
+    const auto level = [] (const juce::XmlElement& e, const char* id, const Param& p)
+    {
+        const auto v = (float) e.getDoubleAttribute (id, p.spec.defaultValue);
+        return std::isfinite (v) ? v : p.spec.defaultValue;
+    };
 
     if (xml.hasTagName ("Song"))
     {
@@ -167,6 +230,7 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
             auto l = k != nullptr && (int) made.size() < maxLayouts ? make (k) : nullptr;
             if (l == nullptr) return false;
             l->name = e->getStringAttribute ("name");
+            l->level.set (level (*e, "level", l->level));
             made.push_back (std::move (l));
         }
     }
@@ -178,6 +242,15 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
     if (made.empty()) return false;
 
     replaceAll (std::move (made), toSelect);
+
+    std::vector<const juce::XmlElement*> saved;
+    for (auto* e : xml.getChildWithTagNameIterator ("Module"))
+        if (e->getStringAttribute ("id") == "audioInput" && (int) saved.size() < maxInputs) saved.push_back (e);
+    if (! xml.hasTagName ("Song")) saved.clear();
+    while (liveInputs.size() > saved.size()) removeInput (*liveInputs.back());
+    for (size_t i = 0; i < saved.size(); ++i)
+        if (auto* in = i < liveInputs.size() ? liveInputs[i] : reserveInput()) in->loadState (*saved[i]);
+    keysLevel.set (level (xml, "keysLevel", keysLevel));
     name = xml.hasTagName ("Song") ? xml.getStringAttribute ("name") : juce::String();
     return true;
 }
@@ -193,8 +266,14 @@ void Song::prepare (double sampleRate, int maxBlock)
         {
             l->keysplit.prepare (rate, block);
             l->keysplit.settle();
+            l->gain.reset (rate, 0.02);
             l->awake = false;
         }
+    for (auto& in : inputPool)
+        if (in != nullptr) in->prepare (rate, block);
+    for (auto* b : { &keys, &one }) b->setSize (2, block);
+    keysGain.reset (rate, 0.02);
+    keysGain.setCurrentAndTargetValue (keysLevel.natural());
     playing = nullptr;
     running = true;
 }
@@ -204,6 +283,8 @@ void Song::stopped()
     running = false;
     for (auto& l : owned)
         if (l != nullptr) l->keysplit.stopped();
+    for (auto& in : inputPool)
+        if (in != nullptr && in->state == AudioInput::State::retiring) in->state = AudioInput::State::free;
 }
 
 void Song::activate (Layout& l, int at)
@@ -212,6 +293,7 @@ void Song::activate (Layout& l, int at)
     l.quietFor = 0;
     if (l.awake) return; // still ringing from before, and so up to date
     l.awake = true;
+    l.gain.setCurrentAndTargetValue (l.level.natural());
 
     // The wheels and pedals may have moved while it slept
     for (int c = 0; c < 120; ++c) // those above are commands, not positions
@@ -219,9 +301,12 @@ void Song::activate (Layout& l, int at)
     l.midi.addEvent (juce::MidiMessage::pitchWheel (1, bend), at);
 }
 
-void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in)
+void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, const AudioFeed& feed)
 {
     out.clear();
+    for (auto& v : visibleInputs)
+        if (auto* input = v.load()) input->renderAdding (out, feed, inputsLive);
+
     for (auto& v : visible)
         if (auto* l = v.load()) l->midi.clear();
 
@@ -260,6 +345,9 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in)
 
     const auto n = out.getNumSamples();
     const auto pedalDown = controllers[64] >= 64;
+    juce::AudioBuffer<float> all (keys.getArrayOfWritePointers(), 2, n), mine (one.getArrayOfWritePointers(), 2, n);
+    all.clear();
+    const auto raise = [] (std::atomic<float>& peak, float to) { if (to > peak.load (std::memory_order_relaxed)) peak = to; };
 
     for (auto& v : visible)
     {
@@ -268,7 +356,12 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in)
 
         if (l->awake)
         {
-            const auto loudest = l->keysplit.renderAdding (out, l->midi);
+            mine.clear();
+            const auto loudest = l->keysplit.renderAdding (mine, l->midi);
+            l->gain.setTargetValue (l->level.natural());
+            l->gain.applyGain (mine, n);
+            raise (l->peak, mine.getMagnitude (0, n));
+            for (int ch = 0; ch < 2; ++ch) all.addFrom (ch, 0, mine, ch, 0, n);
             if (l == playing || loudest > 1.0e-5f || pedalDown || l->keysplit.isKeyHeld())
                 l->quietFor = 0;
             else if ((l->quietFor += n) > (int) (rate * 3.5)) // longer than any gap between echoes
@@ -276,6 +369,11 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in)
         }
         if (! l->awake && l != playing && l->retiring) v = nullptr; // nothing may touch it after here
     }
+
+    keysGain.setTargetValue (keysLevel.natural());
+    keysGain.applyGain (all, n);
+    raise (keysPeak, all.getMagnitude (0, n));
+    for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, 0, all, ch, 0, n);
 }
 
 } // namespace ek

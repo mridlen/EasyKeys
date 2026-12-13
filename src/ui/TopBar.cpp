@@ -10,6 +10,7 @@ TopBar::TopBar (AudioHost& h) : host (h)
     save.onClick = [this] { if (onSave) onSave(); };
     audio.onClick = [this] { if (onAudioSettings) onAudioSettings(); };
     credits.onClick = [this] { if (onCredits) onCredits(); };
+    inputs.onClick = [this] { if (onInputs) onInputs(); };
     panic.onClick = [this] { host.panic(); };
     previous.setTitle ("Previous sound");
     next.setTitle ("Next sound");
@@ -26,12 +27,27 @@ TopBar::TopBar (AudioHost& h) : host (h)
     volume.onValueChange = [this] { host.masterGain = (float) volume.getValue(); if (onVolume) onVolume(); };
     showVolume();
 
-    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &save, &audio, &panic, &credits, &volume })
+    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &inputs, &save, &audio, &panic, &credits, &volume })
     {
         c->setWantsKeyboardFocus (false);
         addAndMakeVisible (c);
     }
+    inputs.setVisible (false);
+    inputs.setColour (juce::TextButton::buttonOnColourId, theme::danger);
+    inputs.setColour (juce::TextButton::textColourOnId, theme::background);
+    inputs.setTooltip ("Whether microphones and other audio inputs are heard");
     startTimerHz (30);
+}
+
+void TopBar::showInputs (bool any, bool live)
+{
+    if (any == inputs.isVisible() && live == inputsLive && inputs.getButtonText().isNotEmpty()) return;
+    inputsLive = live;
+    inputs.setButtonText (live ? "Inputs live" : "Inputs off");
+    inputs.setToggleState (live, juce::dontSendNotification);
+    inputs.setVisible (any);
+    resized();
+    repaint();
 }
 
 void TopBar::setSound (juce::String n, juce::String c, bool e)
@@ -75,6 +91,11 @@ void TopBar::resized()
     next.setBounds (r.removeFromLeft (44).withSizeKeepingCentre (44, 44));
     r.removeFromLeft (16);
     save.setBounds (r.removeFromRight (64).withSizeKeepingCentre (64, 36));
+    if (inputs.isVisible())
+    {
+        r.removeFromRight (6);
+        inputs.setBounds (r.removeFromRight (100).withSizeKeepingCentre (100, 36));
+    }
     nameArea = r.withTrimmedRight (12);
     statusArea = { 2, 32, 236, 24 };
     credits.setBounds (168, 4, 70, 28);

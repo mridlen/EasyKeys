@@ -7,7 +7,8 @@ namespace ek
 MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertiesFile* s)
     : song (k), host (h), library (l), songs (sl), settings (s), topBar (h), browser (l), layouts (k), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
-                         [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } })
+                         [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } }),
+      mixer (k)
 {
     juce::LookAndFeel::setDefaultLookAndFeel (&look);
     setLookAndFeel (&look);
@@ -17,6 +18,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     for (auto* child : std::initializer_list<juce::Component*> { &topBar, &layouts, &tabs, &browser, &keyboard })
         surface.addAndMakeVisible (child);
     surface.addChildComponent (splitView);
+    surface.addChildComponent (mixer);
 
     browser.onChoose = [this] (int i) { loadSound (i); };
     browser.onInstrument = [this] (const juce::String& name) { playInstrument (name); };
@@ -29,9 +31,14 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     layouts.onSelect = [this] (Layout& l) { selectLayout (song.indexOf (l)); };
     layouts.onAction = [this] (LayoutBar::Action a) { layoutAction (a); };
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
-    tabs.onSelect = [this] (Part& p) { select (p); };
+    layouts.onMixer = [this] { showScreen (screen == Screen::mixer ? Screen::sound : Screen::mixer); };
+    mixer.onAdd = [this] (AudioInput::Kind kind) { if (auto* in = addInput (kind)) edit (*in); };
+    mixer.onEdit = [this] (AudioInput& in) { edit (in); };
+    mixer.onRemove = [this] (AudioInput& in) { removeInput (in); };
+    topBar.onInputs = [this] { song.inputsLive = ! song.inputsLive; };
+    tabs.onSelect = [this] (Part& p) { select (p); if (screen == Screen::mixer) showSplit (false); };
     tabs.onAdd = [this] (PartTabs::NewPart where) { addPart (where); };
-    tabs.onToggleSplit = [this] { showSplit (! splitShown); };
+    tabs.onToggleSplit = [this] { showSplit (screen != Screen::keysplit); };
     splitView.onSelect = [this] (Part& p) { if (part != &p) select (p); };
     splitView.onEdit = [this] (Part& p) { select (p); showSplit (false); };
     splitView.onRemove = [this] (Part& p)
@@ -51,7 +58,11 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     topBar.showVolume();
     setSize (1280, 800);
     startTimer (1500);
-    follower = std::make_unique<Follower> ([this] { if (song.sync()) layoutsChanged(); });
+    follower = std::make_unique<Follower> ([this]
+    {
+        if (song.sync()) layoutsChanged();
+        topBar.showInputs (! song.inputs().empty(), song.inputsLive);
+    });
 }
 
 MainView::~MainView()
@@ -84,7 +95,9 @@ void MainView::resized()
     tabs.setBounds (r.removeFromTop (34));
     r.removeFromTop (8);
     splitView.setBounds (r);
+    mixer.setBounds (r);
     browser.setBounds (r.removeFromLeft (240));
+    if (inputPanel) inputPanel->setBounds (browser.getBounds());
     r.removeFromLeft (10);
     if (strip) strip->setBounds (r.removeFromTop (52));
     r.removeFromTop (8);
@@ -97,12 +110,13 @@ void MainView::show (Module& m, int page)
     panel = std::make_unique<ModulePanel> (m);
     panel->showPage (page);
     surface.addChildComponent (*panel);
-    panel->setVisible (! splitShown);
+    panel->setVisible (screen == Screen::sound);
     resized();
 }
 
 void MainView::select (Part& p)
 {
+    leaveInput();
     const auto changed = part != &p;
     part = &p;
     if (changed || strip == nullptr || ! strip->isCurrent())
@@ -110,32 +124,105 @@ void MainView::select (Part& p)
         strip = std::make_unique<ChainStrip> (p.chain);
         strip->onSelect = [this] (Module& m) { show (m); };
         surface.addChildComponent (*strip);
-        strip->setVisible (! splitShown);
+        strip->setVisible (screen == Screen::sound);
         show (p.chain.instrument());
     }
     refreshNames();
 }
 
-void MainView::showSplit (bool shouldShow)
+void MainView::showScreen (Screen s)
 {
-    splitShown = shouldShow;
-    splitView.setVisible (splitShown);
-    for (auto* c : std::initializer_list<juce::Component*> { &browser, strip.get(), panel.get() }) c->setVisible (! splitShown);
+    screen = s;
+    const auto sound = screen == Screen::sound;
+    splitView.setVisible (screen == Screen::keysplit);
+    mixer.setVisible (screen == Screen::mixer);
+    if (screen != Screen::sound && input != nullptr) select (*part); // which also leaves the input
+    if (strip) strip->setVisible (sound);
+    if (panel) panel->setVisible (sound);
+    if (inputPanel) inputPanel->setVisible (sound);
+    browser.setVisible (sound && input == nullptr);
+    layouts.setMixerShown (screen == Screen::mixer);
     refreshNames();
+}
+
+//==============================================================================
+void MainView::openInputs()
+{
+    if (! song.inputs().empty()) topBar.setProblem (host.useInputs());
+}
+
+AudioInput* MainView::addInput (AudioInput::Kind kind)
+{
+    auto* in = song.addInput (kind);
+    if (in == nullptr) return nullptr;
+    mixer.update();
+    openInputs();
+    return in;
+}
+
+void MainView::edit (AudioInput& in)
+{
+    input = &in;
+    screen = Screen::sound;
+    inputPanel = std::make_unique<InputPanel> (song, in, host);
+    inputPanel->onDone = [this] { keyboard.takeFocus(); };
+    inputPanel->onRename = [this] { refreshNames(); mixer.update(); };
+    inputPanel->onMixer = [this] { later ([] (MainView& v) { v.showScreen (Screen::mixer); }); };
+    surface.addAndMakeVisible (*inputPanel);
+    strip = std::make_unique<ChainStrip> (in.chain);
+    strip->onSelect = [this] (Module& m) { show (m); };
+    surface.addAndMakeVisible (*strip);
+    show (in.chain.instrument());
+    showScreen (Screen::sound);
+}
+
+void MainView::leaveInput()
+{
+    if (input == nullptr) return;
+    input = nullptr;
+    inputPanel = nullptr;
+    panel = nullptr;
+    strip = nullptr; // so that select() makes the part's
+    browser.setVisible (screen == Screen::sound);
+}
+
+void MainView::removeInput (AudioInput& in)
+{
+    later ([gone = &in] (MainView& v)
+    {
+        if (v.input == gone) v.select (*v.part);
+        v.song.removeInput (*gone);
+        v.mixer.update();
+    });
+}
+
+void MainView::later (std::function<void (MainView&)> f)
+{
+    juce::Component::SafePointer<MainView> self (this);
+    juce::MessageManager::callAsync ([self, f] { if (self != nullptr) f (*self); });
 }
 
 void MainView::partsChanged (Part& toSelect)
 {
     keyboard.updateParts();
-    select (toSelect);
+    if (input == nullptr) return select (toSelect);
+    part = &toSelect; // an input stays on show while the keyboard switches layouts
+    refreshNames();
 }
 
 void MainView::refreshNames()
 {
     browser.setCurrent (library.indexOf (part->soundName, part->soundCategory));
-    topBar.setSound (part->soundName, part->soundCategory + (keysplit().name.isEmpty() ? "" : ", in " + keysplit().name), part->isEdited());
-    tabs.update (part, splitShown);
+    showName();
+    tabs.update (input == nullptr ? part : nullptr, screen == Screen::keysplit);
     splitView.update (part);
+    mixer.update();
+}
+
+void MainView::showName()
+{
+    if (input != nullptr) return topBar.setSound (input->name, "Audio input", false);
+    topBar.setSound (part->soundName, part->soundCategory + (keysplit().name.isEmpty() ? "" : ", in " + keysplit().name), part->isEdited());
 }
 
 Part* MainView::addPart (PartTabs::NewPart where)
@@ -268,6 +355,7 @@ void MainView::showSongMenu (juce::Component& button)
 
 void MainView::openSong (const juce::String& name)
 {
+    leaveInput();
     if (name.isEmpty())
     {
         song.clear();
@@ -284,6 +372,7 @@ void MainView::openSong (const juce::String& name)
         cleanSong = song.saveState()->toString();
     }
     topBar.setProblem ({});
+    openInputs();
     layouts.setEdited (false);
     keyboard.takeFocus();
 }
@@ -340,6 +429,7 @@ void MainView::playInstrument (const juce::String& name)
 
 void MainView::step (int direction)
 {
+    if (input != nullptr) return; // the sounds aren't on show
     const auto& all = library.entries();
     const auto n = (int) all.size();
     auto i = library.indexOf (part->soundName, part->soundCategory);
@@ -380,7 +470,7 @@ void MainView::chooseWhatToSave()
 void MainView::askToSave (Saving what, std::function<void()> afterwards)
 {
     static constexpr const char* titles[] { "Save song", "Save keysplit", "Save sound" };
-    static constexpr const char* messages[] { "Every layout is saved, with its sounds and mixer settings.",
+    static constexpr const char* messages[] { "Every layout is saved, with its sounds, the audio inputs and the mixer.",
                                               "Every sound, its keys and its mixer settings are saved together.",
                                               "The instrument and its effects are saved together." };
     static constexpr const char* clashes[] { "You already have a song with this name.", "You already have a keysplit with this name.",
@@ -456,11 +546,12 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
 void MainView::showAudioSettings()
 {
     if (audioDialog != nullptr) { audioDialog->toFront (true); return; }
-    auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (host.devices, 0, 0, 2, 2, false, false, true, false);
-    selector->setSize (480, 300);
+    auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (host.devices, 0, song.inputs().empty() ? 0 : AudioHost::maxChannelsIn, 2, 2,
+                                                                          false, false, true, false);
+    selector->setSize (480, song.inputs().empty() ? 300 : 460);
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (selector.release());
-    o.dialogTitle = "Audio output";
+    o.dialogTitle = "Audio";
     o.dialogBackgroundColour = theme::panel;
     o.componentToCentreAround = this;
     o.useNativeTitleBar = true;
@@ -500,7 +591,7 @@ void MainView::showCredits()
 //==============================================================================
 void MainView::timerCallback()
 {
-    topBar.setSound (part->soundName, part->soundCategory + (keysplit().name.isEmpty() ? "" : ", in " + keysplit().name), part->isEdited());
+    showName();
     saveSession();
 }
 

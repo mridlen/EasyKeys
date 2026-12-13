@@ -36,7 +36,8 @@ LayoutBar::LayoutBar (Song& s) : song (s)
             if (self != nullptr && r > 0) self->act (actions[r - 1]);
         });
     };
-    for (auto* b : { &songButton, &add, &options }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    mixer.onClick = [this] { if (onMixer) onMixer(); };
+    for (auto* b : { &songButton, &add, &options, &mixer }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
 }
 
 void LayoutBar::update()
@@ -55,7 +56,7 @@ void LayoutBar::setEdited (bool e)
 juce::Rectangle<int> LayoutBar::tab (int i) const
 {
     const auto n = (int) song.layouts().size();
-    const auto w = juce::jmin (150, (getWidth() - 250 - 82 - 76) / n);
+    const auto w = juce::jmin (150, (getWidth() - 250 - 82 - 76 - 134) / n);
     return juce::Rectangle<int> (250 + i * w, 0, w, getHeight()).withTrimmedRight (4);
 }
 
@@ -70,7 +71,8 @@ void LayoutBar::resized()
 {
     songButton.setBounds (0, 0, 240, getHeight());
     add.setBounds (tab ((int) song.layouts().size() - 1).getRight() + 4, 0, 78, getHeight());
-    options.setBounds (getWidth() - 70, 0, 70, getHeight());
+    mixer.setBounds (getWidth() - 128, 0, 128, getHeight());
+    options.setBounds (mixer.getX() - 76, 0, 70, getHeight());
 }
 
 void LayoutBar::mouseDown (const juce::MouseEvent& e)
@@ -97,6 +99,11 @@ void LayoutBar::paint (juce::Graphics& g)
         const auto number = juce::String (i + 1);
         g.setColour (playing ? theme::background.withAlpha (0.65f) : theme::dim);
         g.setFont (theme::label (15.0f, true));
+        if (r.getWidth() < 60) // no room for a name
+        {
+            g.drawText (number, r, juce::Justification::centred);
+            continue;
+        }
         g.drawText (number, inner.removeFromLeft (number.length() > 1 ? 18 : 12), juce::Justification::centredLeft);
         g.setColour (playing ? theme::background : theme::text);
         g.setFont (theme::body (15.5f, true));

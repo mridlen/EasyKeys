@@ -7,18 +7,21 @@ namespace ek
 class ObxfModule;
 class SamplerModule;
 class FmModule;
+class InputModule;
 
-/** An instrument followed by effects, in an order the player can change while playing. */
+/** An instrument or audio input followed by effects, in an order the player can change while playing. */
 class Chain
 {
 public:
-    Chain();
+    enum class Source { instrument, audioInput };
+    explicit Chain (Source = Source::instrument);
 
     /** The instrument that is in use. The others stay ready, with their own settings. */
     Module& instrument() const noexcept                 { return *instruments[(size_t) current.load()]; }
     ObxfModule& synth() const noexcept;
     SamplerModule& sampler() const noexcept;
     FmModule& fm() const noexcept;
+    InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     void use (Module& instrument);
 
     int numEffects() const noexcept                     { return (int) effects.size(); }

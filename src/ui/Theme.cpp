@@ -50,7 +50,8 @@ juce::Typeface::Ptr LookAndFeel::getTypefaceForFont (const juce::Font& f)
 void LookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down)
 {
     const auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-    g.setColour (down ? theme::line : over ? theme::raised.brighter (0.12f) : theme::raised);
+    const auto usual = b.getToggleState() ? b.findColour (juce::TextButton::buttonOnColourId) : theme::raised;
+    g.setColour (down ? theme::line : over ? usual.brighter (0.12f) : usual);
     g.fillRoundedRectangle (r, theme::corner);
 }
 

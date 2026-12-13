@@ -30,20 +30,8 @@ Part::Part() : Module ({ "part", "Part", {}, 0xffffffff, true })
     octave = &add (stepSpec ("octave", "Octave", 4));
     semitones = &add (stepSpec ("semitones", "Semitones", 12));
 
-    // The fader is linear in decibels near the top and reaches silence at the bottom
-    auto gain = [] (float n) { return n <= 0.0f ? 0.0f : 2.0f * n * n * n; };
-    level = &add ({ "level", "Level", std::cbrt (0.5f), Param::Kind::continuous, 0, false, gain,
-                    [gain] (float n)
-                    {
-                        const auto db = juce::Decibels::gainToDecibels (gain (n), -80.0f);
-                        return db <= -80.0f ? juce::String ("Silent") : (db > 0.05f ? "+" : "") + juce::String (db, 1) + " dB";
-                    } });
-    pan = &add ({ "pan", "Pan", 0.5f, Param::Kind::continuous, 0, true, [] (float n) { return n * 2.0f - 1.0f; },
-                  [] (float n)
-                  {
-                      const auto v = juce::roundToInt ((n * 2.0f - 1.0f) * 100.0f);
-                      return v == 0 ? juce::String ("Centre") : juce::String (std::abs (v)) + (v < 0 ? " L" : " R");
-                  } });
+    level = &add (Param::fader ("level", "Level"));
+    pan = &add (Param::balance ("pan", "Pan"));
     mute = &add (Param::toggle ("mute", "Mute", false));
     solo = &add (Param::toggle ("solo", "Solo", false));
     pedal = &add (Param::toggle ("pedal", "Sustain pedal", true));

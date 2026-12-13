@@ -17,6 +17,10 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   pan, octave, semitones, mute, solo and sustain pedal switch
 - Songs with up to 16 layouts, switched from the screen, with `Page Up`/`Page Down` or `1` to `9`,
   or by MIDI program changes; held notes keep their sound
+- Up to four audio inputs in a song, for voice or guitar, each with gain, low cut, gate, compressor
+  and the same effects as the keys. They start switched off, and no microphone is opened before
+  a song has an input
+- A song mixer for the inputs, the keys and the level of each layout
 - Save your own sounds (instrument and effects together) and keysplits; the session is restored on restart
 
 Computer keys: `A W S E D F ...` play notes, left/right change sound, `Esc` silences everything, `Ctrl+S` saves.
@@ -63,7 +67,7 @@ programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
 
 | Folder | Contents |
 |---|---|
-| `src/core` | `Param`, `Module` (base of every built-in), `Chain` (instrument + effects), `Part` and `Keysplit` |
+| `src/core` | `Param`, `Module` (base of every built-in), `Chain` (instrument + effects), `Part` and `Keysplit`, `AudioInput`, `Song` |
 | `src/instruments`, `src/effects` | the built-ins |
 | `src/library` | factory and user sounds |
 | `src/app` | audio/MIDI devices, `main` |

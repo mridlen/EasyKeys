@@ -42,15 +42,17 @@ set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON
 
 # ---- Everything except main() ----------------------------------------------
 add_library(easykeys_core STATIC
-    src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp src/core/Song.cpp
+    src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp
+    src/core/AudioInput.cpp src/core/Song.cpp
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
-    src/effects/Effects.cpp
+    src/effects/Effects.cpp src/effects/InputModule.cpp
     src/library/PatchLibrary.cpp src/library/SongLibrary.cpp
     src/app/AudioHost.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
-    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/PartTabs.cpp src/ui/SplitView.cpp src/ui/MainView.cpp
+    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/PartTabs.cpp src/ui/SplitView.cpp
+    src/ui/SongMixer.cpp src/ui/InputPanel.cpp src/ui/MainView.cpp
     third_party/mts-esp/libMTSClient.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc
     third_party/msfa/fm_op_kernel.cc third_party/msfa/freqlut.cc third_party/msfa/lfo.cc third_party/msfa/pitchenv.cc
@@ -65,7 +67,7 @@ target_link_libraries(easykeys_core
 target_compile_definitions(easykeys_core PUBLIC
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0
         JUCE_APPLICATION_NAME_STRING="EasyKeys" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}"
-        JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_MODAL_LOOPS_PERMITTED=0
+        JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_MODAL_LOOPS_PERMITTED=1
         $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>
         $<$<PLATFORM_ID:Linux>:JUCE_JACK=1 JUCE_ALSA=1>
         FMT_HEADER_ONLY=1

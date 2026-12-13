@@ -2,11 +2,13 @@
 
 #include "ChainStrip.h"
 #include "CreditsView.h"
+#include "InputPanel.h"
 #include "KeyboardBar.h"
 #include "LayoutBar.h"
 #include "ModulePanel.h"
 #include "PartTabs.h"
 #include "PatchBrowser.h"
+#include "SongMixer.h"
 #include "SplitView.h"
 #include "TopBar.h"
 #include "../library/SongLibrary.h"
@@ -32,7 +34,12 @@ public:
     void playInstrument (const juce::String& name); // with the sound it last had
     void show (Module&, int page = 0);
     void select (Part&);
-    void showSplit (bool);
+    enum class Screen { sound, keysplit, mixer };
+    void showScreen (Screen);
+    void showSplit (bool b) { showScreen (b ? Screen::keysplit : Screen::sound); }
+    AudioInput* addInput (AudioInput::Kind);
+    void edit (AudioInput&); // shows its effects
+    void removeInput (AudioInput&);
     Part* addPart (PartTabs::NewPart);
     void selectLayout (int index);
     Layout* addLayout (bool copyCurrent);
@@ -63,6 +70,10 @@ private:
     void closeDialog();
     void partsChanged (Part& toSelect);
     void refreshNames();
+    void showName();
+    void leaveInput();
+    void openInputs();
+    void later (std::function<void (MainView&)>); // for buttons that delete themselves by what they do
     void showAudioSettings();
     void showCredits();
     void importCartridges();
@@ -85,9 +96,12 @@ private:
     std::unique_ptr<ModulePanel> panel;
     KeyboardBar keyboard;
     SplitView splitView;
+    SongMixer mixer;
+    std::unique_ptr<InputPanel> inputPanel;
 
     Part* part = nullptr; // the one being worked on
-    bool splitShown = false;
+    AudioInput* input = nullptr; // shown in place of the part, if any
+    Screen screen = Screen::sound;
     juce::String cleanSong; // as it is in its file
     juce::StringArray menuSongs;
     std::unique_ptr<juce::AlertWindow> dialog;

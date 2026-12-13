@@ -1,5 +1,6 @@
 #include "Chain.h"
 #include "../effects/Effects.h"
+#include "../effects/InputModule.h"
 #include "../instruments/FmModule.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/SamplerModule.h"
@@ -7,18 +8,25 @@
 namespace ek
 {
 
-Chain::Chain()
+Chain::Chain (Source source)
 {
-    instruments.push_back (std::make_unique<ObxfModule>());
-    instruments.push_back (std::make_unique<SamplerModule>());
-    instruments.push_back (std::make_unique<FmModule>());
+    if (source == Source::audioInput)
+    {
+        instruments.push_back (std::make_unique<InputModule>());
+    }
+    else
+    {
+        instruments.push_back (std::make_unique<ObxfModule>());
+        instruments.push_back (std::make_unique<SamplerModule>());
+        instruments.push_back (std::make_unique<FmModule>());
+    }
 
     effects.push_back (createDrive());
     effects.push_back (createEq());
     effects.push_back (createChorus());
     effects.push_back (createDelay());
     effects.push_back (createReverb());
-    for (auto& e : effects) e->enabled = e->info.id == "reverb";
+    for (auto& e : effects) e->enabled = source == Source::instrument && e->info.id == "reverb";
 
     std::vector<int> natural;
     for (int i = 0; i < numEffects(); ++i) natural.push_back (i);
@@ -28,8 +36,8 @@ Chain::Chain()
 
 ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&> (*instruments[0]); }
 SamplerModule& Chain::sampler() const noexcept { return static_cast<SamplerModule&> (*instruments[1]); }
-
 FmModule& Chain::fm() const noexcept           { return static_cast<FmModule&> (*instruments[2]); }
+InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 void Chain::use (Module& m)
 {

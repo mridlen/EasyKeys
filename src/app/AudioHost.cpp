@@ -30,8 +30,28 @@ juce::String AudioHost::start (const juce::XmlElement* saved)
 
     openAllKeyboards();
     devices.addAudioCallback (this);
-    return devices.getCurrentAudioDevice() != nullptr ? juce::String()
-                                                      : error.isNotEmpty() ? error : "No sound output was found.";
+    if (devices.getCurrentAudioDevice() == nullptr) return error.isNotEmpty() ? error : "No sound output was found.";
+    return song.inputs().empty() ? juce::String() : useInputs();
+}
+
+juce::String AudioHost::useInputs()
+{
+    const auto open = [this]
+    {
+        auto* d = devices.getCurrentAudioDevice();
+        return d != nullptr && ! d->getActiveInputChannels().isZero();
+    };
+    if (devices.getCurrentAudioDevice() == nullptr || open()) return {}; // without a device, start() will see to it
+
+    const auto before = devices.getAudioDeviceSetup();
+    auto setup = before;
+    setup.inputDeviceName = {}; // the default, or another that can run along with the output
+    setup.useDefaultInputChannels = true;
+    auto error = devices.initialise (maxChannelsIn, 2, nullptr, false, {}, &setup);
+    if (open()) return {};
+
+    if (devices.getCurrentAudioDevice() == nullptr) devices.initialise (0, 2, nullptr, false, {}, &before); // keep playing without
+    return error.isNotEmpty() ? "The audio input can't be opened: " + error : "No audio input was found";
 }
 
 void AudioHost::openAllKeyboards()
@@ -55,6 +75,14 @@ double AudioHost::latencyMs() const
         return 1000.0 * juce::jmax (d->getOutputLatencyInSamples(), d->getCurrentBufferSizeSamples())
                / d->getCurrentSampleRate();
     return 0.0;
+}
+
+double AudioHost::throughLatencyMs() const
+{
+    auto* d = devices.getCurrentAudioDevice();
+    if (d == nullptr) return 0.0;
+    const auto in = juce::jmax (d->getInputLatencyInSamples(), d->getCurrentBufferSizeSamples());
+    return latencyMs() + 1000.0 * in / d->getCurrentSampleRate();
 }
 
 //==============================================================================
@@ -81,7 +109,11 @@ void AudioHost::sendModWheel (float v)
     send (juce::MidiMessage::controllerEvent (1, 1, juce::jlimit (0, 127, juce::roundToInt (v * 127.0f))));
 }
 
-void AudioHost::panic() { panicRequested = true; }
+void AudioHost::panic()
+{
+    panicRequested = true;
+    song.inputsLive = false; // a howling microphone is a reason to panic, too
+}
 
 void AudioHost::track (const juce::MidiMessage& m)
 {
@@ -112,7 +144,7 @@ void AudioHost::audioDeviceStopped()
     song.stopped();
 }
 
-void AudioHost::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int numSamples,
+void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
                                                   const juce::AudioIODeviceCallbackContext&)
 {
     const juce::ScopedNoDenormals noDenormals;
@@ -143,16 +175,19 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const*, int, floa
     {
         const auto n = juce::jmin (numSamples - done, buffer.getNumSamples());
         juce::AudioBuffer<float> part (buffer.getArrayOfWritePointers(), 2, n);
+        const float* heard[maxChannelsIn] {};
+        const AudioFeed feed { heard, juce::jmin (numIn, maxChannelsIn) };
+        for (int ch = 0; ch < feed.count; ++ch) heard[ch] = in[ch] != nullptr ? in[ch] + done : nullptr;
 
         if (n == numSamples)
         {
-            song.render (part, midi);
+            song.render (part, midi, feed);
         }
         else
         {
             juce::MidiBuffer slice;
             slice.addEvents (midi, done, n, -done);
-            song.render (part, slice);
+            song.render (part, slice, feed);
         }
 
         auto* l = part.getWritePointer (0);

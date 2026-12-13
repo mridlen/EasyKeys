@@ -41,57 +41,6 @@ private:
     juce::String name;
     ParamWatcher watcher;
 };
-
-/** Level fader with the part's meter inside its track. */
-class Fader final : public juce::Slider
-{
-public:
-    Fader (Param& p, juce::Colour c)
-        : Slider (LinearVertical, NoTextBox), param (p), accent (c),
-          watcher ({ &p }, [this] { setValue (param.get(), juce::dontSendNotification); repaint(); })
-    {
-        setRange (0.0, 1.0);
-        setValue (p.get(), juce::dontSendNotification);
-        setDoubleClickReturnValue (true, p.spec.defaultValue);
-        setWantsKeyboardFocus (false);
-        setTitle (p.spec.name);
-        textFromValueFunction = [this] (double v) { return param.spec.toText ((float) v); };
-        onValueChange = [this] { param.set ((float) getValue()); };
-    }
-
-    void showLevel (float peak)
-    {
-        const auto now = juce::jmax ((juce::Decibels::gainToDecibels (peak, -60.0f) + 60.0f) / 60.0f, level - 0.03f, 0.0f);
-        if (now != level) { level = now; repaint(); }
-    }
-
-    void paint (juce::Graphics& g) override
-    {
-        auto r = getLocalBounds().toFloat();
-        g.setFont (theme::label (13.5f));
-        g.setColour (theme::dim);
-        g.drawText (param.text(), r.removeFromBottom (17.0f), juce::Justification::centred);
-
-        const auto track = r.withSizeKeepingCentre (8.0f, r.getHeight() - 14.0f);
-        g.setColour (theme::background);
-        g.fillRoundedRectangle (track, 4.0f);
-        g.setColour (accent);
-        g.fillRoundedRectangle (track.withTop (track.getBottom() - track.getHeight() * juce::jmin (1.0f, level)), 4.0f);
-
-        const auto y = (float) getPositionOfValue (getValue());
-        const auto grip = juce::Rectangle<float> (34.0f, 16.0f).withCentre ({ track.getCentreX(), juce::jlimit (track.getY(), track.getBottom(), y) });
-        g.setColour (theme::line.brighter (isMouseOverOrDragging() ? 0.3f : 0.15f));
-        g.fillRoundedRectangle (grip, 3.5f);
-        g.setColour (theme::text);
-        g.fillRect (grip.withSizeKeepingCentre (24.0f, 2.0f));
-    }
-
-private:
-    Param& param;
-    juce::Colour accent;
-    ParamWatcher watcher;
-    float level = 0.0f;
-};
 } // namespace
 
 //==============================================================================

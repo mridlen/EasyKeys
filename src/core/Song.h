@@ -1,5 +1,6 @@
 #pragma once
 
+#include "AudioInput.h"
 #include "Keysplit.h"
 
 namespace ek
@@ -11,6 +12,8 @@ class Layout final
 public:
     juce::String name; // message thread only
     Keysplit keysplit;
+    Param level { Param::fader ("level", "Level") }; // in the song's mixer
+    float takePeak() { return peak.exchange (0.0f); }
 
 private:
     friend class Song;
@@ -20,10 +23,13 @@ private:
     // Audio thread
     bool awake = false;
     int quietFor = 0;
+    juce::SmoothedValue<float> gain;
+    std::atomic<float> peak { 0.0f };
     juce::MidiBuffer midi;
 };
 
-/** Layouts to step through while performing.
+/** Layouts to step through while performing, audio inputs that play along with all of them,
+    and the mixer for both.
 
     Every layout is loaded and ready, so switching is immediate. Keys that are down when it
     happens keep the sound they were played with until they are let go, and echoes ring out.
@@ -31,7 +37,7 @@ private:
 class Song final
 {
 public:
-    static constexpr int maxLayouts = 16;
+    static constexpr int maxLayouts = 16, maxInputs = 4;
 
     Song();
 
@@ -52,9 +58,20 @@ public:
     void removeLayout (Layout&); // the last one stays
     void moveLayout (Layout&, int newIndex);
 
+    const std::vector<AudioInput*>& inputs() const noexcept { return liveInputs; }
+    AudioInput* addInput (AudioInput::Kind); // null when there are as many as fit
+    void removeInput (AudioInput&);
+
+    /** Inputs are only heard while this is on. Not saved: a microphone near the speakers can
+        howl, so it is for the player to say when. */
+    std::atomic<bool> inputsLive { false };
+
+    Param keysLevel { Param::fader ("keys", "Keys") }; // every layout
+    float takeKeysPeak() { return keysPeak.exchange (0.0f); }
+
     /** Clears the buffer and fills it with the mix. MIDI program changes pick a layout by its
         position. Audio thread. */
-    void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&);
+    void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&, const AudioFeed& = {});
     void prepare (double sampleRate, int maxBlock);
     void stopped();
 
@@ -71,12 +88,18 @@ private:
     void freeRetired();
     juce::String unusedName() const;
     void activate (Layout&, int samplePosition);
+    AudioInput* reserveInput();
 
     // The audio thread clears the visible pointer of a retiring layout once it has rung out.
     // After that it never looks at it again, and the message thread deletes it.
     static constexpr int numSlots = maxLayouts * 4;
     std::array<std::unique_ptr<Layout>, numSlots> owned;
     std::array<std::atomic<Layout*>, numSlots> visible {};
+
+    // Kept for reuse and never deleted, like the parts of a keysplit
+    std::array<std::unique_ptr<AudioInput>, maxInputs * 2> inputPool;
+    std::array<std::atomic<AudioInput*>, maxInputs * 2> visibleInputs {};
+    std::vector<AudioInput*> liveInputs;
 
     // Held for a few instructions at a time. The audio thread only ever tries it, when a
     // program change arrives, and tries again in the next block if that fails.
@@ -90,6 +113,9 @@ private:
     int pendingProgram = -1;
     std::array<int, 128> controllers; // as last sent, on any channel; -1 if never
     int bend = 8192;
+    juce::AudioBuffer<float> keys, one;
+    juce::SmoothedValue<float> keysGain;
+    std::atomic<float> keysPeak { 0.0f };
 
     double rate = 0.0;
     int block = 0;

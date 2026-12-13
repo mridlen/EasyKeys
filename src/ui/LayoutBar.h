@@ -18,9 +18,11 @@ public:
     std::function<void (Layout&)> onSelect;
     std::function<void (Action)> onAction; // about the current layout
     std::function<void (juce::Component&)> onSongMenu;
+    std::function<void()> onMixer;
 
     void update(); // after anything here has changed
     void setEdited (bool);
+    void setMixerShown (bool shown) { mixer.setButtonText (shown ? "Back to sound" : "Song mixer"); }
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
@@ -34,7 +36,7 @@ private:
 
     Song& song;
     bool edited = false;
-    juce::TextButton songButton, add { "+ Layout" }, options { "Options" };
+    juce::TextButton songButton, add { "+ Layout" }, options { "Options" }, mixer { "Song mixer" };
 };
 
 } // namespace ek

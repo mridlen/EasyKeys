@@ -44,7 +44,7 @@ public:
             g.drawText (module.info.name, text.removeFromTop (getHeight() / 2 + 5), juce::Justification::bottomLeft);
             g.setColour (theme::dim);
             g.setFont (theme::label (14.5f));
-            g.drawText ("Instrument", text.removeFromTop (19), juce::Justification::topLeft);
+            g.drawText (module.info.id == "input" ? "Audio input" : "Instrument", text.removeFromTop (19), juce::Justification::topLeft);
         }
         else
         {
