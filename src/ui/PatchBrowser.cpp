@@ -61,6 +61,11 @@ private:
 
 PatchBrowser::PatchBrowser (PatchLibrary& l) : library (l)
 {
+    instruments.setTitle ("Instrument");
+    instruments.setWantsKeyboardFocus (false);
+    instruments.onChange = [this] { chooseInstrument(); };
+    addAndMakeVisible (instruments);
+
     search.setTextToShowWhenEmpty ("Search sounds", theme::dim);
     search.setFont (theme::body (15.5f));
     search.setIndents (9, 7);
@@ -79,7 +84,42 @@ PatchBrowser::PatchBrowser (PatchLibrary& l) : library (l)
     refresh();
 }
 
-void PatchBrowser::refresh() { rebuild(); }
+void PatchBrowser::refresh()
+{
+    const auto chosen = instruments.getText();
+    instruments.clear (juce::dontSendNotification);
+    instruments.addItem ("All instruments", 1);
+    instruments.addSeparator();
+    instruments.addItemList (library.instruments(), 2);
+    const auto i = library.instruments().indexOf (chosen);
+    instruments.addSeparator();
+    instruments.addItem ("Import DX7 sounds...", importId);
+    chosenId = i >= 0 ? i + 2 : 1;
+    instruments.setSelectedId (chosenId, juce::dontSendNotification);
+    rebuild();
+}
+
+bool PatchBrowser::lists (int entry) const
+{
+    return instruments.getSelectedId() <= 1 || library.entries()[(size_t) entry].instrument == instruments.getText();
+}
+
+void PatchBrowser::chooseInstrument()
+{
+    if (instruments.getSelectedId() == importId) // an action, not a choice
+    {
+        instruments.setSelectedId (chosenId, juce::dontSendNotification);
+        if (onImport) onImport();
+        return;
+    }
+    chosenId = instruments.getSelectedId();
+    search.clear();
+    rebuild();
+    const auto here = juce::isPositiveAndBelow (current, (int) library.entries().size()) && lists (current);
+    if (here) setCurrent (current);
+    else if (instruments.getSelectedId() > 1 && onInstrument) onInstrument (instruments.getText());
+    if (onDone) onDone();
+}
 
 void PatchBrowser::rebuild()
 {
@@ -91,6 +131,7 @@ void PatchBrowser::rebuild()
     {
         for (size_t i = 0; i < all.size(); ++i)
         {
+            if (! lists ((int) i)) continue;
             const auto text = all[i].name + " " + all[i].category;
             if (std::all_of (words.begin(), words.end(), [&] (auto& w) { return text.containsIgnoreCase (w); }))
                 rows.push_back ({ (int) i, all[i].category, 0 });
@@ -102,10 +143,11 @@ void PatchBrowser::rebuild()
         {
             const auto category = all[i].category;
             auto end = i;
-            while (end < all.size() && all[end].category == category) ++end;
-            rows.push_back ({ -1, category, (int) (end - i) });
+            int count = 0;
+            for (; end < all.size() && all[end].category == category; ++end) count += lists ((int) end);
+            if (count > 0) rows.push_back ({ -1, category, count });
             if (category == openCategory)
-                for (auto k = i; k < end; ++k) rows.push_back ({ (int) k, {}, 0 });
+                for (auto k = i; k < end; ++k) if (lists ((int) k)) rows.push_back ({ (int) k, {}, 0 });
             i = end;
         }
     }
@@ -116,7 +158,19 @@ void PatchBrowser::rebuild()
 
 void PatchBrowser::setCurrent (int entry)
 {
+    const auto changed = current != entry;
     current = entry;
+    if (changed && juce::isPositiveAndBelow (entry, (int) library.entries().size()) && (! started || ! lists (entry)))
+    {
+        // Always show what is being played. "All" stays, once it has been chosen.
+        if (const auto i = library.instruments().indexOf (library.entries()[(size_t) entry].instrument); i >= 0)
+        {
+            chosenId = i + 2;
+            instruments.setSelectedId (chosenId, juce::dontSendNotification);
+            started = true;
+            rebuild();
+        }
+    }
     if (juce::isPositiveAndBelow (entry, (int) library.entries().size()) && search.isEmpty())
     {
         openCategory = library.entries()[(size_t) entry].category;
@@ -177,7 +231,7 @@ void PatchBrowser::paint (juce::Graphics& g)
     {
         g.setColour (theme::dim);
         g.setFont (theme::body (15.0f));
-        g.drawFittedText ("No sound has that name.\nPress Esc to see them all.", getLocalBounds().withTrimmedTop (60).removeFromTop (60),
+        g.drawFittedText ("No sound here has that name.\nPress Esc to see them all.", getLocalBounds().withTrimmedTop (100).removeFromTop (60),
                           juce::Justification::centred, 2);
     }
 }
@@ -185,6 +239,8 @@ void PatchBrowser::paint (juce::Graphics& g)
 void PatchBrowser::resized()
 {
     auto r = getLocalBounds().reduced (8);
+    instruments.setBounds (r.removeFromTop (36));
+    r.removeFromTop (6);
     search.setBounds (r.removeFromTop (34));
     r.removeFromTop (6);
     list.setBounds (r);

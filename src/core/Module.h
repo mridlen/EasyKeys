@@ -17,7 +17,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope };
+    enum class Type { none, curve, envelope, picture };
 
     Type type = Type::none;
 
@@ -25,6 +25,9 @@ struct Graph
     std::function<float (float)> curve;
     juce::String dragX, dragY;
     bool bipolar = false; // fill from the centre line rather than from the bottom
+
+    // picture: whatever it draws. Dragging works as for a curve.
+    std::function<void (juce::Graphics&, juce::Rectangle<float>)> picture;
 
     // envelope: attack, decay, sustain, release parameter ids
     juce::StringArray adsr;

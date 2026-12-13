@@ -44,13 +44,17 @@ set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON
 add_library(easykeys_core STATIC
     src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp src/core/Song.cpp
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/Samples.cpp
+    src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/effects/Effects.cpp
     src/library/PatchLibrary.cpp src/library/SongLibrary.cpp
     src/app/AudioHost.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
     src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/PartTabs.cpp src/ui/SplitView.cpp src/ui/MainView.cpp
-    third_party/mts-esp/libMTSClient.cpp)
+    third_party/mts-esp/libMTSClient.cpp
+    third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc
+    third_party/msfa/fm_op_kernel.cc third_party/msfa/freqlut.cc third_party/msfa/lfo.cc third_party/msfa/pitchenv.cc
+    third_party/msfa/porta.cpp third_party/msfa/sin.cc)
 
 # JUCE's documented pattern for static libraries: modules are compiled in here once,
 # and only include paths and definitions are passed on to the executables.
@@ -79,7 +83,9 @@ add_library(obxf_engine INTERFACE)
 target_include_directories(obxf_engine SYSTEM INTERFACE
     third_party/obxf third_party/obxf/engine third_party/obxf/core third_party/obxf/parameter
     ${simde_SOURCE_DIR} ${sst_basic_blocks_SOURCE_DIR}/include ${fmt_SOURCE_DIR}/include)
-target_link_libraries(easykeys_core PRIVATE obxf_engine)
+add_library(fm_engine INTERFACE)
+target_include_directories(fm_engine SYSTEM INTERFACE third_party/msfa)
+target_link_libraries(easykeys_core PRIVATE obxf_engine fm_engine)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
     target_compile_options(easykeys_core PRIVATE -msse4.2)
 endif()

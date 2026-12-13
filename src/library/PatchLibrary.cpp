@@ -1,6 +1,7 @@
 #include "PatchLibrary.h"
 #include "Resources.h"
 #include "../core/Keysplit.h"
+#include "../instruments/FmModule.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/Samples.h"
@@ -32,6 +33,25 @@ const std::vector<SampledSound>& sampledSounds()
     };
     return sounds;
 }
+
+constexpr const char* synthName = "OB Analog";
+
+juce::String nameOfBank (const juce::String& bank)
+{
+    for (const auto& s : sampledSounds()) if (bank == s.bank) return s.name; // each begins with its plain version
+    return "Sampler";
+}
+
+juce::String instrumentIn (const juce::XmlElement& chain)
+{
+    for (auto* m : chain.getChildWithTagNameIterator ("Module"))
+    {
+        if (m->getStringAttribute ("id") == "obxf")    return synthName;
+        if (m->getStringAttribute ("id") == "fm")      return PatchLibrary::fmName;
+        if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
+    }
+    return {};
+}
 }
 
 PatchLibrary::PatchLibrary (juce::File userFolder) : folder (std::move (userFolder))
@@ -47,7 +67,7 @@ void PatchLibrary::rescan()
 
     for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.easykeys"))
         if (const auto xml = juce::parseXMLIfTagMatches (f, "Chain"))
-            list.push_back ({ xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), userCategory, -1, f });
+            list.push_back ({ xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), userCategory, -1, f, false, -1, instrumentIn (*xml) });
     for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.keysplit"))
         if (const auto xml = juce::parseXMLIfTagMatches (f, "Keysplit"))
             list.push_back ({ xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), keysplitCategory, -1, f, true });
@@ -58,12 +78,43 @@ void PatchLibrary::rescan()
         if (! path.endsWithIgnoreCase (".fxp")) continue;
         const auto name = path.fromLastOccurrenceOf ("/", false, false).dropLastCharacters (4);
         const auto category = path.upToLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("/", false, false);
-        list.push_back ({ name, category, i, {} });
+        list.push_back ({ name, category, i, {}, false, -1, synthName });
     }
 
     for (size_t i = 0; i < sampledSounds().size(); ++i)
         if (const auto& s = sampledSounds()[i]; SampleStore::isInstalled (s.bank))
-            list.push_back ({ s.name, s.category, -1, {}, false, (int) i });
+            list.push_back ({ s.name, s.category, -1, {}, false, (int) i, nameOfBank (s.bank) });
+
+    for (size_t i = 0; i < fmSounds().size(); ++i)
+    {
+        Entry e { fmSounds()[i].name, fmSounds()[i].category };
+        e.instrument = fmName;
+        e.fm = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (const auto& f : folder.getChildFile ("DX7").findChildFiles (juce::File::findFiles, false, "*.syx"))
+    {
+        juce::MemoryBlock data;
+        if (! f.loadFileAsData (data)) continue;
+        const auto voices = DxVoice::readSysex (data);
+        juce::StringArray taken;
+        for (size_t i = 0; i < voices.size(); ++i)
+        {
+            Entry e { voices[i].name, f.getFileNameWithoutExtension() };
+            for (int n = 2; taken.contains (e.name); ++n) e.name = voices[i].name + " (" + juce::String (n) + ")"; // names identify sounds
+            taken.add (e.name);
+            e.file = f;
+            e.instrument = fmName;
+            e.cartridge = (int) i;
+            list.push_back (std::move (e));
+        }
+    }
+
+    instrumentNames.clear();
+    for (const auto& s : sampledSounds())
+        if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
+    instrumentNames.add (synthName);
+    instrumentNames.add (fmName);
 
     std::stable_sort (list.begin(), list.end(), [] (const Entry& a, const Entry& b)
     {
@@ -87,6 +138,18 @@ int PatchLibrary::indexOf (const juce::String& name, const juce::String& categor
     return -1;
 }
 
+int PatchLibrary::defaultSound (const juce::String& instrument) const
+{
+    const auto first = [&] (auto matches)
+    {
+        const auto it = std::find_if (list.begin(), list.end(), [&] (const Entry& e) { return e.instrument == instrument && matches (e); });
+        return it == list.end() ? -1 : (int) (it - list.begin());
+    };
+    if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0; }); i >= 0) return i;
+    return first ([] (const Entry&) { return true; });
+}
+
 bool PatchLibrary::load (int index, Chain& chain) const
 {
     if (! juce::isPositiveAndBelow (index, (int) list.size())) return false;
@@ -98,6 +161,23 @@ bool PatchLibrary::load (int index, Chain& chain) const
         const auto xml = juce::parseXMLIfTagMatches (e.file, "Chain");
         if (xml == nullptr) return false;
         chain.loadState (*xml);
+        return true;
+    }
+
+    if (e.fm >= 0 || e.cartridge >= 0)
+    {
+        auto& m = chain.fm();
+        if (e.fm >= 0) m.load (fmSounds()[(size_t) e.fm].voice, fmSounds()[(size_t) e.fm].volume);
+        else
+        {
+            juce::MemoryBlock data;
+            if (! e.file.loadFileAsData (data)) return false;
+            const auto voices = DxVoice::readSysex (data);
+            if (e.cartridge >= (int) voices.size()) return false;
+            m.load (voices[(size_t) e.cartridge]);
+        }
+        m.enabled = true;
+        chain.use (m);
         return true;
     }
 
@@ -120,6 +200,27 @@ bool PatchLibrary::load (int index, Chain& chain) const
     if (! chain.synth().loadFxp (data.getData(), data.getSize())) return false;
     chain.use (chain.synth());
     return true;
+}
+
+int PatchLibrary::importCartridges (const juce::Array<juce::File>& files)
+{
+    const auto target = folder.getChildFile ("DX7");
+    juce::String first;
+    for (const auto& f : files)
+    {
+        juce::MemoryBlock data;
+        if (f.getSize() > 4 << 20 || ! f.loadFileAsData (data) || DxVoice::readSysex (data).empty()) continue;
+        auto name = f.getFileNameWithoutExtension();
+        if (std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.cartridge < 0 && name.equalsIgnoreCase (e.category); }))
+            name << " cartridge"; // or it would mix with the sounds already under that heading
+        const auto copy = target.getChildFile (name + ".syx");
+        if (target.createDirectory().failed() || (f != copy && ! copy.replaceWithData (data.getData(), data.getSize()))) continue;
+        if (first.isEmpty()) first = name;
+    }
+    rescan();
+    for (size_t i = 0; i < list.size(); ++i)
+        if (first.isNotEmpty() && list[i].cartridge >= 0 && list[i].category == first) return (int) i;
+    return -1;
 }
 
 bool PatchLibrary::load (int index, Keysplit& k) const

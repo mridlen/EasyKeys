@@ -6,7 +6,8 @@
 namespace ek
 {
 
-/** Sounds grouped by category. Searching looks through all of them at once. */
+/** Sounds of one instrument, or of all, grouped by category. Searching looks through every
+    category at once. */
 class PatchBrowser final : public juce::Component, private juce::ListBoxModel
 {
 public:
@@ -14,10 +15,13 @@ public:
     ~PatchBrowser() override { list.setModel (nullptr); }
 
     std::function<void (int)> onChoose;
+    std::function<void (const juce::String&)> onInstrument; // the player wants to play another one
+    std::function<void()> onImport; // DX7 sounds
     std::function<void()> onDone; // typing is finished, keys can play notes again
 
     void refresh();
     void setCurrent (int entry);
+    bool lists (int entry) const; // whether it belongs to the chosen instrument
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -25,6 +29,7 @@ private:
     struct Row { int entry; juce::String category; int count; }; // entry -1 is a heading
 
     void rebuild();
+    void chooseInstrument();
     int getNumRows() override { return (int) rows.size(); }
     void paintListBoxItem (int, juce::Graphics&, int, int, bool) override {}
     juce::Component* refreshComponentForRow (int, bool, juce::Component*) override;
@@ -34,11 +39,15 @@ private:
 
     class RowView;
     PatchLibrary& library;
+    static constexpr int importId = 1000;
+    juce::ComboBox instruments; // "All instruments", then the library's, in order
+    int chosenId = 1;
     juce::TextEditor search;
     juce::ListBox list;
     std::vector<Row> rows;
     juce::String openCategory;
     int current = -1;
+    bool started = false;
 };
 
 } // namespace ek

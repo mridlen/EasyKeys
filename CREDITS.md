@@ -8,6 +8,10 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **Its factory sounds** are by Aleksey Zhehanov, Saif Sameer, Black Sided Sun, Ocean Swift, Jacky Ligon, 0.5°, Artur Rembe, Fedir Tkachov, Vincent Zauhar, Pebblestream, John Valentine, Den Rize and EvilDragon. Licence: CC0 / public domain. One of them, Singing Noise, names no author or licence; it comes from OB-Xf like the rest.
 
+**FM Digital** is based on msfa, the FM engine by Raph Levien and Google, as developed further in Dexed by Pascal Gauthier and contributors. Licence: Apache 2.0. Changed for EasyKeys, which has its own controls. https://github.com/asb2m10/dexed
+
+**Its factory sounds** were made for EasyKeys.
+
 **Grand piano** recordings are the Salamander Grand Piano by Alexander Holm, a Yamaha C5, with tuning by Markus Fiedler and key mapping by kinwie. Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. Changed for EasyKeys: eight of the sixteen velocity layers, 16 bits, and the silence before each note removed. https://github.com/sfzinstruments/SalamanderGrandPiano
 
 **Electric piano** recordings are from jRhodes3d by Jeff Learman, a 1977 Rhodes Mark I Stage 73. Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Changed for EasyKeys: key and velocity levels adapted. https://github.com/sfzinstruments/jlearman.jRhodes3d
@@ -28,4 +32,4 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 ## Names
 
-Yamaha, Rhodes and Oberheim are trademarks of their owners, who have no connection with EasyKeys.
+Yamaha, DX7, Rhodes and Oberheim are trademarks of their owners, who have no connection with EasyKeys.

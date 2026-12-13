@@ -5,6 +5,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "core/Song.h"
+#include "instruments/FmModule.h"
 #include "instruments/ObxfModule.h"
 #include "instruments/SamplerModule.h"
 #include "instruments/Samples.h"
@@ -158,6 +159,16 @@ int main (int argc, char** argv)
         }
         view.select (view.selectedPart());
         save ("sampler");
+        library.load (library.defaultSound (PatchLibrary::fmName), c);
+        view.select (view.selectedPart());
+        for (int p = 0; p < (int) c.fm().panel().size(); ++p) { view.show (c.fm(), p); save ("fm" + juce::String (p)); }
+        for (int a = 0; a < 32; ++a)
+        {
+            c.fm().param ("algorithm").set ((float) a / 31.0f);
+            view.show (c.fm(), 0);
+            save ("fm-algorithm" + juce::String (a + 1));
+        }
+        view.setSize (800, 600); save ("fm-small"); view.setSize (1280, 800);
         c.use (c.synth());
         view.select (view.selectedPart());
         view.setSize (1920, 1000); save ("wide");
@@ -281,7 +292,7 @@ int main (int argc, char** argv)
     section ("credits");
     {
         const auto shown = CreditsView().contents();
-        for (auto* name : { "OB-Xf", "Vadim Filatov", "Alexander Holm", "Jeff Learman", "CC BY 3.0", "CC BY 4.0", "JUCE", "Barlow" })
+        for (auto* name : { "OB-Xf", "Vadim Filatov", "Alexander Holm", "Jeff Learman", "CC BY 3.0", "CC BY 4.0", "JUCE", "Barlow", "msfa", "Dexed", "Apache 2.0" })
             check (shown.contains (name), juce::String ("credits ") + name);
         check (Chain().synth().madeBy().isNotEmpty(), "the synth's panel says whose it is");
     }
@@ -321,10 +332,181 @@ int main (int argc, char** argv)
         std::cout << std::endl;
     }
 
+    section ("FM synth");
+    {
+        Chain c; effectsOff (c);
+        auto& fm = c.fm();
+        c.use (fm);
+        fm.load (DxVoice());
+        for (const auto& [note, hz] : { std::pair { 69, 440.0 }, { 45, 110.0 }, { 81, 880.0 } })
+            for (double sr : { 44100.0, 48000.0, 96000.0 })
+            {
+                const auto r = render (c, 1.0, 2.0, sr, 256, { note });
+                int crossings = 0;
+                const auto from = (size_t) (sr * 0.2), to = (size_t) (sr * 0.9);
+                for (auto i = from; i < to; ++i) crossings += r.left[i - 1] < 0.0f && r.left[i] >= 0.0f;
+                check (std::abs (crossings / 0.7 - hz) < 2.0, "FM note " + juce::String (note) + " at " + juce::String (sr) + " Hz: " + juce::String (crossings / 0.7));
+                check (r.tail < 1.0e-4f, "FM falls silent after release");
+            }
+
+        const auto find = [] (const char* name) { for (auto& s : fmSounds()) if (juce::String (s.name) == name) return s.voice; jassertfalse; return DxVoice(); };
+        const auto marimba = find ("Marimba");
+        fm.load (marimba);
+        fm.param ("bright").set (1.0f);
+        check (std::equal (marimba.data.begin(), marimba.data.begin() + 145, fm.voice().data.begin()), "an FM sound survives being loaded");
+        const auto xml = c.saveState();
+        Chain d; d.loadState (*xml);
+        check (&d.instrument() == &d.fm() && d.fm().voice().data == fm.voice().data && d.fm().param ("bright").get() == 1.0f, "a chain remembers its FM sound");
+
+        // Turning a knob must not strike the notes again
+        fm.load (marimba);
+        const auto moved = render (c, 4.0, 4.0, 48000, 256, { 60 }, [&] (int b) { if (b > 560) fm.param ("op2level").set ((float) (b % 40) / 40.0f); });
+        float late = 0;
+        for (size_t i = 560 * 256; i < moved.left.size(); ++i) late = juce::jmax (late, std::abs (moved.left[i]));
+        check (late < moved.peak * 0.1f, "turning a knob doesn't restart a decayed note: " + juce::String (late / moved.peak));
+
+        // More notes than there are voices, all at once
+        std::vector<int> all; for (int n = 30; n < 90; ++n) all.push_back (n);
+        fm.load (DxVoice());
+        check (render (c, 0.5, 1.5, 48000, 64, all).tail < 1.0e-4f, "no FM note hangs when voices run out");
+
+        std::vector<float> peaks;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.fm < 0) continue;
+            check (library.load (i, c) && &c.instrument() == &fm, "loads " + e.name);
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            const auto r = render (c, 2.0, 8.0);
+            const auto cpu = (juce::Time::getMillisecondCounterHiRes() - start) / 80.0;
+            float low = 100, high = 0;
+            for (int n : { 36, 48, 60, 72, 84 }) { const auto p = render (c, 0.6, 0.8, 48000, 256, { n }).peak; low = juce::jmin (low, p); high = juce::jmax (high, p); }
+            std::cout << e.name.paddedRight (' ', 18) << " chord peak " << juce::String (r.peak, 2) << " rms " << juce::String (r.rms, 3)
+                      << " single " << juce::String (low, 2) << ".." << juce::String (high, 2) << " tail " << juce::String (r.tail, 5) << " cpu " << juce::String (cpu, 1) << "%" << std::endl;
+            check (r.finite && r.peak > 0.25f && r.peak < 0.95f, e.name + " has a sensible level");
+            check (r.tail < 2.0e-3f, e.name + " dies away");
+        }
+        fm.load (DxVoice()); // leave nothing sounding
+    }
+
+    section ("DX7 cartridges");
+    {
+        // A cartridge made from our own sounds, packed the way a DX7 sends it
+        juce::MemoryBlock cart;
+        const juce::uint8 head[] { 0xf0, 0x43, 0x00, 0x09, 0x20, 0x00 };
+        cart.append (head, sizeof (head));
+        for (size_t k = 0; k < 32; ++k)
+        {
+            auto v = fmSounds()[k % fmSounds().size()].voice.data;
+            const auto name = k < 2 ? juce::String ("TWIN      ") : ("VOICE " + juce::String (k)).paddedRight (' ', 10);
+            for (int i = 0; i < 10; ++i) v[(size_t) (145 + i)] = (juce::uint8) name[i];
+            juce::uint8 p[128] {};
+            for (int op = 0; op < 6; ++op)
+            {
+                const auto* d = v.data() + op * 21; auto* b = p + op * 17;
+                std::copy (d, d + 11, b);
+                b[11] = (juce::uint8) (d[11] | d[12] << 2); b[12] = (juce::uint8) (d[13] | d[20] << 3); b[13] = (juce::uint8) (d[14] | d[15] << 2);
+                b[14] = d[16]; b[15] = (juce::uint8) (d[17] | d[18] << 1); b[16] = d[19];
+            }
+            const auto* d = v.data() + 126; auto* b = p + 102;
+            std::copy (d, d + 9, b);
+            b[9] = (juce::uint8) (d[9] | d[10] << 3);
+            std::copy (d + 11, d + 15, b + 10);
+            b[14] = (juce::uint8) (d[15] | d[16] << 1 | d[17] << 4); b[15] = d[18];
+            std::copy (d + 19, d + 29, b + 16);
+            cart.append (p, 128);
+        }
+        cart.append ("\x00\xf7", 2);
+        check (cart.getSize() == 4104, "a cartridge is 4104 bytes");
+        const auto voices = DxVoice::readSysex (cart);
+        check (voices.size() == 32, "reads 32 voices");
+        for (size_t k = 0; k < voices.size(); ++k)
+            check (std::equal (voices[k].data.begin(), voices[k].data.begin() + 145, fmSounds()[k % fmSounds().size()].voice.data.begin()), "voice " + juce::String ((int) k) + " is read exactly");
+
+        juce::MemoryBlock single;
+        const juce::uint8 one[] { 0xf0, 0x43, 0x00, 0x00, 0x01, 0x1b };
+        single.append (one, sizeof (one)); single.append (voices[5].data.data(), 155); single.append ("\x00\xf7", 2);
+        check (DxVoice::readSysex (single).size() == 1 && DxVoice::readSysex (single)[0].data == voices[5].data, "reads a single voice");
+
+        juce::Random rnd (1);
+        for (int t = 0; t < 300; ++t) // damaged files
+        {
+            auto bad = cart;
+            for (int i = 0; i < 400; ++i) bad[6 + (size_t) rnd.nextInt (4096)] = (char) rnd.nextInt (256);
+            if (t % 3 == 0) bad.setSize ((size_t) rnd.nextInt (4104));
+            for (const auto& v : DxVoice::readSysex (bad))
+                for (int i = 0; i < 145; ++i) check (v.data[(size_t) i] <= DxVoice::limitOf (i), "damaged values are brought into range");
+            if (t < 12) for (const auto& v : DxVoice::readSysex (bad))
+            {
+                Chain c; effectsOff (c); c.fm().load (v); c.use (c.fm());
+                check (render (c, 0.1, 0.2).finite, "a damaged voice is still finite");
+            }
+        }
+
+        const auto file = temp.getChildFile ("download/Pads.syx"), junk = temp.getChildFile ("download/junk.syx");
+        file.getParentDirectory().createDirectory();
+        file.replaceWithData (cart.getData(), cart.getSize());
+        junk.replaceWithText ("nothing here");
+        check (library.importCartridges ({ junk }) == -1, "refuses a file with no sounds");
+        const auto first = library.importCartridges ({ junk, file });
+        check (first >= 0, "imports a cartridge");
+        if (first >= 0)
+        {
+            const auto& e = library.entries()[(size_t) first];
+            check (e.category == "Pads cartridge" && e.instrument == PatchLibrary::fmName && ! e.isUser(), "it has its own heading: " + e.category);
+            check (library.indexOf ("TWIN (2)", e.category) == first + 1, "equal names are told apart");
+            Chain c; effectsOff (c);
+            check (library.load (first + 3, c) && c.fm().voice().data[134] == voices[3].data[134] && render (c, 0.3, 0.5).peak > 0.05f, "and plays");
+            check (library.importCartridges ({ file }) >= 0 && temp.getChildFile ("DX7").getNumberOfChildFiles (juce::File::findFiles) == 1, "importing again replaces it");
+        }
+    }
+
+    section ("choosing an instrument");
+    {
+        Song song; AudioHost host (song); SongLibrary songs (temp);
+        MainView view (song, host, library, songs, nullptr);
+        view.setSize (1280, 800);
+        juce::ComboBox* menu = nullptr;
+        const std::function<void (juce::Component&)> look = [&] (juce::Component& x)
+        {
+            for (auto* child : x.getChildren())
+            {
+                if (auto* box = dynamic_cast<juce::ComboBox*> (child); box != nullptr && box->getItemText (0) == "All instruments") menu = box;
+                look (*child);
+            }
+        };
+        look (view);
+        check (menu != nullptr, "there is an instrument menu");
+        if (menu != nullptr)
+        {
+            const auto choose = [&] (const juce::String& name)
+            {
+                for (int i = 0; i < menu->getNumItems(); ++i) if (menu->getItemText (i) == name) return menu->setSelectedItemIndex (i, juce::sendNotificationSync);
+                check (false, "the menu has " + name);
+            };
+            const auto& part = view.selectedPart();
+            const auto instrument = [&] { const auto i = library.indexOf (part.soundName, part.soundCategory); return i < 0 ? juce::String() : library.entries()[(size_t) i].instrument; };
+            choose (PatchLibrary::fmName);
+            check (&view.selectedPart().chain.instrument() == &view.selectedPart().chain.fm(), "choosing FM plays the FM synth");
+            for (int i = 0; i < 3; ++i) view.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+            const auto left = part.soundName;
+            choose ("OB Analog");
+            check (instrument() == "OB Analog" && &view.selectedPart().chain.instrument() == &view.selectedPart().chain.synth(), "and back to the analog synth");
+            for (int i = 0; i < 700; ++i) { view.keyPressed (juce::KeyPress (juce::KeyPress::leftKey)); if (instrument() != "OB Analog") break; }
+            check (instrument() == "OB Analog", "stepping stays with the instrument");
+            choose (PatchLibrary::fmName);
+            check (part.soundName == left, "an instrument comes back with the sound it had: " + part.soundName + ", not " + left);
+            choose ("All instruments");
+            check (part.soundName == left && menu->getText() == "All instruments", "showing all changes nothing");
+            choose ("OB Analog"); choose (PatchLibrary::fmName);
+            for (int i = 0; i < library.instruments().size(); ++i) { choose (library.instruments()[i]); check (instrument() == library.instruments()[i], "plays " + library.instruments()[i]); }
+        }
+    }
+
     section ("every panel control names a real parameter");
     {
         Chain c;
-        std::vector<Module*> all { &c.synth(), &c.sampler() };
+        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm() };
         for (int i = 0; i < c.numEffects(); ++i) all.push_back (&c.effectAt (i));
         for (auto* m : all)
         {

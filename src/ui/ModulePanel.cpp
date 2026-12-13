@@ -136,7 +136,7 @@ void ModulePanel::showPage (int i)
 
 juce::Rectangle<int> ModulePanel::tabArea (int i) const
 {
-    const auto w = 96;
+    const auto w = juce::jlimit (54, 96, (getWidth() - 480) / (int) pages.size());
     return { getWidth() - w * ((int) pages.size() - i), 2, w, headerHeight - 8 };
 }
 

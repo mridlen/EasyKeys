@@ -15,7 +15,7 @@ GraphView::GraphView (Module& m, Graph g, juce::Colour c)
 {
     const auto draggable = graph.type == Graph::Type::envelope || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
     setInterceptsMouseClicks (draggable, false);
-    if (draggable && graph.type == Graph::Type::curve)
+    if (draggable && graph.type != Graph::Type::envelope)
         setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
 }
 
@@ -23,7 +23,9 @@ void GraphView::paint (juce::Graphics& g)
 {
     g.setColour (theme::background);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::corner - 2.0f);
-    if (graph.type == Graph::Type::curve) paintCurve (g); else paintEnvelope (g);
+    if (graph.type == Graph::Type::curve)         paintCurve (g);
+    else if (graph.type == Graph::Type::picture)  graph.picture (g, plot());
+    else                                          paintEnvelope (g);
 }
 
 void GraphView::paintCurve (juce::Graphics& g)
@@ -106,7 +108,7 @@ void GraphView::mouseMove (const juce::MouseEvent& e)
 
 std::vector<Param*> GraphView::dragged() const
 {
-    if (graph.type == Graph::Type::curve) return lookUp (module, { graph.dragX, graph.dragY });
+    if (graph.type != Graph::Type::envelope) return lookUp (module, { graph.dragX, graph.dragY });
     if (handle == 1) return { adsr (1), adsr (2) };
     return { adsr (handle == 2 ? 3 : 0) };
 }
@@ -115,7 +117,7 @@ void GraphView::mouseDown (const juce::MouseEvent& e)
 {
     mouseMove (e); // a touch arrives without hovering first
     for (auto* p : dragged()) p->beginChangeGesture();
-    if (graph.type == Graph::Type::curve)
+    if (graph.type != Graph::Type::envelope)
     {
         startX = graph.dragX.isNotEmpty() ? module.param (graph.dragX).get() : 0.0f;
         startY = graph.dragY.isNotEmpty() ? module.param (graph.dragY).get() : 0.0f;
@@ -131,7 +133,7 @@ void GraphView::mouseDrag (const juce::MouseEvent& e)
 {
     const auto r = plot();
     const auto dx = (float) e.getDistanceFromDragStartX(), dy = (float) -e.getDistanceFromDragStartY() / r.getHeight();
-    if (graph.type == Graph::Type::curve)
+    if (graph.type != Graph::Type::envelope)
     {
         if (graph.dragX.isNotEmpty()) module.param (graph.dragX).set (startX + dx / r.getWidth());
         if (graph.dragY.isNotEmpty()) module.param (graph.dragY).set (startY + dy);

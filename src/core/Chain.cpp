@@ -1,5 +1,6 @@
 #include "Chain.h"
 #include "../effects/Effects.h"
+#include "../instruments/FmModule.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/SamplerModule.h"
 
@@ -10,6 +11,7 @@ Chain::Chain()
 {
     instruments.push_back (std::make_unique<ObxfModule>());
     instruments.push_back (std::make_unique<SamplerModule>());
+    instruments.push_back (std::make_unique<FmModule>());
 
     effects.push_back (createDrive());
     effects.push_back (createEq());
@@ -26,6 +28,8 @@ Chain::Chain()
 
 ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&> (*instruments[0]); }
 SamplerModule& Chain::sampler() const noexcept { return static_cast<SamplerModule&> (*instruments[1]); }
+
+FmModule& Chain::fm() const noexcept           { return static_cast<FmModule&> (*instruments[2]); }
 
 void Chain::use (Module& m)
 {

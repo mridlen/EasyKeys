@@ -6,6 +6,7 @@ namespace ek
 {
 class ObxfModule;
 class SamplerModule;
+class FmModule;
 
 /** An instrument followed by effects, in an order the player can change while playing. */
 class Chain
@@ -17,6 +18,7 @@ public:
     Module& instrument() const noexcept                 { return *instruments[(size_t) current.load()]; }
     ObxfModule& synth() const noexcept;
     SamplerModule& sampler() const noexcept;
+    FmModule& fm() const noexcept;
     void use (Module& instrument);
 
     int numEffects() const noexcept                     { return (int) effects.size(); }

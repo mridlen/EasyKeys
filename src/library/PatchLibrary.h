@@ -19,7 +19,10 @@ public:
         juce::File file;     // user
         bool isKeysplit = false;
         int sampled = -1;    // factory, played by the sampler
-        bool isUser() const { return zipIndex < 0 && sampled < 0; }
+        juce::String instrument; // what plays it, as the player knows it. Empty for keysplits.
+        int fm = -1;         // factory, played by the FM synth
+        int cartridge = -1;  // which voice of the imported DX7 file
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0; }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -31,10 +34,19 @@ public:
     juce::StringArray categories() const;
     int indexOf (const juce::String& name, const juce::String& category) const;
 
+    /** Everything that can be played, in the order to offer it. */
+    const juce::StringArray& instruments() const noexcept { return instrumentNames; }
+    int defaultSound (const juce::String& instrument) const; // an index, or -1
+
     /** Factory sounds replace the instrument only. The player's own sounds were saved with
         their effects, so they bring those back too. */
     bool load (int index, Chain&) const;
     bool load (int index, Keysplit&) const;
+
+    /** Copies DX7 system exclusive files into the library. Their sounds appear under the name
+        of the file. Returns the index of the first, or -1 if there is nothing in them. */
+    int importCartridges (const juce::Array<juce::File>&);
+    static constexpr const char* fmName = "FM Digital";
 
     /** Saves under a name, replacing one of the same kind with the same name. */
     juce::Result save (const juce::String& name, const Chain&);
@@ -49,6 +61,7 @@ private:
     juce::File folder;
     std::unique_ptr<juce::ZipFile> factory;
     std::vector<Entry> list;
+    juce::StringArray instrumentNames;
 };
 
 } // namespace ek

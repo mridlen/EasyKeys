@@ -29,6 +29,7 @@ public:
     void parentHierarchyChanged() override;
 
     void loadSound (int entry);
+    void playInstrument (const juce::String& name); // with the sound it last had
     void show (Module&, int page = 0);
     void select (Part&);
     void showSplit (bool);
@@ -64,6 +65,7 @@ private:
     void refreshNames();
     void showAudioSettings();
     void showCredits();
+    void importCartridges();
     void restoreSession();
 
     LookAndFeel look;
@@ -76,6 +78,7 @@ private:
     juce::Component surface; // everything, at nominal size, under the scaling transform
     TopBar topBar;
     PatchBrowser browser;
+    std::map<juce::String, std::pair<juce::String, juce::String>> lastSounds; // name and category, by instrument
     LayoutBar layouts;
     PartTabs tabs;
     std::unique_ptr<ChainStrip> strip;
@@ -88,6 +91,7 @@ private:
     juce::String cleanSong; // as it is in its file
     juce::StringArray menuSongs;
     std::unique_ptr<juce::AlertWindow> dialog;
+    std::unique_ptr<juce::FileChooser> chooser;
     juce::Component::SafePointer<juce::DialogWindow> audioDialog, creditsDialog;
     std::unique_ptr<Follower> follower;
 };

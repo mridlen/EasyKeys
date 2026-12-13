@@ -19,6 +19,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     surface.addChildComponent (splitView);
 
     browser.onChoose = [this] (int i) { loadSound (i); };
+    browser.onInstrument = [this] (const juce::String& name) { playInstrument (name); };
+    browser.onImport = [this] { importCartridges(); };
     browser.onDone = [this] { keyboard.takeFocus(); };
     topBar.onStep = [this] (int d) { step (d); };
     topBar.onSave = [this] { chooseWhatToSave(); };
@@ -318,6 +320,7 @@ void MainView::loadSound (int entry)
         if (e.isKeysplit) return partsChanged (*keysplit().parts().front());
         part->soundName = e.name;
         part->soundCategory = e.category;
+        lastSounds[e.instrument] = { e.name, e.category };
         part->markClean();
         select (*part); // the sound may have brought another instrument
     }
@@ -325,6 +328,14 @@ void MainView::loadSound (int entry)
     {
         topBar.setProblem ("\"" + e.name + "\" could not be read");
     }
+}
+
+void MainView::playInstrument (const juce::String& name)
+{
+    auto i = library.defaultSound (name);
+    if (const auto last = lastSounds.find (name); last != lastSounds.end())
+        if (const auto k = library.indexOf (last->second.first, last->second.second); k >= 0) i = k;
+    loadSound (i);
 }
 
 void MainView::step (int direction)
@@ -335,7 +346,7 @@ void MainView::step (int direction)
     for (int tries = 0; tries < n; ++tries)
     {
         i = i < 0 ? 0 : (i + direction + n) % n;
-        if (! all[(size_t) i].isKeysplit) return loadSound (i);
+        if (! all[(size_t) i].isKeysplit && browser.lists (i)) return loadSound (i);
     }
 }
 
@@ -455,6 +466,22 @@ void MainView::showAudioSettings()
     o.useNativeTitleBar = true;
     o.resizable = false;
     audioDialog = o.launchAsync();
+}
+
+void MainView::importCartridges()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose DX7 cartridges", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.syx;*.SYX");
+    juce::Component::SafePointer<MainView> self (this);
+    using B = juce::FileBrowserComponent;
+    chooser->launchAsync (B::openMode | B::canSelectFiles | B::canSelectMultipleItems, [self] (const juce::FileChooser& c)
+    {
+        if (self == nullptr || c.getResults().isEmpty()) return;
+        const auto first = self->library.importCartridges (c.getResults());
+        self->browser.refresh();
+        if (first >= 0) self->loadSound (first);
+        else            self->topBar.setProblem ("There are no DX7 sounds in that file");
+        self->keyboard.takeFocus();
+    });
 }
 
 void MainView::showCredits()

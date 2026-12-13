@@ -8,6 +8,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
 - **Sampler**, playing a grand piano (eight velocity layers, key-release sounds) and a 1977 Rhodes,
   streamed from disk so that they need about 30 MB of memory; see *Piano samples* below
+- **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
+  30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
+- A menu above the sound list picks the instrument, which comes back with the sound it last had
 - Drive, EQ, chorus, delay and reverb: switch them, drag them into any order
 - Opens every connected MIDI keyboard by itself, including ones plugged in later
 - Keysplits: up to eight sounds, split across the keyboard or layered, each with its own level,
@@ -66,6 +69,7 @@ programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
 | `src/app` | audio/MIDI devices, `main` |
 | `src/ui` | theme, controls, and `ModulePanel`, which draws any module |
 | `third_party/obxf` | forked synth engine; see its `UPSTREAM.md` |
+| `third_party/msfa` | forked FM engine, likewise |
 
 **Adding a built-in:** subclass `Module`, `add()` its parameters, process audio, and return a
 description of its panel from `panel()`. Modules never draw themselves, which is what keeps
