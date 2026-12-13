@@ -1,0 +1,114 @@
+#pragma once
+
+#include "Param.h"
+
+namespace ek
+{
+
+/** What a module's front panel contains, described as data.
+
+    Built-in instruments and effects never draw their own GUI. They describe pages of
+    sections and controls, and one renderer (ui/ModulePanel) draws them all, so every
+    built-in looks and behaves the same way. */
+struct Control
+{
+    juce::String param, label; // how it is drawn follows from the parameter's Kind
+};
+
+struct Graph
+{
+    enum class Type { none, curve, envelope };
+
+    Type type = Type::none;
+
+    // curve: y (0..1, bottom to top) for x (0..1). Dragging moves dragX / dragY.
+    std::function<float (float)> curve;
+    juce::String dragX, dragY;
+    bool bipolar = false; // fill from the centre line rather than from the bottom
+
+    // envelope: attack, decay, sustain, release parameter ids
+    juce::StringArray adsr;
+
+    juce::StringArray watched; // parameters that trigger a redraw
+};
+
+struct Section
+{
+    juce::String title;
+    float width = 1.0f;                       // relative to the others in its row
+    std::vector<std::vector<Control>> lines;  // rows of controls, top to bottom
+    Graph graph {};
+};
+
+struct Page
+{
+    juce::String title;
+    std::vector<std::vector<Section>> rows;
+};
+
+struct ModuleInfo
+{
+    juce::String id, name, tagline;
+    juce::uint32 accent = 0xffffffff;
+    bool isInstrument = false;
+};
+
+/** Base of every built-in instrument and effect.
+
+    It is a juce::AudioProcessor so that a third-party plugin (which JUCE also presents as
+    an AudioProcessor) can take the same place in a chain. */
+class Module : public juce::AudioProcessor
+{
+public:
+    explicit Module (ModuleInfo);
+
+    const ModuleInfo info;
+
+    virtual std::vector<Page> panel() = 0;
+
+    Param& param (const juce::String& id) const;
+    Param* findParam (const juce::String& id) const;
+    const std::vector<Param*>& params() const noexcept { return paramList; }
+
+    /** Switching is crossfaded on the audio thread, so it never clicks. */
+    std::atomic<bool> enabled { true };
+
+    /** Runs the module, applying the enabled switch. Audio thread. */
+    void process (juce::AudioBuffer<float>&, juce::MidiBuffer&);
+    void prepare (double sampleRate, int maxBlock);
+
+    std::unique_ptr<juce::XmlElement> saveState() const;
+    void loadState (const juce::XmlElement&);
+
+    // juce::AudioProcessor
+    const juce::String getName() const override             { return info.name; }
+    bool acceptsMidi() const override                       { return info.isInstrument; }
+    bool producesMidi() const override                      { return false; }
+    double getTailLengthSeconds() const override            { return 0.0; }
+    bool hasEditor() const override                         { return false; }
+    juce::AudioProcessorEditor* createEditor() override     { return nullptr; }
+    int getNumPrograms() override                           { return 1; }
+    int getCurrentProgram() override                        { return 0; }
+    void setCurrentProgram (int) override                   {}
+    const juce::String getProgramName (int) override        { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void releaseResources() override                        {}
+    void getStateInformation (juce::MemoryBlock&) override;
+    void setStateInformation (const void*, int) override;
+
+protected:
+    Param& add (Param::Spec);
+
+    /** State that is not a parameter, such as a modulation matrix. */
+    virtual void saveExtra (juce::XmlElement&) const {}
+    virtual void loadExtra (const juce::XmlElement&) {}
+
+private:
+    std::vector<Param*> paramList;
+    std::unordered_map<juce::String, Param*> paramMap;
+
+    juce::AudioBuffer<float> dry;
+    juce::SmoothedValue<float> wet { 1.0f };
+};
+
+} // namespace ek

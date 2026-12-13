@@ -1,0 +1,132 @@
+#include "TopBar.h"
+
+namespace ek
+{
+
+TopBar::TopBar (AudioHost& h) : host (h)
+{
+    previous.onClick = [this] { if (onStep) onStep (-1); };
+    next.onClick = [this] { if (onStep) onStep (1); };
+    save.onClick = [this] { if (onSave) onSave(); };
+    audio.onClick = [this] { if (onAudioSettings) onAudioSettings(); };
+    panic.onClick = [this] { host.panic(); };
+    previous.setTitle ("Previous sound");
+    next.setTitle ("Next sound");
+    panic.setTooltip ("Silence every note");
+    panic.setColour (juce::TextButton::textColourOffId, theme::danger);
+
+    volume.setRange (0.0, 1.0);
+    volume.setSkewFactor (0.6);
+    volume.setDoubleClickReturnValue (true, 0.8);
+    volume.setTitle ("Master volume");
+    volume.setColour (juce::Slider::trackColourId, theme::dim);
+    volume.setColour (juce::Slider::backgroundColourId, theme::raised);
+    volume.setColour (juce::Slider::thumbColourId, theme::text);
+    volume.onValueChange = [this] { host.masterGain = (float) volume.getValue(); if (onVolume) onVolume(); };
+    showVolume();
+
+    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &save, &audio, &panic, &volume })
+    {
+        c->setWantsKeyboardFocus (false);
+        addAndMakeVisible (c);
+    }
+    startTimerHz (30);
+}
+
+void TopBar::setSound (juce::String n, juce::String c, bool e)
+{
+    if (n == name && c == category && e == edited) return;
+    name = std::move (n); category = std::move (c); edited = e;
+    repaint (nameArea);
+}
+
+void TopBar::setProblem (juce::String p) { problem = std::move (p); repaint (statusArea); }
+
+void TopBar::timerCallback()
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        const auto db = juce::Decibels::gainToDecibels (host.takePeak (i), -60.0f);
+        const auto level = juce::jmax (0.0f, (db + 60.0f) / 60.0f, levels[i] - 0.025f);
+        if (level != levels[i]) { levels[i] = level; repaint (meterArea); }
+    }
+
+    const auto midi = host.midiCount.load();
+    const auto active = midi != lastMidi;
+    lastMidi = midi;
+    if (active != activity) { activity = active; repaint (statusArea); }
+
+    if (++ticks % 15 == 0)
+    {
+        cpu = host.devices.getCpuUsage();
+        keyboards = host.connectedKeyboards().joinIntoString (", ");
+        repaint (statusArea);
+    }
+}
+
+void TopBar::resized()
+{
+    auto r = getLocalBounds();
+    r.removeFromLeft (248); // wordmark and status, above the browser
+    auto right = r.removeFromRight (388);
+    previous.setBounds (r.removeFromLeft (44).withSizeKeepingCentre (44, 44));
+    r.removeFromLeft (6);
+    next.setBounds (r.removeFromLeft (44).withSizeKeepingCentre (44, 44));
+    r.removeFromLeft (16);
+    save.setBounds (r.removeFromRight (64).withSizeKeepingCentre (64, 36));
+    nameArea = r.withTrimmedRight (12);
+    statusArea = { 2, 32, 236, 24 };
+
+    right.removeFromLeft (18);
+    panic.setBounds (right.removeFromRight (66).withSizeKeepingCentre (66, 36));
+    right.removeFromRight (6);
+    audio.setBounds (right.removeFromRight (66).withSizeKeepingCentre (66, 36));
+    right.removeFromRight (12);
+    auto master = right.withSizeKeepingCentre (right.getWidth(), 40);
+    volume.setBounds (master.removeFromTop (24));
+    meterArea = master.reduced (8, 2);
+}
+
+void TopBar::paint (juce::Graphics& g)
+{
+    g.setColour (theme::text);
+    g.setFont (theme::body (23.0f, true));
+    g.drawText ("EasyKeys", 2, 5, 120, 28, juce::Justification::centredLeft);
+
+    auto s = statusArea;
+    g.setFont (theme::label (14.5f));
+    if (problem.isNotEmpty())
+    {
+        g.setColour (theme::danger);
+        g.drawFittedText (problem, s, juce::Justification::centredLeft, 2, 0.8f);
+    }
+    else
+    {
+        const auto lamp = s.removeFromLeft (14).toFloat().withSizeKeepingCentre (8.0f, 8.0f);
+        g.setColour (activity ? theme::amber : keyboards.isEmpty() ? theme::line : theme::dim);
+        g.fillEllipse (lamp);
+        g.setColour (theme::dim);
+        g.drawText (juce::String (host.latencyMs(), 1) + " ms  " + juce::String (juce::roundToInt (cpu * 100.0)) + "%",
+                    s.removeFromRight (82), juce::Justification::centredRight);
+        g.drawText (keyboards.isEmpty() ? "No keyboard found" : keyboards, s, juce::Justification::centredLeft);
+    }
+
+    auto n = nameArea.withSizeKeepingCentre (nameArea.getWidth(), 52);
+    g.setColour (theme::text);
+    g.setFont (theme::body (30.0f, true));
+    g.drawFittedText (name, n.removeFromTop (34), juce::Justification::centredLeft, 1, 0.7f);
+    g.setColour (theme::dim);
+    g.setFont (theme::body (14.5f));
+    g.drawText (category + (edited ? (category.isEmpty() ? "Edited" : ", edited") : ""), n, juce::Justification::centredLeft);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        auto bar = meterArea.toFloat().withHeight (4.0f).translated (0.0f, (float) i * 6.0f);
+        g.setColour (theme::raised);
+        g.fillRoundedRectangle (bar, 2.0f);
+        g.setColour (levels[i] > 0.97f ? theme::danger : theme::amber);
+        g.fillRoundedRectangle (bar.withWidth (bar.getWidth() * juce::jlimit (0.0f, 1.0f, levels[i])), 2.0f);
+    }
+}
+
+} // namespace ek

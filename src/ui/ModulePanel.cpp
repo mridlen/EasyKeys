@@ -1,0 +1,192 @@
+#include "ModulePanel.h"
+
+namespace ek
+{
+
+class ModulePanel::SectionView final : public juce::Component
+{
+public:
+    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), accent (m.info.accent)
+    {
+        if (s.graph.type != Graph::Type::none)
+        {
+            graph = std::make_unique<GraphView> (m, s.graph, accent);
+            addAndMakeVisible (*graph);
+        }
+        for (const auto& line : s.lines)
+        {
+            auto& row = lines.emplace_back();
+            for (const auto& c : line)
+                if (auto* p = m.findParam (c.param))
+                {
+                    row.push_back (makeControl (*p, c.label, accent));
+                    addAndMakeVisible (*row.back());
+                }
+        }
+    }
+
+    /** Height without the graph, which takes whatever is left. */
+    int fixedHeight() const
+    {
+        int h = padding * 2 + titleHeight;
+        for (const auto& l : lines) h += lineHeight (l) + lineGap;
+        return h;
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (theme::panel);
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::corner);
+        g.setColour (theme::text);
+        g.setFont (theme::label (16.0f, true));
+        g.drawText (title, getLocalBounds().reduced (padding + 2, padding).removeFromTop (titleHeight - 4), juce::Justification::centredLeft);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (padding);
+        r.removeFromTop (titleHeight);
+        if (graph)
+        {
+            graph->setBounds (r.removeFromTop (juce::jmax (40, getHeight() - fixedHeight() - lineGap)));
+            r.removeFromTop (lineGap);
+        }
+        for (auto& l : lines)
+        {
+            auto row = r.removeFromTop (lineHeight (l));
+            r.removeFromTop (lineGap);
+            if (l.empty()) continue;
+
+            if (isKnobs (l))
+            {
+                const auto w = juce::jmin (92, row.getWidth() / (int) l.size());
+                row = row.withSizeKeepingCentre (w * (int) l.size(), row.getHeight());
+                for (auto& c : l) c->setBounds (row.removeFromLeft (w));
+                continue;
+            }
+
+            // Switches and selectors take the width of their text, squeezed if need be
+            int wanted = ((int) l.size() - 1) * 5;
+            for (auto& c : l) wanted += ideal (*c);
+            const auto scale = juce::jmin (1.0f, (float) row.getWidth() / (float) wanted);
+            row = row.withSizeKeepingCentre (juce::jmin (wanted, row.getWidth()), row.getHeight());
+            for (auto& c : l)
+            {
+                c->setBounds (row.removeFromLeft ((int) ((float) ideal (*c) * scale)));
+                row.removeFromLeft (5);
+            }
+        }
+    }
+
+    const juce::String title;
+    const float weight;
+    std::unique_ptr<GraphView> graph;
+
+private:
+    using Line = std::vector<std::unique_ptr<juce::Component>>;
+    static bool isKnobs (const Line& l) { return ! l.empty() && dynamic_cast<Knob*> (l.front().get()) != nullptr; }
+    static int lineHeight (const Line& l) { return isKnobs (l) ? Knob::height : 30; }
+    static int ideal (juce::Component& c)
+    {
+        if (auto* s = dynamic_cast<Switch*> (&c)) return s->idealWidth();
+        if (auto* s = dynamic_cast<Selector*> (&c)) return s->idealWidth();
+        return 60;
+    }
+
+    static constexpr int padding = 9, titleHeight = 24, lineGap = 6;
+    juce::Colour accent;
+    std::vector<Line> lines;
+};
+
+ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel()) { showPage (0); }
+ModulePanel::~ModulePanel() = default;
+
+void ModulePanel::showPage (int i)
+{
+    page = juce::jlimit (0, (int) pages.size() - 1, i);
+    rows.clear();
+    for (const auto& row : pages[(size_t) page].rows)
+    {
+        auto& views = rows.emplace_back();
+        for (const auto& s : row)
+        {
+            views.push_back (std::make_unique<SectionView> (module, s));
+            addAndMakeVisible (*views.back());
+        }
+    }
+    resized();
+    repaint();
+}
+
+juce::Rectangle<int> ModulePanel::tabArea (int i) const
+{
+    const auto w = 96;
+    return { getWidth() - w * ((int) pages.size() - i), 2, w, headerHeight - 8 };
+}
+
+void ModulePanel::mouseDown (const juce::MouseEvent& e)
+{
+    if (pages.size() > 1)
+        for (int i = 0; i < (int) pages.size(); ++i)
+            if (tabArea (i).contains (e.getPosition()) && i != page) return showPage (i);
+}
+
+void ModulePanel::paint (juce::Graphics& g)
+{
+    const auto accent = juce::Colour (module.info.accent);
+    auto header = getLocalBounds().removeFromTop (headerHeight - 4);
+    const auto font = theme::body (21.0f, true);
+    g.setFont (font);
+    g.setColour (accent);
+    g.drawText (module.info.name, header, juce::Justification::centredLeft);
+    header.removeFromLeft ((int) juce::GlyphArrangement::getStringWidth (font, module.info.name) + 12);
+    g.setFont (theme::body (14.5f));
+    g.setColour (theme::dim);
+    g.drawText (module.info.tagline, header.translated (0, 2), juce::Justification::centredLeft);
+
+    if (pages.size() < 2) return;
+    for (int i = 0; i < (int) pages.size(); ++i)
+    {
+        const auto r = tabArea (i);
+        g.setFont (theme::label (17.0f, true));
+        g.setColour (i == page ? theme::text : theme::dim);
+        g.drawText (pages[(size_t) i].title, r, juce::Justification::centred);
+        if (i == page) { g.setColour (accent); g.fillRect (r.withTop (r.getBottom() - 3).reduced (14, 0)); }
+    }
+}
+
+void ModulePanel::resized()
+{
+    if (rows.empty() || getWidth() <= 0) return;
+    auto area = getLocalBounds().withTrimmedTop (headerHeight);
+
+    // Rows get the height they need; what remains is shared by rows that contain a graph
+    std::vector<int> heights;
+    int graphRows = 0, used = gap * ((int) rows.size() - 1);
+    for (auto& row : rows)
+    {
+        int h = 0;
+        bool hasGraph = false;
+        for (auto& s : row) { h = juce::jmax (h, s->fixedHeight()); hasGraph |= s->graph != nullptr; }
+        heights.push_back (hasGraph ? -h : h);
+        graphRows += hasGraph;
+        used += h;
+    }
+    const auto spare = graphRows > 0 ? juce::jlimit (50, 260, (area.getHeight() - used) / graphRows) : 0;
+
+    for (size_t i = 0; i < rows.size(); ++i)
+    {
+        auto r = area.removeFromTop (heights[i] < 0 ? -heights[i] + spare : heights[i]);
+        area.removeFromTop (gap);
+        float total = 0.0f;
+        for (auto& s : rows[i]) total += s->weight;
+        const auto width = (float) (r.getWidth() - gap * ((int) rows[i].size() - 1));
+        for (auto& s : rows[i])
+        {
+            s->setBounds (s == rows[i].back() ? r : r.removeFromLeft (juce::roundToInt (width * s->weight / total)));
+            r.removeFromLeft (gap);
+        }
+    }
+}
+
+} // namespace ek

@@ -1,0 +1,21 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "linux",
+      "displayName": "Linux/macOS release (build tree outside Dropbox)",
+      "generator": "Ninja",
+      "binaryDir": "$env{HOME}/.cache/easykeys/build",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "windows",
+      "displayName": "Windows (Visual Studio)",
+      "binaryDir": "$env{LOCALAPPDATA}/easykeys/build"
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux", "configurePreset": "linux" },
+    { "name": "windows", "configurePreset": "windows", "configuration": "Release" }
+  ]
+}

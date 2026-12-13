@@ -1,0 +1,36 @@
+#pragma once
+
+#include "Controls.h"
+
+namespace ek
+{
+
+/** Picture of a section's sound, which can also be dragged. */
+class GraphView final : public juce::Component
+{
+public:
+    GraphView (Module&, Graph, juce::Colour accent);
+    void paint (juce::Graphics&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override { if (! isMouseButtonDown()) { handle = -1; repaint(); } }
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<float> plot() const { return getLocalBounds().toFloat().reduced (6.0f, 8.0f); }
+    std::array<juce::Point<float>, 3> envelopePoints() const;
+    Param* adsr (int i) const { return module.findParam (graph.adsr[i]); }
+    void paintCurve (juce::Graphics&);
+    void paintEnvelope (juce::Graphics&);
+    std::vector<Param*> dragged() const;
+
+    Module& module;
+    Graph graph;
+    juce::Colour accent;
+    ParamWatcher watcher;
+    int handle = -1;
+    float startX = 0, startY = 0;
+};
+
+} // namespace ek

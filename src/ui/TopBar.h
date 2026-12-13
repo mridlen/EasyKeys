@@ -1,0 +1,38 @@
+#pragma once
+
+#include "Theme.h"
+#include "../app/AudioHost.h"
+
+namespace ek
+{
+
+/** What is playing, large enough to read from a standing position, and the master section. */
+class TopBar final : public juce::Component, private juce::Timer
+{
+public:
+    explicit TopBar (AudioHost&);
+
+    std::function<void (int)> onStep; // -1 previous, +1 next
+    std::function<void()> onSave, onAudioSettings, onVolume;
+
+    void setSound (juce::String name, juce::String category, bool edited);
+    void setProblem (juce::String); // shown in place of the status; empty clears it
+    void showVolume() { volume.setValue (host.masterGain, juce::dontSendNotification); }
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    void timerCallback() override;
+
+    AudioHost& host;
+    juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, audio { "Audio" }, panic { "Panic" };
+    juce::Slider volume { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    juce::String name, category, problem, keyboards;
+    bool edited = false, activity = false;
+    float levels[2] {};
+    double cpu = 0.0;
+    int lastMidi = 0, ticks = 0;
+    juce::Rectangle<int> nameArea, statusArea, meterArea;
+};
+
+} // namespace ek

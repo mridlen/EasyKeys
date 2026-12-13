@@ -1,0 +1,32 @@
+#pragma once
+
+#include "Graphs.h"
+
+namespace ek
+{
+
+/** Front panel of any built-in module, drawn from the module's own description. */
+class ModulePanel final : public juce::Component
+{
+public:
+    explicit ModulePanel (Module&);
+    ~ModulePanel() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+
+    void showPage (int);
+    int currentPage() const noexcept { return page; }
+
+private:
+    class SectionView;
+    juce::Rectangle<int> tabArea (int i) const;
+
+    Module& module;
+    std::vector<Page> pages;
+    std::vector<std::vector<std::unique_ptr<SectionView>>> rows;
+    int page = 0;
+    static constexpr int headerHeight = 38, gap = 8;
+};
+
+} // namespace ek

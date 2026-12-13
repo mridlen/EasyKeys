@@ -1,0 +1,99 @@
+cmake_minimum_required(VERSION 3.24)
+project(EasyKeys VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+set(CMAKE_OSX_DEPLOYMENT_TARGET 11.0 CACHE STRING "Minimum macOS version")
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+# ---- Dependencies, pinned --------------------------------------------------
+include(FetchContent)
+FetchContent_Declare(JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 9.0.7 GIT_SHALLOW ON)
+# Header-only: SOURCE_SUBDIR points nowhere so their own CMake projects are not added.
+FetchContent_Declare(simde
+    GIT_REPOSITORY https://github.com/simd-everywhere/simde.git
+    GIT_TAG 71fd833d9666141edcd1d3c109a80e228303d8d7 SOURCE_SUBDIR none)
+FetchContent_Declare(sst_basic_blocks
+    GIT_REPOSITORY https://github.com/surge-synthesizer/sst-basic-blocks.git
+    GIT_TAG 50cedabd79b863e530e1906da2826946f1039c15 SOURCE_SUBDIR none)
+FetchContent_Declare(fmt
+    GIT_REPOSITORY https://github.com/fmtlib/fmt.git
+    GIT_TAG 407c905e45ad75fc29bf0f9bb7c5c2fd3475976f SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(JUCE simde sst_basic_blocks fmt)
+
+# ---- Embedded resources ----------------------------------------------------
+set(PATCH_ZIP ${CMAKE_CURRENT_BINARY_DIR}/obxf_patches.zip)
+file(GLOB_RECURSE PATCH_FILES CONFIGURE_DEPENDS resources/obxf-patches/*.fxp)
+add_custom_command(OUTPUT ${PATCH_ZIP}
+    COMMAND ${CMAKE_COMMAND} -E tar cf ${PATCH_ZIP} --format=zip .
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/resources/obxf-patches
+    DEPENDS ${PATCH_FILES} VERBATIM)
+juce_add_binary_data(easykeys_resources NAMESPACE Resources HEADER_NAME Resources.h SOURCES
+    resources/fonts/Barlow-Medium.ttf resources/fonts/Barlow-SemiBold.ttf
+    resources/fonts/BarlowCondensed-Medium.ttf resources/fonts/BarlowCondensed-SemiBold.ttf
+    ${PATCH_ZIP})
+set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# ---- Everything except main() ----------------------------------------------
+add_library(easykeys_core STATIC
+    src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp
+    src/instruments/ObxfModule.cpp
+    src/effects/Effects.cpp
+    src/library/PatchLibrary.cpp
+    src/app/AudioHost.cpp
+    src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
+    src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
+    src/ui/MainView.cpp
+    third_party/mts-esp/libMTSClient.cpp)
+
+# JUCE's documented pattern for static libraries: modules are compiled in here once,
+# and only include paths and definitions are passed on to the executables.
+target_link_libraries(easykeys_core
+    PRIVATE easykeys_resources
+        juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
+    PUBLIC juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
+target_compile_definitions(easykeys_core PUBLIC
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0
+        JUCE_APPLICATION_NAME_STRING="EasyKeys" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}"
+        JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_MODAL_LOOPS_PERMITTED=0
+        $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>
+        $<$<PLATFORM_ID:Linux>:JUCE_JACK=1 JUCE_ALSA=1>
+        FMT_HEADER_ONLY=1
+    INTERFACE $<TARGET_PROPERTY:easykeys_core,COMPILE_DEFINITIONS>)
+target_include_directories(easykeys_core
+    PUBLIC src
+    PRIVATE third_party/mts-esp
+    INTERFACE $<TARGET_PROPERTY:easykeys_core,INCLUDE_DIRECTORIES>)
+set_target_properties(easykeys_core PROPERTIES
+    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON POSITION_INDEPENDENT_CODE ON)
+
+# Forked engines are third-party code: their headers are kept to the files that wrap
+# them, as system includes so that their warnings don't hide ours.
+add_library(obxf_engine INTERFACE)
+target_include_directories(obxf_engine SYSTEM INTERFACE
+    third_party/obxf third_party/obxf/engine third_party/obxf/core third_party/obxf/parameter
+    ${simde_SOURCE_DIR} ${sst_basic_blocks_SOURCE_DIR}/include ${fmt_SOURCE_DIR}/include)
+target_link_libraries(easykeys_core PRIVATE obxf_engine)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
+    target_compile_options(easykeys_core PRIVATE -msse4.2)
+endif()
+
+# ---- Application -----------------------------------------------------------
+juce_add_gui_app(EasyKeys
+    PRODUCT_NAME "EasyKeys" COMPANY_NAME "EasyKeys" BUNDLE_ID "org.easykeys.EasyKeys"
+    MICROPHONE_PERMISSION_ENABLED TRUE
+    MICROPHONE_PERMISSION_TEXT "EasyKeys uses audio inputs for microphones and guitars.")
+target_sources(EasyKeys PRIVATE src/app/Main.cpp)
+target_link_libraries(EasyKeys PRIVATE easykeys_core)
+
+# ---- Tests: renders real audio offline, no sound card needed ----------------
+enable_testing()
+juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
+target_sources(easykeys_tests PRIVATE tests/Tests.cpp)
+target_link_libraries(easykeys_tests PRIVATE easykeys_core)
+add_test(NAME easykeys_tests COMMAND easykeys_tests)
