@@ -9,6 +9,7 @@ TopBar::TopBar (AudioHost& h) : host (h)
     next.onClick = [this] { if (onStep) onStep (1); };
     save.onClick = [this] { if (onSave) onSave(); };
     audio.onClick = [this] { if (onAudioSettings) onAudioSettings(); };
+    credits.onClick = [this] { if (onCredits) onCredits(); };
     panic.onClick = [this] { host.panic(); };
     previous.setTitle ("Previous sound");
     next.setTitle ("Next sound");
@@ -25,7 +26,7 @@ TopBar::TopBar (AudioHost& h) : host (h)
     volume.onValueChange = [this] { host.masterGain = (float) volume.getValue(); if (onVolume) onVolume(); };
     showVolume();
 
-    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &save, &audio, &panic, &volume })
+    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &save, &audio, &panic, &credits, &volume })
     {
         c->setWantsKeyboardFocus (false);
         addAndMakeVisible (c);
@@ -76,6 +77,7 @@ void TopBar::resized()
     save.setBounds (r.removeFromRight (64).withSizeKeepingCentre (64, 36));
     nameArea = r.withTrimmedRight (12);
     statusArea = { 2, 32, 236, 24 };
+    credits.setBounds (168, 4, 70, 28);
 
     right.removeFromLeft (18);
     panic.setBounds (right.removeFromRight (66).withSizeKeepingCentre (66, 36));

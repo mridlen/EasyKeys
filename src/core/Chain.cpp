@@ -1,31 +1,39 @@
 #include "Chain.h"
 #include "../effects/Effects.h"
 #include "../instruments/ObxfModule.h"
+#include "../instruments/SamplerModule.h"
 
 namespace ek
 {
 
 Chain::Chain()
 {
-    modules.push_back (std::make_unique<ObxfModule>());
-    modules.push_back (createDrive());
-    modules.push_back (createEq());
-    modules.push_back (createChorus());
-    modules.push_back (createDelay());
-    modules.push_back (createReverb());
+    instruments.push_back (std::make_unique<ObxfModule>());
+    instruments.push_back (std::make_unique<SamplerModule>());
 
-    for (size_t i = 1; i < modules.size(); ++i)
-        modules[i]->enabled = modules[i]->info.id == "reverb";
+    effects.push_back (createDrive());
+    effects.push_back (createEq());
+    effects.push_back (createChorus());
+    effects.push_back (createDelay());
+    effects.push_back (createReverb());
+    for (auto& e : effects) e->enabled = e->info.id == "reverb";
 
     std::vector<int> natural;
-    for (int i = 1; i <= numEffects(); ++i) natural.push_back (i);
+    for (int i = 0; i < numEffects(); ++i) natural.push_back (i);
     setOrder (natural);
     playingOrder = order;
 }
 
-ObxfModule& Chain::synth() const noexcept { return static_cast<ObxfModule&> (*modules.front()); }
+ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&> (*instruments[0]); }
+SamplerModule& Chain::sampler() const noexcept { return static_cast<SamplerModule&> (*instruments[1]); }
 
-Module& Chain::effectAt (int position) const { return *modules[(size_t) slot (order, position)]; }
+void Chain::use (Module& m)
+{
+    for (size_t i = 0; i < instruments.size(); ++i)
+        if (instruments[i].get() == &m) current = (int) i;
+}
+
+Module& Chain::effectAt (int position) const { return *effects[(size_t) slot (order, position)]; }
 
 std::vector<int> Chain::getOrder() const
 {
@@ -54,31 +62,41 @@ void Chain::moveEffect (int from, int to)
 
 void Chain::prepare (double sampleRate, int maxBlock)
 {
-    for (auto& m : modules) m->prepare (sampleRate, maxBlock);
+    for (auto* group : { &instruments, &effects })
+        for (auto& m : *group) m->prepare (sampleRate, maxBlock);
     duck.reset (sampleRate, 0.008);
     duck.setCurrentAndTargetValue (1.0f);
     playingOrder = order;
+    playingInstrument = current;
 }
 
 void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
-    const auto wanted = order.load();
-    if (wanted != playingOrder && duck.getTargetValue() == 1.0f)
+    const auto wantedOrder = order.load();
+    const auto wantedInstrument = current.load();
+    const auto settled = [&] { return wantedOrder == playingOrder && wantedInstrument == playingInstrument; };
+    if (! settled() && duck.getTargetValue() == 1.0f)
+    {
         duck.setTargetValue (0.0f);
-    else if (wanted != playingOrder && ! duck.isSmoothing())
-        playingOrder = wanted;
-    if (wanted == playingOrder && duck.getTargetValue() == 0.0f)
+    }
+    else if (! settled() && ! duck.isSmoothing())
+    {
+        if (wantedInstrument != playingInstrument) instruments[(size_t) playingInstrument]->reset(); // or it would resume where it left off
+        playingOrder = wantedOrder;
+        playingInstrument = wantedInstrument;
+    }
+    if (settled() && duck.getTargetValue() == 0.0f)
         duck.setTargetValue (1.0f);
 
     buffer.clear();
-    modules.front()->process (buffer, midi);
+    instruments[(size_t) playingInstrument]->process (buffer, midi);
     if (duck.isSmoothing())
     {
         auto ramp = duck; // what goes into the effects must be seamless too: they remember it
         ramp.applyGain (buffer, buffer.getNumSamples());
     }
     for (int i = 0; i < numEffects(); ++i)
-        modules[(size_t) slot (playingOrder, i)]->process (buffer, midi);
+        effects[(size_t) slot (playingOrder, i)]->process (buffer, midi);
 
     duck.applyGain (buffer, buffer.getNumSamples());
 }
@@ -97,19 +115,23 @@ void Chain::loadState (const juce::XmlElement& xml)
 {
     std::vector<int> newOrder;
     for (auto* e : xml.getChildWithTagNameIterator ("Module"))
-        for (int i = 0; i < (int) modules.size(); ++i)
-            if (modules[(size_t) i]->info.id == e->getStringAttribute ("id")
-                && std::find (newOrder.begin(), newOrder.end(), i) == newOrder.end())
+    {
+        const auto id = e->getStringAttribute ("id");
+        for (auto& m : instruments)
+            if (m->info.id == id) { m->loadState (*e); use (*m); }
+        for (int i = 0; i < numEffects(); ++i)
+            if (effects[(size_t) i]->info.id == id && std::find (newOrder.begin(), newOrder.end(), i) == newOrder.end())
             {
-                modules[(size_t) i]->loadState (*e);
-                if (i > 0) newOrder.push_back (i);
+                effects[(size_t) i]->loadState (*e);
+                newOrder.push_back (i);
             }
+    }
 
     // Effects the file doesn't know about go to the end, switched off
-    for (int i = 1; i <= numEffects(); ++i)
+    for (int i = 0; i < numEffects(); ++i)
         if (std::find (newOrder.begin(), newOrder.end(), i) == newOrder.end())
         {
-            modules[(size_t) i]->enabled = false;
+            effects[(size_t) i]->enabled = false;
             newOrder.push_back (i);
         }
     setOrder (newOrder);

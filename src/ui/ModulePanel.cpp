@@ -98,7 +98,23 @@ private:
     std::vector<Line> lines;
 };
 
-ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel()) { showPage (0); }
+ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel()) 
+{
+    status = module.status();
+    madeBy = module.madeBy();
+    showPage (0);
+    startTimerHz (4);
+}
+
+void ModulePanel::timerCallback()
+{
+    auto s = module.status(), m = module.madeBy();
+    if (s == status && m == madeBy) return;
+    status = std::move (s);
+    madeBy = std::move (m);
+    repaint();
+}
+
 ModulePanel::~ModulePanel() = default;
 
 void ModulePanel::showPage (int i)
@@ -141,8 +157,10 @@ void ModulePanel::paint (juce::Graphics& g)
     g.drawText (module.info.name, header, juce::Justification::centredLeft);
     header.removeFromLeft ((int) juce::GlyphArrangement::getStringWidth (font, module.info.name) + 12);
     g.setFont (theme::body (14.5f));
-    g.setColour (theme::dim);
-    g.drawText (module.info.tagline, header.translated (0, 2), juce::Justification::centredLeft);
+    g.setColour (status.isEmpty() ? theme::dim : theme::text);
+    const auto about = madeBy.isEmpty() ? module.info.tagline : module.info.tagline + ": " + madeBy;
+    if (pages.size() > 1) header.setRight (tabArea (0).getX() - 8);
+    g.drawText (status.isEmpty() ? about : status, header.translated (0, 2), juce::Justification::centredLeft);
 
     if (pages.size() < 2) return;
     for (int i = 0; i < (int) pages.size(); ++i)

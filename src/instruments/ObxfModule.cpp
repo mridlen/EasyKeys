@@ -147,6 +147,12 @@ void ObxfModule::prepareToPlay (double sampleRate, int)
     engine->applyChanges (true);
 }
 
+void ObxfModule::reset()
+{
+    engine->synth.sustainOff();
+    engine->synth.allSoundOff();
+}
+
 void ObxfModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     auto& e = *engine;

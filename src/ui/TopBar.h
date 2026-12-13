@@ -13,7 +13,7 @@ public:
     explicit TopBar (AudioHost&);
 
     std::function<void (int)> onStep; // -1 previous, +1 next
-    std::function<void()> onSave, onAudioSettings, onVolume;
+    std::function<void()> onSave, onAudioSettings, onCredits, onVolume;
 
     void setSound (juce::String name, juce::String category, bool edited);
     juce::Component& saveButton() { return save; }
@@ -26,7 +26,7 @@ private:
     void timerCallback() override;
 
     AudioHost& host;
-    juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, audio { "Audio" }, panic { "Panic" };
+    juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, audio { "Audio" }, panic { "Panic" }, credits { "Credits" };
     juce::Slider volume { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::String name, category, problem, keyboards;
     bool edited = false, activity = false;

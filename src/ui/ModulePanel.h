@@ -6,7 +6,7 @@ namespace ek
 {
 
 /** Front panel of any built-in module, drawn from the module's own description. */
-class ModulePanel final : public juce::Component
+class ModulePanel final : public juce::Component, private juce::Timer
 {
 public:
     explicit ModulePanel (Module&);
@@ -20,12 +20,14 @@ public:
 
 private:
     class SectionView;
+    void timerCallback() override;
     juce::Rectangle<int> tabArea (int i) const;
 
     Module& module;
     std::vector<Page> pages;
     std::vector<std::vector<std::unique_ptr<SectionView>>> rows;
     int page = 0;
+    juce::String status, madeBy;
     static constexpr int headerHeight = 38, gap = 8;
 };
 

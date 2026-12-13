@@ -22,6 +22,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     browser.onDone = [this] { keyboard.takeFocus(); };
     topBar.onStep = [this] (int d) { step (d); };
     topBar.onSave = [this] { chooseWhatToSave(); };
+    topBar.onCredits = [this] { showCredits(); };
     topBar.onAudioSettings = [this] { showAudioSettings(); };
     layouts.onSelect = [this] (Layout& l) { selectLayout (song.indexOf (l)); };
     layouts.onAction = [this] (LayoutBar::Action a) { layoutAction (a); };
@@ -56,6 +57,7 @@ MainView::~MainView()
     follower = nullptr;
     saveSession();
     delete audioDialog.getComponent();
+    delete creditsDialog.getComponent();
     dialog = nullptr;
     setLookAndFeel (nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
@@ -101,7 +103,7 @@ void MainView::select (Part& p)
 {
     const auto changed = part != &p;
     part = &p;
-    if (changed || strip == nullptr)
+    if (changed || strip == nullptr || ! strip->isCurrent())
     {
         strip = std::make_unique<ChainStrip> (p.chain);
         strip->onSelect = [this] (Module& m) { show (m); };
@@ -317,7 +319,7 @@ void MainView::loadSound (int entry)
         part->soundName = e.name;
         part->soundCategory = e.category;
         part->markClean();
-        refreshNames();
+        select (*part); // the sound may have brought another instrument
     }
     else
     {
@@ -453,6 +455,19 @@ void MainView::showAudioSettings()
     o.useNativeTitleBar = true;
     o.resizable = false;
     audioDialog = o.launchAsync();
+}
+
+void MainView::showCredits()
+{
+    if (creditsDialog != nullptr) { creditsDialog->toFront (true); return; }
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (new CreditsView());
+    o.dialogTitle = "Credits";
+    o.dialogBackgroundColour = theme::panel;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    creditsDialog = o.launchAsync();
 }
 
 //==============================================================================

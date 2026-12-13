@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ChainStrip.h"
+#include "CreditsView.h"
 #include "KeyboardBar.h"
 #include "LayoutBar.h"
 #include "ModulePanel.h"
@@ -62,6 +63,7 @@ private:
     void partsChanged (Part& toSelect);
     void refreshNames();
     void showAudioSettings();
+    void showCredits();
     void restoreSession();
 
     LookAndFeel look;
@@ -86,7 +88,7 @@ private:
     juce::String cleanSong; // as it is in its file
     juce::StringArray menuSongs;
     std::unique_ptr<juce::AlertWindow> dialog;
-    juce::Component::SafePointer<juce::DialogWindow> audioDialog;
+    juce::Component::SafePointer<juce::DialogWindow> audioDialog, creditsDialog;
     std::unique_ptr<Follower> follower;
 };
 

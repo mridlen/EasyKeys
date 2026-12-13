@@ -95,6 +95,8 @@ ChainStrip::~ChainStrip() = default;
 
 void ChainStrip::select (Module& m) { selected = &m; repaint(); }
 
+bool ChainStrip::isCurrent() const { return &tiles.front()->module == &chain.instrument(); }
+
 void ChainStrip::timerCallback()
 {
     for (auto& t : tiles)

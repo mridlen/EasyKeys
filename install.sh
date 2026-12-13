@@ -1,7 +1,7 @@
 #!/bin/sh
 # Builds EasyKeys and installs it for the current user (Linux): an entry in the app menu
 # and an `easykeys` command. Run it again to update. `./install.sh --remove` uninstalls;
-# settings and saved sounds are kept.
+# settings, saved sounds and samples are kept.
 set -e
 cd "$(dirname "$0")"
 prefix="$HOME/.local"
@@ -26,4 +26,5 @@ cmake --install "$HOME/.cache/easykeys/build" --component easykeys
 # Let the desktop notice the new entry and icon
 touch "$prefix/share/icons/hicolor"
 command -v update-desktop-database >/dev/null && update-desktop-database -q "$prefix/share/applications" || true
+tools/get-samples.sh || echo "The piano sounds could not be downloaded. Run tools/get-samples.sh to try again." >&2
 echo "Installed. Open EasyKeys from your app menu, or run: easykeys"

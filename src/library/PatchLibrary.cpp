@@ -2,9 +2,37 @@
 #include "Resources.h"
 #include "../core/Keysplit.h"
 #include "../instruments/ObxfModule.h"
+#include "../instruments/SamplerModule.h"
+#include "../instruments/Samples.h"
 
 namespace ek
 {
+
+namespace
+{
+/** Settings are normalised. Those that aren't mentioned keep their defaults. */
+struct SampledSound
+{
+    const char *name, *category, *bank;
+    std::vector<std::pair<const char*, float>> settings;
+};
+
+const std::vector<SampledSound>& sampledSounds()
+{
+    static const std::vector<SampledSound> sounds {
+        { "Grand Piano", "Pianos", "piano", {} },
+        { "Bright Grand", "Pianos", "piano", { { "tone", 0.68f }, { "dynamics", 0.42f } } },
+        { "Mellow Grand", "Pianos", "piano", { { "tone", 0.3f }, { "dynamics", 0.55f } } },
+        { "Even Grand", "Pianos", "piano", { { "dynamics", 0.25f }, { "tone", 0.56f } } },
+        { "Slow Grand", "Pianos", "piano", { { "attack", 0.75f }, { "release", 0.75f }, { "keyNoise", 0.0f }, { "tone", 0.35f } } },
+        { "Electric Piano", "Electric pianos", "epiano", {} },
+        { "Suitcase Tremolo", "Electric pianos", "epiano", { { "tremDepth", 0.55f }, { "tremSpeed", 0.72f } } },
+        { "Mellow Electric", "Electric pianos", "epiano", { { "tone", 0.28f } } },
+        { "Bell Electric", "Electric pianos", "epiano", { { "tone", 0.72f }, { "dynamics", 0.42f }, { "release", 0.6f } } },
+    };
+    return sounds;
+}
+}
 
 PatchLibrary::PatchLibrary (juce::File userFolder) : folder (std::move (userFolder))
 {
@@ -32,6 +60,10 @@ void PatchLibrary::rescan()
         const auto category = path.upToLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("/", false, false);
         list.push_back ({ name, category, i, {} });
     }
+
+    for (size_t i = 0; i < sampledSounds().size(); ++i)
+        if (const auto& s = sampledSounds()[i]; SampleStore::isInstalled (s.bank))
+            list.push_back ({ s.name, s.category, -1, {}, false, (int) i });
 
     std::stable_sort (list.begin(), list.end(), [] (const Entry& a, const Entry& b)
     {
@@ -69,11 +101,25 @@ bool PatchLibrary::load (int index, Chain& chain) const
         return true;
     }
 
+    if (e.sampled >= 0)
+    {
+        const auto& s = sampledSounds()[(size_t) e.sampled];
+        auto& m = chain.sampler();
+        for (auto* p : m.params()) p->reset();
+        for (const auto& [id, value] : s.settings) m.param (id).set (value);
+        m.setBank (s.bank);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
     juce::MemoryBlock data;
     const std::unique_ptr<juce::InputStream> in (factory->createStreamForEntry (e.zipIndex));
     if (in == nullptr) return false;
     in->readIntoMemoryBlock (data);
-    return chain.synth().loadFxp (data.getData(), data.getSize());
+    if (! chain.synth().loadFxp (data.getData(), data.getSize())) return false;
+    chain.use (chain.synth());
+    return true;
 }
 
 bool PatchLibrary::load (int index, Keysplit& k) const

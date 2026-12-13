@@ -18,7 +18,8 @@ public:
         int zipIndex = -1;   // factory
         juce::File file;     // user
         bool isKeysplit = false;
-        bool isUser() const { return zipIndex < 0; }
+        int sampled = -1;    // factory, played by the sampler
+        bool isUser() const { return zipIndex < 0 && sampled < 0; }
     };
 
     static constexpr const char* userCategory = "My sounds";

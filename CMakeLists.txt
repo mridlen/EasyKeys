@@ -37,19 +37,19 @@ add_custom_command(OUTPUT ${PATCH_ZIP}
 juce_add_binary_data(easykeys_resources NAMESPACE Resources HEADER_NAME Resources.h SOURCES
     resources/fonts/Barlow-Medium.ttf resources/fonts/Barlow-SemiBold.ttf
     resources/fonts/BarlowCondensed-Medium.ttf resources/fonts/BarlowCondensed-SemiBold.ttf
-    ${PATCH_ZIP})
+    ${PATCH_ZIP} CREDITS.md)
 set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---- Everything except main() ----------------------------------------------
 add_library(easykeys_core STATIC
     src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp src/core/Song.cpp
-    src/instruments/ObxfModule.cpp
+    src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/Samples.cpp
     src/effects/Effects.cpp
     src/library/PatchLibrary.cpp src/library/SongLibrary.cpp
     src/app/AudioHost.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
-    src/ui/LayoutBar.cpp src/ui/PartTabs.cpp src/ui/SplitView.cpp src/ui/MainView.cpp
+    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/PartTabs.cpp src/ui/SplitView.cpp src/ui/MainView.cpp
     third_party/mts-esp/libMTSClient.cpp)
 
 # JUCE's documented pattern for static libraries: modules are compiled in here once,

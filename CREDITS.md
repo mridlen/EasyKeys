@@ -1,0 +1,31 @@
+# Credits
+
+EasyKeys is built on the work of many people. Thank you to all of them.
+
+## Instruments
+
+**OB Analog** is based on OB-Xf by the Surge Synth Team and contributors, the successor to OB-Xd, originally written by Vadim Filatov. Licence: GPL-3.0-or-later. Changed for EasyKeys, which has its own controls. https://github.com/surge-synthesizer/OB-Xf
+
+**Its factory sounds** are by Aleksey Zhehanov, Saif Sameer, Black Sided Sun, Ocean Swift, Jacky Ligon, 0.5°, Artur Rembe, Fedir Tkachov, Vincent Zauhar, Pebblestream, John Valentine, Den Rize and EvilDragon. Licence: CC0 / public domain. One of them, Singing Noise, names no author or licence; it comes from OB-Xf like the rest.
+
+**Grand piano** recordings are the Salamander Grand Piano by Alexander Holm, a Yamaha C5, with tuning by Markus Fiedler and key mapping by kinwie. Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. Changed for EasyKeys: eight of the sixteen velocity layers, 16 bits, and the silence before each note removed. https://github.com/sfzinstruments/SalamanderGrandPiano
+
+**Electric piano** recordings are from jRhodes3d by Jeff Learman, a 1977 Rhodes Mark I Stage 73. Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Changed for EasyKeys: key and velocity levels adapted. https://github.com/sfzinstruments/jlearman.jRhodes3d
+
+## Software
+
+**JUCE** by Raw Material Software. Licence: AGPL-3.0. https://juce.com
+
+**sst-basic-blocks** by the Surge Synth Team and contributors. Licence: GPL-3.0. https://github.com/surge-synthesizer/sst-basic-blocks
+
+**MTS-ESP client**, copyright 2021 ODDSound Ltd. https://github.com/ODDSound/MTS-ESP
+
+**fmt** by Victor Zverovich and contributors. Licence: MIT. https://github.com/fmtlib/fmt
+
+**SIMDe** by Evan Nemerson and contributors. Licence: MIT. https://github.com/simd-everywhere/simde
+
+**Barlow** typeface, copyright 2017 The Barlow Project Authors. Licence: SIL Open Font License 1.1. https://github.com/jpt/barlow
+
+## Names
+
+Yamaha, Rhodes and Oberheim are trademarks of their owners, who have no connection with EasyKeys.

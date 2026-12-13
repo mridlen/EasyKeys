@@ -66,6 +66,12 @@ public:
 
     virtual std::vector<Page> panel() = 0;
 
+    /** Something the player should know, such as that it can't play yet. Usually empty. */
+    virtual juce::String status() const { return {}; }
+
+    /** Whose work is being played, for the panel. CREDITS.md has the details. */
+    virtual juce::String madeBy() const { return {}; }
+
     Param& param (const juce::String& id) const;
     Param* findParam (const juce::String& id) const;
     const std::vector<Param*>& params() const noexcept { return paramList; }

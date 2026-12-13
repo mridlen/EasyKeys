@@ -6,6 +6,8 @@
 
 #include "core/Song.h"
 #include "instruments/ObxfModule.h"
+#include "instruments/SamplerModule.h"
+#include "instruments/Samples.h"
 #include "library/PatchLibrary.h"
 #include "ui/MainView.h"
 
@@ -75,6 +77,37 @@ static double pitchOf (const std::vector<float>& x, double sr)
     return sr / bestLag;
 }
 
+/** A small sampled instrument: steady tones, so that any gap or seam stands out. */
+static void makeTestBank (const juce::File& folder)
+{
+    folder.createDirectory();
+    const auto write = [&] (const char* name, float seconds, double hz, float amplitude)
+    {
+        const auto n = (int) (seconds * 44100.0f);
+        juce::AudioBuffer<float> b (2, n);
+        for (int i = 0; i < n; ++i)
+            for (int ch = 0; ch < 2; ++ch)
+                b.setSample (ch, i, amplitude * (ch == 0 ? 1.0f : 0.5f) * (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / 44100.0));
+        juce::FlacAudioFormat flac;
+        std::unique_ptr<juce::OutputStream> out = folder.getChildFile (name).createOutputStream();
+        auto writer = flac.createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (44100).withNumChannels (2).withBitsPerSample (16));
+        check (writer != nullptr && writer->writeFromAudioSampleBuffer (b, 0, n), "writes a test recording");
+    };
+    write ("soft.flac", 5.0f, 440.0, 0.1f);
+    write ("hard.flac", 5.0f, 440.0, 0.5f);
+    write ("up.flac", 0.2f, 2000.0, 0.1f);
+    folder.getChildFile ("bank.xml").replaceWithText (
+        "<Bank name='Test'><Zone file='soft.flac' root='69' low='36' high='96' hard='64'/>"
+        "<Zone file='hard.flac' root='69' low='36' high='96' soft='65'/>"
+        "<Zone file='up.flac' root='69' low='36' high='96' on='release'/></Bank>");
+}
+
+static bool waitFor (const SampleBank* b)
+{
+    for (int i = 0; i < 6000 && b != nullptr && b->state() == SampleBank::State::loading; ++i) juce::Thread::sleep (5);
+    return b != nullptr && b->state() == SampleBank::State::ready;
+}
+
 int main (int argc, char** argv)
 {
     const juce::ScopedJuceInitialiser_GUI juceInit;
@@ -82,6 +115,13 @@ int main (int argc, char** argv)
     const juce::ArgumentList args (argc, argv);
 
     auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-test", "");
+    makeTestBank (temp.getChildFile ("samples/test"));
+   #if JUCE_WINDOWS
+    _putenv_s ("EASYKEYS_SAMPLES", temp.getChildFile ("samples").getFullPathName().toRawUTF8());
+   #else
+    setenv ("EASYKEYS_SAMPLES", temp.getChildFile ("samples").getFullPathName().toRawUTF8(), 1);
+   #endif
+    SampleStore::patient = true;
     PatchLibrary library (temp);
 
     if (args.containsOption ("--snapshot")) // pictures of every panel, for checking the design
@@ -103,6 +143,23 @@ int main (int argc, char** argv)
         for (int p = 0; p < (int) c.instrument().panel().size(); ++p) { view.show (c.instrument(), p); save ("synth" + juce::String (p)); }
         for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
         view.show (c.instrument());
+        c.use (c.sampler());
+        c.sampler().setBank ("test");
+        waitFor (c.sampler().bank());
+        if (SampleStore::isInstalled ("piano"))
+        {
+            c.sampler().setBank ("piano");
+            waitFor (c.sampler().bank());
+        }
+        {
+            CreditsView credits;
+            juce::FileOutputStream out (folder.getChildFile ("credits.png"));
+            juce::PNGImageFormat().writeImageToStream (credits.createComponentSnapshot (credits.getLocalBounds()), out);
+        }
+        view.select (view.selectedPart());
+        save ("sampler");
+        c.use (c.synth());
+        view.select (view.selectedPart());
         view.setSize (1920, 1000); save ("wide");
         view.setSize (800, 600); save ("small");
         view.setSize (1280, 800);
@@ -134,10 +191,140 @@ int main (int argc, char** argv)
         check (r.peak > 0.01f && r.tail < 1.0e-4f, "sounds, then falls silent after release");
     }
 
+    section ("sampler");
+    {
+        Chain c; effectsOff (c);
+        auto& s = c.sampler();
+        c.use (s);
+        s.setBank ("test");
+        check (waitFor (s.bank()), "the test instrument loads");
+        s.param ("keyNoise").set (0.0f);
+
+        for (auto [note, sr] : { std::pair { 69, 48000.0 }, std::pair { 72, 48000.0 }, std::pair { 57, 44100.0 }, std::pair { 70, 96000.0 } })
+        {
+            const auto wanted = 440.0 * std::exp2 ((note - 69) / 12.0);
+            const auto r = render (c, 3.0, 4.0, sr, 256, { note });
+            int cycles = 0;
+            float maxStep = 0.0f; // after the first moment, as the recording starts abruptly
+            for (size_t i = 200; i < (size_t) (2.0 * sr) + 200; ++i)
+            {
+                cycles += r.left[i - 1] < 0.0f && r.left[i] >= 0.0f;
+                maxStep = juce::jmax (maxStep, std::abs (r.left[i] - r.left[i - 1]));
+            }
+            const auto hz = cycles / 2.0;
+            check (std::abs (hz - wanted) < 1.0, "sample plays in tune: " + juce::String (hz) + " for " + juce::String (wanted));
+            // Reading from memory, then from disk, and then fading must not leave a seam
+            const auto steepest = r.peak * juce::MathConstants<double>::twoPi * wanted / sr;
+            check (maxStep < steepest * 1.02 + 1.0e-4, "no seam in a sample at " + juce::String (sr) + ": " + juce::String (maxStep) + " against " + juce::String (steepest));
+            check (r.peak > 0.1f && r.tail < 1.0e-3f, "sample stops after release, " + juce::String (r.tail));
+            check (s.voicesPlaying() == 0, "voices are given back");
+        }
+
+        juce::AudioBuffer<float> b (2, 256);
+        using M = juce::MidiMessage;
+        const auto play = [&] (std::vector<M> events, int blocks)
+        {
+            float peak = 0.0f;
+            for (int i = 0; i < blocks; ++i)
+            {
+                juce::MidiBuffer m;
+                if (i == 0) for (auto& e : events) m.addEvent (e, 3);
+                c.render (b, m);
+                peak = i >= blocks - 4 ? juce::jmax (peak, b.getMagnitude (0, 256)) : peak;
+            }
+            return peak; // at the end
+        };
+        c.prepare (48000, 256);
+        const auto soft = play ({ M::noteOn (1, 69, (juce::uint8) 30) }, 40);
+        play ({ M::allSoundOff (1) }, 60);
+        const auto hard = play ({ M::noteOn (1, 69, (juce::uint8) 120) }, 40);
+        check (hard > soft * 3.0f, "velocity chooses the recording");
+        play ({ M::controllerEvent (1, 64, 127), M::noteOff (1, 69) }, 200);
+        check (play ({}, 10) > hard * 0.8f, "the pedal holds a sample");
+        check (play ({ M::controllerEvent (1, 64, 0) }, 300) < 1.0e-3f, "and lets it go");
+
+        s.param ("keyNoise").set (1.0f);
+        play ({ M::noteOn (1, 69, (juce::uint8) 100) }, 10);
+        play ({ M::noteOff (1, 69) }, 4);
+        check (s.voicesPlaying() == 2, "letting go adds its own sound");
+        play ({}, 300);
+
+        juce::Random random (3);
+        bool finite = true;
+        for (int i = 0; i < 600; ++i) // far more notes than there are voices or streams
+        {
+            play ({ M::noteOn (1, 36 + random.nextInt (60), (juce::uint8) (1 + random.nextInt (126))) }, 1);
+            finite &= std::isfinite (b.getMagnitude (0, 256));
+        }
+        check (finite && s.voicesPlaying() >= 60, "survives too many notes, " + juce::String (s.voicesPlaying()));
+        play ({ M::allSoundOff (1) }, 60);
+        check (s.voicesPlaying() == 0, "all sound off means all");
+
+        // To another instrument and back while a note is down
+        play ({ M::noteOn (1, 69, (juce::uint8) 100) }, 10);
+        c.use (c.synth());
+        check (play ({}, 60) < 1.0e-3f, "changing instrument ends the old one's notes");
+        c.use (s);
+        check (play ({}, 60) < 1.0e-3f, "which don't come back later");
+        check (play ({ M::noteOn (1, 69, (juce::uint8) 100) }, 20) > 0.05f, "and it plays again");
+
+        const auto state = c.saveState();
+        Chain d;
+        d.loadState (*state);
+        check (&d.instrument() == &d.sampler() && d.sampler().bank() == s.bank(), "a chain remembers its instrument, and shares the recordings");
+        check (d.saveState()->toString() == state->toString(), "and its settings");
+        d.sampler().setBank ("not there");
+        check (d.sampler().status().isNotEmpty(), "says when recordings are missing");
+        check (render (d, 0.2, 0.3).peak == 0.0f, "and is silent");
+    }
+
+    section ("credits");
+    {
+        const auto shown = CreditsView().contents();
+        for (auto* name : { "OB-Xf", "Vadim Filatov", "Alexander Holm", "Jeff Learman", "CC BY 3.0", "CC BY 4.0", "JUCE", "Barlow" })
+            check (shown.contains (name), juce::String ("credits ") + name);
+        check (Chain().synth().madeBy().isNotEmpty(), "the synth's panel says whose it is");
+    }
+
+    section ("installed sample packs");
+    for (int i = 0; i < (int) library.entries().size(); ++i)
+    {
+        if (library.entries()[(size_t) i].sampled < 0) continue;
+        Chain c; effectsOff (c);
+        library.load (i, c);
+        check (waitFor (c.sampler().bank()), "loads " + library.entries()[(size_t) i].name);
+        check (c.sampler().madeBy().isNotEmpty(), "a sample pack says whose it is");
+        const auto r = render (c, 2.0, 3.0);
+        std::cout << library.entries()[(size_t) i].name << ": chord peak " << r.peak << " rms " << r.rms << " MB " << c.sampler().bank()->bytesInMemory() / 1000000;
+        const auto& bank = *c.sampler().bank();
+        for (int v : { 10, 64, 100, 127 })
+        {
+            float quietest = 100.0f, loudest = 0.0f;
+            for (int n = 21; n <= 108; ++n)
+            {
+                check (bank.find (n, v, false) != nullptr, "every key has a sound");
+                c.prepare (48000, 256);
+                juce::AudioBuffer<float> x (2, 256);
+                float peak = 0;
+                for (int k = 0; k < 40; ++k)
+                {
+                    juce::MidiBuffer m;
+                    if (k == 0) m.addEvent (juce::MidiMessage::noteOn (1, n, (juce::uint8) v), 0);
+                    c.render (x, m);
+                    peak = juce::jmax (peak, x.getMagnitude (0, 256));
+                }
+                quietest = juce::jmin (quietest, peak); loudest = juce::jmax (loudest, peak);
+            }
+            std::cout << " | v" << v << " " << quietest << ".." << loudest;
+            check (quietest > 1.0e-4f, "no silent keys");
+        }
+        std::cout << std::endl;
+    }
+
     section ("every panel control names a real parameter");
     {
         Chain c;
-        std::vector<Module*> all { &c.instrument() };
+        std::vector<Module*> all { &c.synth(), &c.sampler() };
         for (int i = 0; i < c.numEffects(); ++i) all.push_back (&c.effectAt (i));
         for (auto* m : all)
         {
@@ -168,10 +355,12 @@ int main (int argc, char** argv)
         Chain c; effectsOff (c);
         int silent = 0, loud = 0, count = 0;
         float maxPeak = 0;
+        std::vector<float> peaks;
         const auto start = juce::Time::getMillisecondCounterHiRes();
         for (int i = 0; i < (int) library.entries().size(); ++i)
         {
             const auto& e = library.entries()[(size_t) i];
+            if (e.zipIndex < 0) continue; // sampled, and only there if its recordings are installed
             const auto name = e.category + "/" + e.name;
             check (library.load (i, c), "loads " + name);
             auto r = render (c, 1.0, 1.5);
@@ -180,12 +369,14 @@ int main (int argc, char** argv)
             if (r.peak < 1.0e-3f) { ++silent; std::cout << "quiet: " << name << " " << r.peak << std::endl; }
             if (r.peak > 1.0f) ++loud;
             maxPeak = juce::jmax (maxPeak, r.peak);
+            peaks.push_back (r.peak);
             c.prepare (48000, 256);
             juce::AudioBuffer<float> b (2, 256); juce::MidiBuffer m; m.addEvent (juce::MidiMessage::allSoundOff (1), 0);
             c.render (b, m);
         }
         const auto secs = (juce::Time::getMillisecondCounterHiRes() - start) / 1000.0;
-        std::cout << count << " sounds, " << silent << " quiet, " << loud << " peak over 0 dBFS, loudest " << maxPeak
+        std::sort (peaks.begin(), peaks.end());
+        std::cout << count << " sounds, typical peak " << peaks[peaks.size() / 2] << ", " << silent << " quiet, " << loud << " peak over 0 dBFS, loudest " << maxPeak
                   << ", average CPU " << 100.0 * secs / (count * 1.5) << "% of one core" << std::endl;
         check (count == 621, "all 621 factory sounds are listed");
         check (silent < 10, "almost none are silent");

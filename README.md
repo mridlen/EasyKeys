@@ -6,10 +6,14 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 ## What works
 
 - **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
+- **Sampler**, playing a grand piano (eight velocity layers, key-release sounds) and a 1977 Rhodes,
+  streamed from disk so that they need about 30 MB of memory; see *Piano samples* below
 - Drive, EQ, chorus, delay and reverb: switch them, drag them into any order
 - Opens every connected MIDI keyboard by itself, including ones plugged in later
 - Keysplits: up to eight sounds, split across the keyboard or layered, each with its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch
+- Songs with up to 16 layouts, switched from the screen, with `Page Up`/`Page Down` or `1` to `9`,
+  or by MIDI program changes; held notes keep their sound
 - Save your own sounds (instrument and effects together) and keysplits; the session is restored on restart
 
 Computer keys: `A W S E D F ...` play notes, left/right change sound, `Esc` silences everything, `Ctrl+S` saves.
@@ -20,6 +24,18 @@ Computer keys: `A W S E D F ...` play notes, left/right change sound, `Esc` sile
 
 Builds EasyKeys and adds it to your app menu, plus an `easykeys` command. Run it again after
 changing or pulling code; `./install.sh --remove` uninstalls it.
+
+## Piano samples
+
+The recordings (about 150 MB) are not in this repository but in its
+[samples release](https://github.com/mridlen/EasyKeys/releases/tag/samples-1). `install.sh` downloads them; without it, run
+
+    tools/get-samples.sh
+
+or unpack the two zip files by hand: on Linux into `~/.local/share/EasyKeys/samples`, on macOS into `~/Library/Application Support/EasyKeys/samples`, on Windows into `%APPDATA%\EasyKeys\samples`, or a
+`samples` folder next to the program. Without them EasyKeys works but doesn't list those sounds.
+A pack is a folder of FLAC files and a `bank.xml`; `tools/make-samples.py`, which prepared these
+from the originals, shows the format.
 
 ## Build
 
@@ -58,5 +74,7 @@ them consistent.
 ## Licence
 
 AGPL-3.0 (see `LICENSE`), which JUCE's open-source licence requires.
-OB-Xf: GPL-3.0-or-later. Factory sounds: CC0 as marked in each file. Barlow fonts: OFL.
-MTS-ESP client: 0BSD-style. sst-basic-blocks: GPL-3.0. simde, fmt: MIT.
+
+EasyKeys includes instruments, recordings, sounds and software by other people. `CREDITS.md` names them
+all with their licences; the same list is in the program, under *Credits*. **Anything added to EasyKeys
+must be added there too.**

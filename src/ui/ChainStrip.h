@@ -16,6 +16,7 @@ public:
 
     std::function<void (Module&)> onSelect;
     void select (Module&);
+    bool isCurrent() const; // false once the chain has changed to another instrument
     void paint (juce::Graphics&) override;
     void resized() override;
 

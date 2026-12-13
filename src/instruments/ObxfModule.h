@@ -13,6 +13,7 @@ public:
     ~ObxfModule() override;
 
     std::vector<Page> panel() override;
+    juce::String madeBy() const override { return "OB-Xf by the Surge Synth Team"; }
 
     /** Loads the contents of an OB-Xf .fxp file. Returns false, changing nothing, if the
         data isn't one. */
@@ -21,6 +22,7 @@ public:
     void prepareToPlay (double sampleRate, int maxBlock) override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    void reset() override; // silence
 
 protected:
     void saveExtra (juce::XmlElement&) const override;

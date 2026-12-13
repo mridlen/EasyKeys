@@ -5,6 +5,7 @@
 namespace ek
 {
 class ObxfModule;
+class SamplerModule;
 
 /** An instrument followed by effects, in an order the player can change while playing. */
 class Chain
@@ -12,9 +13,13 @@ class Chain
 public:
     Chain();
 
-    Module& instrument() const noexcept                 { return *modules.front(); }
+    /** The instrument that is in use. The others stay ready, with their own settings. */
+    Module& instrument() const noexcept                 { return *instruments[(size_t) current.load()]; }
     ObxfModule& synth() const noexcept;
-    int numEffects() const noexcept                     { return (int) modules.size() - 1; }
+    SamplerModule& sampler() const noexcept;
+    void use (Module& instrument);
+
+    int numEffects() const noexcept                     { return (int) effects.size(); }
     Module& effectAt (int position) const;
     void moveEffect (int from, int to);
 
@@ -32,12 +37,14 @@ private:
     void setOrder (const std::vector<int>&);
     std::vector<int> getOrder() const;
 
-    std::vector<std::unique_ptr<Module>> modules; // [0] is the instrument
+    std::vector<std::unique_ptr<Module>> instruments, effects;
+    std::atomic<int> current { 0 };
     std::atomic<juce::uint64> order { 0 };
 
-    // Reordering swaps what each effect hears from one sample to the next, so the output
-    // dips to silence around the change.
+    // Reordering swaps what each effect hears from one sample to the next, and so does
+    // changing the instrument, so the output dips to silence around the change.
     juce::uint64 playingOrder = 0;
+    int playingInstrument = 0;
     juce::SmoothedValue<float> duck { 1.0f };
 };
 
