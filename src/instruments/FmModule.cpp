@@ -1,13 +1,13 @@
 #include "FmModule.h"
 
-#include "dx7note.h"
-#include "controllers.h"
-#include "exp2.h"
-#include "freqlut.h"
-#include "lfo.h"
-#include "pitchenv.h"
-#include "porta.h"
-#include "sin.h"
+#include "msfa/dx7note.h"
+#include "msfa/controllers.h"
+#include "msfa/exp2.h"
+#include "msfa/freqlut.h"
+#include "msfa/lfo.h"
+#include "msfa/pitchenv.h"
+#include "msfa/porta.h"
+#include "msfa/sin.h"
 
 namespace ek
 {

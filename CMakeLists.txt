@@ -84,7 +84,8 @@ target_include_directories(obxf_engine SYSTEM INTERFACE
     third_party/obxf third_party/obxf/engine third_party/obxf/core third_party/obxf/parameter
     ${simde_SOURCE_DIR} ${sst_basic_blocks_SOURCE_DIR}/include ${fmt_SOURCE_DIR}/include)
 add_library(fm_engine INTERFACE)
-target_include_directories(fm_engine SYSTEM INTERFACE third_party/msfa)
+# By folder name: on Windows and macOS its lfo.h would be taken for the Lfo.h above
+target_include_directories(fm_engine SYSTEM INTERFACE third_party)
 target_link_libraries(easykeys_core PRIVATE obxf_engine fm_engine)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
     target_compile_options(easykeys_core PRIVATE -msse4.2)
