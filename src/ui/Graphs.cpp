@@ -14,6 +14,7 @@ GraphView::GraphView (Module& m, Graph g, juce::Colour c)
     : module (m), graph (std::move (g)), accent (c), watcher (lookUp (m, graph.watched), [this] { repaint(); })
 {
     const auto draggable = graph.type == Graph::Type::envelope || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
+    if (graph.live) startTimerHz (30);
     setInterceptsMouseClicks (draggable, false);
     if (draggable && graph.type != Graph::Type::envelope)
         setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);

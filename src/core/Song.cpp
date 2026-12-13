@@ -3,6 +3,8 @@
 namespace ek
 {
 
+static_assert (VoiceFeed::max == Song::maxInputs);
+
 Song::Song()
 {
     controllers.fill (-1);
@@ -139,7 +141,7 @@ void Song::clear()
     one.push_back (make (nullptr));
     one.front()->name = "Layout 1";
     replaceAll (std::move (one), 0);
-    while (! liveInputs.empty()) removeInput (*liveInputs.back());
+    while (! liveInputs.empty()) dropInput (*liveInputs.back());
     keysLevel.reset();
     name = {};
 }
@@ -158,6 +160,7 @@ AudioInput* Song::reserveInput()
         visibleInputs[i] = p.get();
         p->state = AudioInput::State::live;
         liveInputs.push_back (p.get());
+        numberInputs();
         return p.get();
     }
     return nullptr; // only if many were removed within the last few milliseconds
@@ -181,11 +184,29 @@ AudioInput* Song::addInput (AudioInput::Kind kind)
     return in;
 }
 
+void Song::numberInputs()
+{
+    for (size_t i = 0; i < liveInputs.size(); ++i) liveInputs[i]->position = (int) i;
+}
+
 void Song::removeInput (AudioInput& in)
 {
     const auto it = std::find (liveInputs.begin(), liveInputs.end(), &in);
     if (it == liveInputs.end()) return;
+    const auto gone = (int) (it - liveInputs.begin());
+    dropInput (in);
+    for (auto* l : order)
+        for (auto* p : l->keysplit.parts())
+            if (auto& v = p->chain.vocoder(); v.voice() > gone) v.setVoice (v.voice() - 1);
+}
+
+void Song::dropInput (AudioInput& in)
+{
+    const auto it = std::find (liveInputs.begin(), liveInputs.end(), &in);
+    if (it == liveInputs.end()) return;
     liveInputs.erase (it);
+    in.position = -1;
+    numberInputs();
     in.state = AudioInput::State::retiring;
     if (! running) in.state = AudioInput::State::free;
 }
@@ -247,7 +268,7 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
     for (auto* e : xml.getChildWithTagNameIterator ("Module"))
         if (e->getStringAttribute ("id") == "audioInput" && (int) saved.size() < maxInputs) saved.push_back (e);
     if (! xml.hasTagName ("Song")) saved.clear();
-    while (liveInputs.size() > saved.size()) removeInput (*liveInputs.back());
+    while (liveInputs.size() > saved.size()) dropInput (*liveInputs.back());
     for (size_t i = 0; i < saved.size(); ++i)
         if (auto* in = i < liveInputs.size() ? liveInputs[i] : reserveInput()) in->loadState (*saved[i]);
     keysLevel.set (level (xml, "keysLevel", keysLevel));
@@ -304,8 +325,15 @@ void Song::activate (Layout& l, int at)
 void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, const AudioFeed& feed)
 {
     out.clear();
+    VoiceFeed voices;
+    voices.live = inputsLive;
     for (auto& v : visibleInputs)
-        if (auto* input = v.load()) input->renderAdding (out, feed, inputsLive);
+        if (auto* input = v.load(); input != nullptr && input->renderAdding (out, feed, voices.live))
+            if (const auto i = input->position.load(); i >= 0)
+            {
+                voices.count = juce::jmax (voices.count, i + 1);
+                if (voices.live) voices.signal[(size_t) i] = input->dry();
+            }
 
     for (auto& v : visible)
         if (auto* l = v.load()) l->midi.clear();
@@ -357,7 +385,7 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
         if (l->awake)
         {
             mine.clear();
-            const auto loudest = l->keysplit.renderAdding (mine, l->midi);
+            const auto loudest = l->keysplit.renderAdding (mine, l->midi, voices);
             l->gain.setTargetValue (l->level.natural());
             l->gain.applyGain (mine, n);
             raise (l->peak, mine.getMagnitude (0, n));

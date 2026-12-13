@@ -46,6 +46,7 @@ add_library(easykeys_core STATIC
     src/core/AudioInput.cpp src/core/Song.cpp
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
+    src/instruments/VocoderModule.cpp
     src/effects/Effects.cpp src/effects/InputModule.cpp
     src/library/PatchLibrary.cpp src/library/SongLibrary.cpp
     src/app/AudioHost.cpp

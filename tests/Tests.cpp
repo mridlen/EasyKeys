@@ -9,6 +9,7 @@
 #include "instruments/ObxfModule.h"
 #include "instruments/SamplerModule.h"
 #include "instruments/Samples.h"
+#include "instruments/VocoderModule.h"
 #include "library/PatchLibrary.h"
 #include "ui/MainView.h"
 
@@ -76,6 +77,46 @@ static double pitchOf (const std::vector<float>& x, double sr)
         if (s > best * 1.02) { best = s; bestLag = lag; }
     }
     return sr / bestLag;
+}
+
+/** A singer made of code: a buzz at one pitch through the resonances of a vowel. */
+struct Singer
+{
+    explicit Singer (std::array<float, 3> resonances, double pitchHz = 130.0, double sr = 48000.0) : pitch (pitchHz), rate (sr)
+    {
+        for (size_t i = 0; i < 3; ++i) { filters[i].setCoefficients (juce::IIRCoefficients::makeBandPass (sr, resonances[i], 8.0)); filters[i].reset(); }
+    }
+    static Singer ah() { return Singer ({ 750.0f, 1150.0f, 2600.0f }); }
+    static Singer ee() { return Singer ({ 280.0f, 2300.0f, 3100.0f }); }
+
+    /** About as loud as a microphone that has been set up by the marks. */
+    void sing (float* to, int n)
+    {
+        for (int i = 0; i < n; ++i)
+        {
+            phase += pitch / rate; if (phase >= 1.0) phase -= 1.0;
+            const auto buzz = (float) (1.0 - 2.0 * phase);
+            to[i] = 1.1f * (filters[0].processSingleSampleRaw (buzz) + 0.8f * filters[1].processSingleSampleRaw (buzz) + 0.6f * filters[2].processSingleSampleRaw (buzz));
+            if (silent) to[i] = 0.0f;
+        }
+    }
+    bool silent = false;
+    double pitch, rate, phase = 0;
+    std::array<juce::IIRFilter, 3> filters;
+};
+
+/** How much of a sound is near a frequency, as a share of all of it. */
+static double shareNear (const std::vector<float>& x, double hz, double sr)
+{
+    juce::IIRFilter a, b;
+    for (auto* f : { &a, &b }) f->setCoefficients (juce::IIRCoefficients::makeBandPass (sr, hz, 3.0));
+    double part = 0, all = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+    {
+        const auto y = b.processSingleSampleRaw (a.processSingleSampleRaw (x[i]));
+        if (i > x.size() / 3) { part += y * y; all += x[i] * x[i]; }
+    }
+    return part / juce::jmax (1.0e-12, all);
 }
 
 /** A small sampled instrument: steady tones, so that any gap or seam stands out. */
@@ -231,6 +272,20 @@ int main (int argc, char** argv)
             view.show (c.fm(), 0);
             save ("fm-algorithm" + juce::String (a + 1));
         }
+        library.load (library.defaultSound (PatchLibrary::vocoderName), c);
+        {
+            juce::AudioBuffer<float> in (1, 256), out (2, 256);
+            auto singer = Singer::ah();
+            const auto hear = [&] { song.prepare (48000, 256); for (int i = 0; i < 200; ++i) { singer.sing (in.getWritePointer (0), 256); song.render (out, {}, { in.getArrayOfReadPointers(), 1 }); } };
+            hear(); view.select (view.selectedPart()); save ("vocoder-no-voice");
+            auto* voice = view.addInput (AudioInput::Kind::voice);
+            song.inputsLive = true; hear();
+            view.select (view.selectedPart()); view.show (c.vocoder()); save ("vocoder");
+            view.setSize (800, 600); save ("vocoder-small");
+            song.inputsLive = false; song.stopped(); song.removeInput (*voice);
+        }
+        library.load (library.defaultSound (PatchLibrary::fmName), c);
+        view.select (view.selectedPart());
         view.setSize (800, 600); save ("fm-small"); view.setSize (1280, 800);
         c.use (c.synth());
         view.select (view.selectedPart());
@@ -578,6 +633,166 @@ int main (int argc, char** argv)
         }
     }
 
+    section ("vocoder");
+    {
+        /** Plays notes for `held` seconds while somebody sings, or nobody does. */
+        const auto play = [] (Chain& c, Singer* singer, std::vector<int> notes, double held, double total, double sr = 48000.0, int block = 256,
+                              std::function<void (int)> perBlock = {})
+        {
+            c.prepare (sr, block);
+            std::vector<float> voice ((size_t) block);
+            juce::AudioBuffer<float> out (2, block);
+            Render r;
+            float last = 0; double sum = 0;
+            const auto blocks = (int) (total * sr / block), off = (int) (held * sr / block);
+            for (int b = 0; b < blocks; ++b)
+            {
+                juce::MidiBuffer m;
+                if (b == 0)   for (auto n : notes) m.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 5 % block);
+                if (b == off) for (auto n : notes) m.addEvent (juce::MidiMessage::noteOff (1, n), 17 % block);
+                if (perBlock) perBlock (b);
+                VoiceFeed feed;
+                feed.count = 1; feed.live = true;
+                if (singer != nullptr) { singer->sing (voice.data(), block); feed.signal[0] = voice.data(); }
+                c.render (out, m, feed);
+                for (int i = 0; i < block; ++i)
+                {
+                    const auto x = out.getSample (0, i);
+                    if (! std::isfinite (x) || ! std::isfinite (out.getSample (1, i))) r.finite = false;
+                    r.peak = juce::jmax (r.peak, std::abs (x)); r.maxStep = juce::jmax (r.maxStep, std::abs (x - last));
+                    last = x; sum += x * x;
+                    r.left.push_back (x);
+                }
+                r.tail = out.getMagnitude (0, block);
+            }
+            r.rms = (float) std::sqrt (sum / (double) (blocks * block));
+            return r;
+        };
+
+        Chain c; effectsOff (c);
+        auto& v = c.vocoder();
+        c.use (v);
+        auto ah = Singer::ah(), ee = Singer::ee();
+
+        check (play (c, nullptr, { 48, 60, 64 }, 0.5, 0.5).peak == 0.0f, "without a voice it is silent");
+        check (play (c, &ah, {}, 0.5, 0.5).peak < 1.0e-4f, "without keys too");
+        auto r = play (c, &ah, { 57 }, 1.0, 1.0);
+        const auto pitch = pitchOf (r.left, 48000);
+        check (std::abs (pitch - 220.0) < 2.5, "the keys choose the pitch, not the singer: " + juce::String (pitch));
+        const auto e = play (c, &ee, { 57 }, 1.0, 1.0);
+        const auto ratio = [&] (const std::vector<float>& x) { return shareNear (x, 2500, 48000) / shareNear (x, 900, 48000); };
+        std::cout << "2500 Hz against 900 Hz: ah " << ratio (r.left) << ", ee " << ratio (e.left) << std::endl;
+        check (ratio (e.left) > 8.0 * ratio (r.left), "ah and ee are told apart");
+        r = play (c, &ah, { 48, 60, 64 }, 0.5, 2.0);
+        check (r.peak > 0.05f && r.tail < 1.0e-4f, "stops when the keys are let go");
+        r = play (c, &ah, { 48 }, 2.0, 2.0, 48000, 256, [&] (int b) { ah.silent = b > 90; });
+        check (r.tail < 1.0e-3f, "and when the singer stops: " + juce::String (r.tail, 6));
+        ah.silent = false;
+
+        // Voice shift moves the vowel, not the note
+        v.param ("formant").set (1.0f);
+        r = play (c, &ah, { 45 }, 1.0, 1.0);
+        v.param ("formant").set (0.0f);
+        const auto deep = play (c, &ah, { 45 }, 1.0, 1.0);
+        check (ratio (r.left) > 3.0 * ratio (deep.left) && std::abs (pitchOf (r.left, 48000) - 110.0) < 2.0, "voice shift");
+        v.param ("formant").reset();
+
+        // Every sound, at a level like the other instruments'
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& entry = library.entries()[(size_t) i];
+            if (entry.vocoder < 0) continue;
+            v.setVoice (2);
+            check (library.load (i, c) && &c.instrument() == &v && v.voice() == 2, "loads " + entry.name + " without changing who sings");
+            v.setVoice (0);
+            const auto one = play (c, &ah, { 60 }, 1.5, 1.5), chord = play (c, &ah, { 48, 55, 60, 64, 67 }, 1.5, 1.5);
+            std::cout << entry.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << chord.rms << " peak " << chord.peak << std::endl;
+            check (one.finite && chord.finite && chord.rms > 0.04f && chord.rms < 0.25f && chord.peak < 1.2f, "level of " + entry.name);
+        }
+
+        // No clicks
+        for (auto* p : v.params()) p->reset();
+        v.param ("consonants").set (0.0f);
+        v.param ("bright").set (0.0f);
+        const auto calm = play (c, &ah, { 36, 43 }, 3.0, 3.0).maxStep;
+        const auto busy = play (c, &ah, { 36, 43 }, 3.0, 3.0, 48000, 256, [&] (int b)
+        {
+            if (b % 40 == 0) v.param ("bands").set ((float) (b / 40 % 3) * 0.5f);
+            if (b % 25 == 0) v.param ("formant").set (b / 25 % 2 ? 0.4f : 0.6f);
+            if (b % 60 == 0) v.param ("volume").set (b / 60 % 2 ? 0.4f : 0.66f);
+            if (b % 70 == 0) c.use (b / 70 % 2 ? (Module&) c.fm() : v);
+        }).maxStep;
+        std::cout << "largest sample step: steady " << calm << ", while changing things " << busy << std::endl;
+        check (busy < calm * 2.0f, "changing things is click-free");
+        c.use (v);
+
+        // Extremes, and more keys than it has notes
+        std::vector<int> all; for (int n = 20; n < 127; n += 5) all.push_back (n);
+        for (float x : { 0.0f, 1.0f })
+            for (double sr : { 44100.0, 192000.0 })
+            {
+                for (auto* p : v.params()) p->set (x);
+                v.setVoice (0);
+                Singer loud ({ 750.0f, 1150.0f, 2600.0f }, 130.0, sr);
+                r = play (c, &loud, all, 0.5, 1.0, sr, 64);
+                check (r.finite && r.peak < 30.0f, "stable at " + juce::String (x) + ", peak " + juce::String (r.peak));
+            }
+        for (auto* p : v.params()) p->reset();
+
+        v.param ("bands").set (1.0f);
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        play (c, &ah, all, 5.0, 5.0);
+        std::cout << "24 bands, 12 notes: " << (juce::Time::getMillisecondCounterHiRes() - start) / 50.0 << "% of one core" << std::endl;
+    }
+
+    section ("vocoder in a song");
+    {
+        constexpr int block = 256;
+        Song s; s.prepare (48000, block);
+        auto& c = s.current().keysplit.parts()[0]->chain;
+        effectsOff (c);
+        c.use (c.vocoder());
+        auto& v = c.vocoder();
+        juce::AudioBuffer<float> in (2, block), out (2, block);
+        auto ah = Singer::ah();
+        const auto play = [&] (double seconds, int note = 0)
+        {
+            float peak = 0;
+            for (int b = 0; b < (int) (seconds * 48000 / block); ++b)
+            {
+                juce::MidiBuffer m; if (b == 0 && note > 0) m.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+                in.clear(); ah.sing (in.getWritePointer (1), block); // on the second socket
+                s.render (out, m, { in.getArrayOfReadPointers(), 2 });
+                peak = out.getMagnitude (0, block);
+            }
+            return peak;
+        };
+        play (0.1); // the instrument has changed by the time a key goes down
+        check (play (0.3, 57) == 0.0f && v.remedy() == Module::Remedy::addVoice && v.status().isNotEmpty(), "asks for a voice");
+        auto* guitar = s.addInput (AudioInput::Kind::guitar);
+        auto* voice = s.addInput (AudioInput::Kind::voice);
+        voice->param ("mute").set (1.0f);
+        play (0.3);
+        check (v.remedy() == Module::Remedy::inputsLive, "says that inputs are off");
+        s.inputsLive = true;
+        check (play (0.5) < 0.01f && v.status().isEmpty() && v.remedy() == Module::Remedy::none, "the guitar says nothing");
+        v.setVoice (1);
+        check (play (0.5) > 0.02f, "a muted voice still reaches the vocoder");
+        s.removeInput (*guitar);
+        check (v.voice() == 0 && play (0.5) > 0.02f, "and does after another input is removed");
+        const auto saved = s.saveState();
+        check (s.loadState (*saved) && s.saveState()->toString() == saved->toString(), "a song remembers its vocoder");
+        check (&s.current().keysplit.parts()[0]->chain.instrument() == &s.current().keysplit.parts()[0]->chain.vocoder(), "as the instrument");
+        play (0.1, 57);
+        check (play (0.5) > 0.02f, "and it sings after loading");
+        s.inputsLive = false; play (0.5);
+        check (play (0.1) < 1.0e-4f, "silent when inputs go off");
+        auto& now = s.current().keysplit.parts()[0]->chain.vocoder();
+        now.setVoice (3); play (0.1);
+        check (now.status().contains ("4th") && now.remedy() == Module::Remedy::none, now.status());
+        s.stopped();
+    }
+
     section ("audio inputs and the song's mixer");
     {
         constexpr int block = 256;
@@ -789,13 +1004,39 @@ int main (int argc, char** argv)
         for (int i = 0; i < 3; ++i) view.addLayout (false);
         wait();
         song.removeLayout (*song.layouts()[1]); view.selectLayout (0); wait();
+
+        // The vocoder says what it lacks, and a button puts it right
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+            if (library.entries()[(size_t) i].vocoder == 0) library.load (i, view.selectedPart().chain);
+        view.select (view.selectedPart());
+        song.prepare (48000, 256);
+        juce::AudioBuffer<float> out (2, 256);
+        const auto press = [&] (const juce::String& text)
+        {
+            for (int i = 0; i < 20; ++i) song.render (out, {});
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+            bool found = false;
+            const std::function<void (juce::Component&)> look = [&] (juce::Component& x)
+            {
+                for (auto* child : x.getChildren())
+                    if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->isVisible() && b->getButtonText() == text) { found = true; b->triggerClick(); }
+                    else look (*child);
+            };
+            look (view);
+            wait();
+            return found;
+        };
+        check (press ("Add a microphone") && song.inputs().size() == 1 && song.inputs()[0]->param ("mute").isOn() && ! song.inputsLive, "the vocoder's button adds a muted voice");
+        check (press ("Switch inputs live") && song.inputsLive, "and the next one switches it on");
+        check (! press ("Add a microphone") && ! press ("Switch inputs live"), "after which there is none");
+        song.stopped();
     }
 
     section ("every panel control names a real parameter");
     {
         Chain c;
         Chain forInput (Chain::Source::audioInput);
-        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &forInput.input() };
+        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &forInput.input() };
         for (int i = 0; i < c.numEffects(); ++i) all.push_back (&c.effectAt (i));
         for (auto* m : all)
         {
@@ -857,12 +1098,24 @@ int main (int argc, char** argv)
     for (auto* id : { "drive", "eq", "chorus", "delay", "reverb" })
     {
         Chain c; effectsOff (c);
+        // The FM synth plays the same every time, so any difference is the effect's doing
+        c.fm().load (DxVoice());
+        c.use (c.fm());
+        const auto difference = [] (const Render& x, const Render& y)
+        {
+            float d = 0;
+            for (size_t i = 0; i < x.left.size(); ++i) d = juce::jmax (d, std::abs (x.left[i] - y.left[i]));
+            return d;
+        };
+        render (c, 0.5, 1.0);
         const auto dry = render (c, 0.5, 1.0);
         auto& fx = effect (c, id);
+        check (difference (dry, render (c, 0.5, 1.0)) < 1.0e-4f, "plays the same twice");
         fx.enabled = true;
         if (juce::String (id) == "eq") fx.param ("low").set (1.0f);
         const auto wet = render (c, 0.5, 1.0);
-        check (wet.finite && std::abs (wet.rms - dry.rms) > 1.0e-5f, juce::String (id) + " changes the sound");
+        check (wet.finite && difference (dry, wet) > 0.005f, juce::String (id) + " changes the sound");
+        c.use (c.synth());
         std::cout << id << ": rms " << dry.rms << " -> " << wet.rms << std::endl;
 
         for (float v : { 0.0f, 1.0f }) // extremes must stay stable and die away
@@ -1216,6 +1469,13 @@ int main (int argc, char** argv)
                             in->chain.input().param ("gate").set (r.nextFloat());
                             in->takePeak(); in->chain.input().takePeak(); in->chain.input().status();
                         }
+                }
+                if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
+                {
+                    chain.use (r.nextBool() ? (Module&) chain.vocoder() : chain.synth());
+                    chain.vocoder().setVoice (r.nextInt (4));
+                    chain.vocoder().param ("bands").set (r.nextFloat());
+                    chain.vocoder().status(); chain.vocoder().remedy();
                 }
                 switch (r.nextInt (7))
                 {

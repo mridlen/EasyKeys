@@ -73,6 +73,7 @@ private:
     void showName();
     void leaveInput();
     void openInputs();
+    void putRight (Module::Remedy);
     void later (std::function<void (MainView&)>); // for buttons that delete themselves by what they do
     void showAudioSettings();
     void showCredits();

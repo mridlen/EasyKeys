@@ -108,6 +108,7 @@ void MainView::show (Module& m, int page)
 {
     strip->select (m);
     panel = std::make_unique<ModulePanel> (m);
+    panel->onRemedy = [this] (Module::Remedy r) { putRight (r); };
     panel->showPage (page);
     surface.addChildComponent (*panel);
     panel->setVisible (screen == Screen::sound);
@@ -149,6 +150,14 @@ void MainView::showScreen (Screen s)
 void MainView::openInputs()
 {
     if (! song.inputs().empty()) topBar.setProblem (host.useInputs());
+}
+
+void MainView::putRight (Module::Remedy r)
+{
+    if (r == Module::Remedy::inputsLive) song.inputsLive = true;
+    if (r != Module::Remedy::addVoice) return;
+    // Muted, so that only the vocoder is heard. It listens all the same.
+    if (auto* in = addInput (AudioInput::Kind::voice)) in->param ("mute").set (1.0f);
 }
 
 AudioInput* MainView::addInput (AudioInput::Kind kind)

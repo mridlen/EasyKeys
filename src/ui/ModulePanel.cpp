@@ -102,12 +102,24 @@ ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel())
 {
     status = module.status();
     madeBy = module.madeBy();
+    fix.setWantsKeyboardFocus (false);
+    fix.onClick = [this] { if (onRemedy) onRemedy (remedy); };
+    addChildComponent (fix);
+    showRemedy();
     showPage (0);
     startTimerHz (4);
 }
 
+void ModulePanel::showRemedy()
+{
+    remedy = module.remedy();
+    fix.setVisible (remedy != Module::Remedy::none);
+    fix.setButtonText (remedy == Module::Remedy::addVoice ? "Add a microphone" : "Switch inputs live");
+}
+
 void ModulePanel::timerCallback()
 {
+    if (module.remedy() != remedy) showRemedy();
     auto s = module.status(), m = module.madeBy();
     if (s == status && m == madeBy) return;
     status = std::move (s);
@@ -159,7 +171,8 @@ void ModulePanel::paint (juce::Graphics& g)
     g.setFont (theme::body (14.5f));
     g.setColour (status.isEmpty() ? theme::dim : theme::text);
     const auto about = madeBy.isEmpty() ? module.info.tagline : module.info.tagline + ": " + madeBy;
-    if (pages.size() > 1) header.setRight (tabArea (0).getX() - 8);
+    if (pages.size() > 1)     header.setRight (tabArea (0).getX() - 8);
+    else if (fix.isVisible()) header.setRight (fix.getX() - 8);
     g.drawText (status.isEmpty() ? about : status, header.translated (0, 2), juce::Justification::centredLeft);
 
     if (pages.size() < 2) return;
@@ -175,6 +188,7 @@ void ModulePanel::paint (juce::Graphics& g)
 
 void ModulePanel::resized()
 {
+    fix.setBounds (getWidth() - 170, 2, 170, headerHeight - 8);
     if (rows.empty() || getWidth() <= 0) return;
     auto area = getLocalBounds().withTrimmedTop (headerHeight);
 

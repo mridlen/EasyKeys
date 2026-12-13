@@ -15,6 +15,8 @@ public:
     void resized() override;
     void mouseDown (const juce::MouseEvent&) override;
 
+    std::function<void (Module::Remedy)> onRemedy; // the button next to the status was pressed
+
     void showPage (int);
     int currentPage() const noexcept { return page; }
 
@@ -28,6 +30,9 @@ private:
     std::vector<std::vector<std::unique_ptr<SectionView>>> rows;
     int page = 0;
     juce::String status, madeBy;
+    juce::TextButton fix;
+    Module::Remedy remedy = Module::Remedy::none;
+    void showRemedy();
     static constexpr int headerHeight = 38, gap = 8;
 };
 

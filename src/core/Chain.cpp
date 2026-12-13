@@ -4,6 +4,7 @@
 #include "../instruments/FmModule.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/SamplerModule.h"
+#include "../instruments/VocoderModule.h"
 
 namespace ek
 {
@@ -19,6 +20,7 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<ObxfModule>());
         instruments.push_back (std::make_unique<SamplerModule>());
         instruments.push_back (std::make_unique<FmModule>());
+        instruments.push_back (std::make_unique<VocoderModule>());
     }
 
     effects.push_back (createDrive());
@@ -37,6 +39,7 @@ Chain::Chain (Source source)
 ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&> (*instruments[0]); }
 SamplerModule& Chain::sampler() const noexcept { return static_cast<SamplerModule&> (*instruments[1]); }
 FmModule& Chain::fm() const noexcept           { return static_cast<FmModule&> (*instruments[2]); }
+VocoderModule& Chain::vocoder() const noexcept { return static_cast<VocoderModule&> (*instruments[3]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 void Chain::use (Module& m)
@@ -82,7 +85,9 @@ void Chain::prepare (double sampleRate, int maxBlock)
     playingInstrument = current;
 }
 
-void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { render (buffer, midi, {}); }
+
+void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const VoiceFeed& voices, float* dry)
 {
     const auto wantedOrder = order.load();
     const auto wantedInstrument = current.load();
@@ -101,12 +106,16 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
         duck.setTargetValue (1.0f);
 
     buffer.clear();
-    instruments[(size_t) playingInstrument]->process (buffer, midi);
+    auto& source = *instruments[(size_t) playingInstrument];
+    if (source.info.id == "vocoder") static_cast<VocoderModule&> (source).listenTo (voices);
+    source.process (buffer, midi);
     if (duck.isSmoothing())
     {
         auto ramp = duck; // what goes into the effects must be seamless too: they remember it
         ramp.applyGain (buffer, buffer.getNumSamples());
     }
+    if (dry != nullptr)
+        for (int i = 0; i < buffer.getNumSamples(); ++i) dry[i] = 0.5f * (buffer.getSample (0, i) + buffer.getSample (1, i));
     for (int i = 0; i < numEffects(); ++i)
         effects[(size_t) slot (playingOrder, i)]->process (buffer, midi);
 

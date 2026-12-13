@@ -6,7 +6,7 @@ namespace ek
 {
 
 /** Picture of a section's sound, which can also be dragged. */
-class GraphView final : public juce::Component
+class GraphView final : public juce::Component, private juce::Timer
 {
 public:
     GraphView (Module&, Graph, juce::Colour accent);
@@ -18,6 +18,7 @@ public:
     void mouseUp (const juce::MouseEvent&) override;
 
 private:
+    void timerCallback() override { repaint(); }
     juce::Rectangle<float> plot() const { return getLocalBounds().toFloat().reduced (6.0f, 8.0f); }
     std::array<juce::Point<float>, 3> envelopePoints() const;
     Param* adsr (int i) const { return module.findParam (graph.adsr[i]); }

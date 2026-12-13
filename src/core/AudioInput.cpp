@@ -1,4 +1,5 @@
 #include "AudioInput.h"
+#include "../instruments/VocoderModule.h"
 
 namespace ek
 {
@@ -31,7 +32,7 @@ void AudioInput::setUp (Kind kind)
 void AudioInput::prepareToPlay (double sampleRate, int maxBlock)
 {
     chain.prepare (sampleRate, maxBlock);
-    buffer.setSize (2, maxBlock);
+    buffer.setSize (3, maxBlock);
     for (auto* s : { &left, &right })
     {
         s->reset (sampleRate, 0.02);
@@ -39,10 +40,10 @@ void AudioInput::prepareToPlay (double sampleRate, int maxBlock)
     }
 }
 
-void AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& feed, bool isLive)
+bool AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& feed, bool isLive)
 {
     const auto now = state.load();
-    if (now == State::free) return;
+    if (now == State::free) return false;
 
     const auto gain = now == State::live && isLive && ! mute->isOn() ? level->natural() : 0.0f;
     const auto p = pan->natural();
@@ -52,20 +53,21 @@ void AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& f
     if (now == State::retiring && ! left.isSmoothing() && ! right.isSmoothing())
     {
         state = State::free; // nothing may touch this input after here
-        return;
+        return false;
     }
 
     // Runs even while it can't be heard, so that its level can be set beforehand
     const auto n = out.getNumSamples();
     juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), 2, n);
     chain.input().listenTo (feed);
-    chain.render (view, none);
+    chain.render (view, none, {}, buffer.getWritePointer (2));
     left.applyGain (view.getWritePointer (0), n);
     right.applyGain (view.getWritePointer (1), n);
 
     const auto loudest = view.getMagnitude (0, n);
     if (loudest > peak.load (std::memory_order_relaxed)) peak = loudest;
     for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, 0, view, ch, 0, n);
+    return true;
 }
 
 void AudioInput::saveExtra (juce::XmlElement& xml) const

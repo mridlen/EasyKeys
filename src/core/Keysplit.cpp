@@ -109,7 +109,7 @@ void Part::route (const juce::MidiBuffer& in)
     }
 }
 
-float Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, bool soloElsewhere)
+float Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, const VoiceFeed& voices, bool soloElsewhere)
 {
     const auto now = state.load();
     if (now == State::free) return 0.0f;
@@ -129,7 +129,7 @@ float Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer&
     const auto n = out.getNumSamples();
     juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), 2, n);
     route (midi);
-    chain.render (view, routed); // a muted part keeps playing, so unmuting joins in mid-note
+    chain.render (view, routed, voices); // a muted part keeps playing, so unmuting joins in mid-note
     left.applyGain (view.getWritePointer (0), n);
     right.applyGain (view.getWritePointer (1), n);
 
@@ -249,7 +249,7 @@ void Keysplit::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& mi
     renderAdding (out, midi);
 }
 
-float Keysplit::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi)
+float Keysplit::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, const VoiceFeed& voices)
 {
     auto loudest = 0.0f;
     bool anySolo = false;
@@ -257,7 +257,7 @@ float Keysplit::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuf
         if (auto* p = v.load(); p != nullptr && p->state == Part::State::live) anySolo |= p->solo->isOn();
 
     for (auto& v : visible)
-        if (auto* p = v.load()) loudest = juce::jmax (loudest, p->renderAdding (out, midi, anySolo && ! p->solo->isOn()));
+        if (auto* p = v.load()) loudest = juce::jmax (loudest, p->renderAdding (out, midi, voices, anySolo && ! p->solo->isOn()));
     return loudest;
 }
 

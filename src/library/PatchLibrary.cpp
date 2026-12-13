@@ -5,6 +5,7 @@
 #include "../instruments/ObxfModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/Samples.h"
+#include "../instruments/VocoderModule.h"
 
 namespace ek
 {
@@ -48,6 +49,7 @@ juce::String instrumentIn (const juce::XmlElement& chain)
     {
         if (m->getStringAttribute ("id") == "obxf")    return synthName;
         if (m->getStringAttribute ("id") == "fm")      return PatchLibrary::fmName;
+        if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
         if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
     }
     return {};
@@ -92,6 +94,13 @@ void PatchLibrary::rescan()
         e.fm = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < vocoderSounds().size(); ++i)
+    {
+        Entry e { vocoderSounds()[i].name, vocoderName };
+        e.instrument = vocoderName;
+        e.vocoder = (int) i;
+        list.push_back (std::move (e));
+    }
     for (const auto& f : folder.getChildFile ("DX7").findChildFiles (juce::File::findFiles, false, "*.syx"))
     {
         juce::MemoryBlock data;
@@ -115,6 +124,7 @@ void PatchLibrary::rescan()
         if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
     instrumentNames.add (synthName);
     instrumentNames.add (fmName);
+    instrumentNames.add (vocoderName);
 
     std::stable_sort (list.begin(), list.end(), [] (const Entry& a, const Entry& b)
     {
@@ -146,7 +156,7 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
 }
 
@@ -176,6 +186,18 @@ bool PatchLibrary::load (int index, Chain& chain) const
             if (e.cartridge >= (int) voices.size()) return false;
             m.load (voices[(size_t) e.cartridge]);
         }
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.vocoder >= 0)
+    {
+        auto& m = chain.vocoder();
+        const auto voice = m.voice(); // who is singing isn't part of the sound
+        for (auto* p : m.params()) p->reset();
+        for (const auto& [id, value] : vocoderSounds()[(size_t) e.vocoder].settings) m.param (id).set (value);
+        m.setVoice (voice);
         m.enabled = true;
         chain.use (m);
         return true;

@@ -22,7 +22,8 @@ public:
         juce::String instrument; // what plays it, as the player knows it. Empty for keysplits.
         int fm = -1;         // factory, played by the FM synth
         int cartridge = -1;  // which voice of the imported DX7 file
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0; }
+        int vocoder = -1;    // factory, played by the vocoder
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0; }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -47,6 +48,7 @@ public:
         of the file. Returns the index of the first, or -1 if there is nothing in them. */
     int importCartridges (const juce::Array<juce::File>&);
     static constexpr const char* fmName = "FM Digital";
+    static constexpr const char* vocoderName = "Vocoder";
 
     /** Saves under a name, replacing one of the same kind with the same name. */
     juce::Result save (const juce::String& name, const Chain&);

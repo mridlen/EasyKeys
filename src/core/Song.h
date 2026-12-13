@@ -60,7 +60,7 @@ public:
 
     const std::vector<AudioInput*>& inputs() const noexcept { return liveInputs; }
     AudioInput* addInput (AudioInput::Kind); // null when there are as many as fit
-    void removeInput (AudioInput&);
+    void removeInput (AudioInput&); // vocoders go on listening to the input they did
 
     /** Inputs are only heard while this is on. Not saved: a microphone near the speakers can
         howl, so it is for the player to say when. */
@@ -89,6 +89,8 @@ private:
     juce::String unusedName() const;
     void activate (Layout&, int samplePosition);
     AudioInput* reserveInput();
+    void dropInput (AudioInput&);
+    void numberInputs();
 
     // The audio thread clears the visible pointer of a retiring layout once it has rung out.
     // After that it never looks at it again, and the message thread deletes it.

@@ -38,7 +38,10 @@ private:
     enum class State { free, live, retiring };
     std::atomic<State> state { State::free };
 
-    void renderAdding (juce::AudioBuffer<float>& out, const AudioFeed&, bool live);
+    /** False if it is free. Otherwise dry() is then what a vocoder hears. */
+    bool renderAdding (juce::AudioBuffer<float>& out, const AudioFeed&, bool live);
+    const float* dry() const { return buffer.getReadPointer (2); }
+    std::atomic<int> position { -1 }; // among the song's inputs
 
     Param *level, *pan, *mute;
     juce::AudioBuffer<float> buffer;

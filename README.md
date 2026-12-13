@@ -10,6 +10,10 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   streamed from disk so that they need about 30 MB of memory; see *Piano samples* below
 - **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
   30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
+- **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
+  words. It plays its own synth, with eight sounds to start from, and offers to add a microphone if
+  the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
+  heard: the vocoder listens to muted inputs too
 - A menu above the sound list picks the instrument, which comes back with the sound it last had
 - Drive, EQ, chorus, delay and reverb: switch them, drag them into any order
 - Opens every connected MIDI keyboard by itself, including ones plugged in later

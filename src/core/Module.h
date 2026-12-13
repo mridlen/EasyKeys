@@ -33,6 +33,7 @@ struct Graph
     juce::StringArray adsr;
 
     juce::StringArray watched; // parameters that trigger a redraw
+    bool live = false;         // redrawn all the time, for showing what is being heard
 };
 
 struct Section
@@ -71,6 +72,10 @@ public:
 
     /** Something the player should know, such as that it can't play yet. Usually empty. */
     virtual juce::String status() const { return {}; }
+
+    /** What would put that right, where one press can do it. */
+    enum class Remedy { none, addVoice, inputsLive };
+    virtual Remedy remedy() const { return Remedy::none; }
 
     /** Whose work is being played, for the panel. CREDITS.md has the details. */
     virtual juce::String madeBy() const { return {}; }

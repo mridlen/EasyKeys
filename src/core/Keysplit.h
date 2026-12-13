@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Chain.h"
+#include "../instruments/VocoderModule.h"
 
 namespace ek
 {
@@ -47,7 +48,7 @@ private:
     std::atomic<State> state { State::free };
     std::atomic<bool> silenceFirst { false };
 
-    float renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer&, bool soloElsewhere); // returns the peak
+    float renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer&, const VoiceFeed&, bool soloElsewhere); // returns the peak
     bool isKeyHeld() const;
     void route (const juce::MidiBuffer&);
 
@@ -87,7 +88,7 @@ public:
     void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&);
 
     /** Adds the mix to what is in the buffer. Returns the peak of the loudest part. */
-    float renderAdding (juce::AudioBuffer<float>&, const juce::MidiBuffer&);
+    float renderAdding (juce::AudioBuffer<float>&, const juce::MidiBuffer&, const VoiceFeed& = {});
     bool isKeyHeld() const; // audio thread
 
     /** Runs silently for a moment, so that every fade and glide has arrived by the first

@@ -8,6 +8,8 @@ class ObxfModule;
 class SamplerModule;
 class FmModule;
 class InputModule;
+class VocoderModule;
+struct VoiceFeed;
 
 /** An instrument or audio input followed by effects, in an order the player can change while playing. */
 class Chain
@@ -21,6 +23,7 @@ public:
     ObxfModule& synth() const noexcept;
     SamplerModule& sampler() const noexcept;
     FmModule& fm() const noexcept;
+    VocoderModule& vocoder() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     void use (Module& instrument);
 
@@ -28,8 +31,10 @@ public:
     Module& effectAt (int position) const;
     void moveEffect (int from, int to);
 
-    /** Clears the buffer and fills it with the chain's output. Audio thread. */
-    void render (juce::AudioBuffer<float>&, juce::MidiBuffer&);
+    /** Clears the buffer and fills it with the chain's output. The vocoder hears `voices`. What
+        there is before the effects goes to `dry`, in mono, if that is given. Audio thread. */
+    void render (juce::AudioBuffer<float>&, juce::MidiBuffer&, const VoiceFeed& voices, float* dry = nullptr);
+    void render (juce::AudioBuffer<float>&, juce::MidiBuffer&); // with nobody singing
     void prepare (double sampleRate, int maxBlock);
 
     std::unique_ptr<juce::XmlElement> saveState() const;
