@@ -54,7 +54,7 @@ jobs:
 
       - name: Package
         shell: bash
-        run: cd "$BUILD_DIR/EasyKeys_artefacts/Release" && tar -czf "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.tar.gz" *
+        run: tar -czf "EasyKeys-${{ matrix.name }}.tar.gz" -C build/EasyKeys_artefacts/Release .
 
       - uses: actions/upload-artifact@v5
         with:
