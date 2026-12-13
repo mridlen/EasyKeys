@@ -14,6 +14,13 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 
 Computer keys: `A W S E D F ...` play notes, left/right change sound, `Esc` silences everything, `Ctrl+S` saves.
 
+## Install (Linux)
+
+    ./install.sh
+
+Builds EasyKeys and adds it to your app menu, plus an `easykeys` command. Run it again after
+changing or pulling code; `./install.sh --remove` uninstalls it.
+
 ## Build
 
 Needs CMake 3.24+, a C++20 compiler and, on Linux, the ALSA, JACK, FreeType, Fontconfig and

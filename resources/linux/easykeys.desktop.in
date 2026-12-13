@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=EasyKeys
+GenericName=Keyboard Performance
+Comment=Play and layer keyboard sounds live
+Exec="@CMAKE_INSTALL_FULL_BINDIR@/easykeys"
+Icon=easykeys
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Music;
+Keywords=synth;piano;keyboard;midi;
+StartupWMClass=EasyKeys

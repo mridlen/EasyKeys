@@ -93,10 +93,25 @@ endif()
 # ---- Application -----------------------------------------------------------
 juce_add_gui_app(EasyKeys
     PRODUCT_NAME "EasyKeys" COMPANY_NAME "EasyKeys" BUNDLE_ID "org.easykeys.EasyKeys"
+    ICON_BIG resources/icon/easykeys.png
     MICROPHONE_PERMISSION_ENABLED TRUE
     MICROPHONE_PERMISSION_TEXT "EasyKeys uses audio inputs for microphones and guitars.")
 target_sources(EasyKeys PRIVATE src/app/Main.cpp)
 target_link_libraries(EasyKeys PRIVATE easykeys_core)
+
+# Use with --component easykeys (see install.sh), or JUCE's own files are installed too.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    include(GNUInstallDirs)
+    configure_file(resources/linux/easykeys.desktop.in easykeys.desktop @ONLY)
+    install(PROGRAMS $<TARGET_FILE:EasyKeys> DESTINATION ${CMAKE_INSTALL_BINDIR}
+        RENAME easykeys COMPONENT easykeys)
+    install(FILES ${CMAKE_CURRENT_BINARY_DIR}/easykeys.desktop
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT easykeys)
+    install(FILES resources/icon/easykeys.png
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/512x512/apps COMPONENT easykeys)
+    install(FILES resources/icon/easykeys.svg
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps COMPONENT easykeys)
+endif()
 
 # ---- Tests: renders real audio offline, no sound card needed ----------------
 enable_testing()
