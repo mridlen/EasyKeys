@@ -14,6 +14,14 @@ namespace theme
                               amber { 0xffffb547 }, danger { 0xffff6b4a };
     constexpr float corner = 6.0f;
 
+    /** Colour of the nth part of a keysplit. */
+    inline juce::Colour part (int i)
+    {
+        static constexpr juce::uint32 colours[] { 0xffffb547, 0xff5fc9e8, 0xfff08fb0, 0xff8fd98a,
+                                                  0xffb79cff, 0xffff8159, 0xffe6dd6a, 0xff6fa0ff };
+        return juce::Colour (colours[i % 8]);
+    }
+
     juce::Font body (float height, bool strong = false);
     juce::Font label (float height, bool strong = false); // condensed, for panel lettering
 }

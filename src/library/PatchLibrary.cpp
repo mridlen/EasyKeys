@@ -1,6 +1,6 @@
 #include "PatchLibrary.h"
 #include "Resources.h"
-#include "../core/Chain.h"
+#include "../core/Keysplit.h"
 #include "../instruments/ObxfModule.h"
 
 namespace ek
@@ -20,6 +20,9 @@ void PatchLibrary::rescan()
     for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.easykeys"))
         if (const auto xml = juce::parseXMLIfTagMatches (f, "Chain"))
             list.push_back ({ xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), userCategory, -1, f });
+    for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.keysplit"))
+        if (const auto xml = juce::parseXMLIfTagMatches (f, "Keysplit"))
+            list.push_back ({ xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), keysplitCategory, -1, f, true });
 
     for (int i = 0; i < factory->getNumEntries(); ++i)
     {
@@ -56,6 +59,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
 {
     if (! juce::isPositiveAndBelow (index, (int) list.size())) return false;
     const auto& e = list[(size_t) index];
+    if (e.isKeysplit) return false;
 
     if (e.isUser())
     {
@@ -72,21 +76,30 @@ bool PatchLibrary::load (int index, Chain& chain) const
     return chain.synth().loadFxp (data.getData(), data.getSize());
 }
 
-juce::File PatchLibrary::fileFor (const juce::String& name) const
+bool PatchLibrary::load (int index, Keysplit& k) const
 {
-    return folder.getChildFile (juce::File::createLegalFileName (name) + ".easykeys");
+    if (! juce::isPositiveAndBelow (index, (int) list.size()) || ! list[(size_t) index].isKeysplit) return false;
+    const auto xml = juce::parseXML (list[(size_t) index].file);
+    return xml != nullptr && k.loadState (*xml);
 }
 
-juce::Result PatchLibrary::save (const juce::String& name, const Chain& chain)
+juce::File PatchLibrary::fileFor (const juce::String& name, bool keysplit) const
+{
+    return folder.getChildFile (juce::File::createLegalFileName (name) + (keysplit ? ".keysplit" : ".easykeys"));
+}
+
+juce::Result PatchLibrary::save (const juce::String& name, const Chain& c)    { return write (name, false, c.saveState()); }
+juce::Result PatchLibrary::save (const juce::String& name, const Keysplit& k) { return write (name, true, k.saveState()); }
+
+juce::Result PatchLibrary::write (const juce::String& name, bool keysplit, std::unique_ptr<juce::XmlElement> xml)
 {
     if (juce::File::createLegalFileName (name).trim().isEmpty())
-        return juce::Result::fail ("Give the sound a name that contains letters or numbers.");
+        return juce::Result::fail ("Give it a name that contains letters or numbers.");
     if (const auto r = folder.createDirectory(); r.failed())
         return r;
 
-    const auto xml = chain.saveState();
     xml->setAttribute ("name", name);
-    if (! xml->writeTo (fileFor (name))) // written to a temporary file first, then swapped in
+    if (! xml->writeTo (fileFor (name, keysplit))) // written to a temporary file first, then swapped in
         return juce::Result::fail ("Could not write to " + folder.getFullPathName());
     rescan();
     return juce::Result::ok();

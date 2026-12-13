@@ -50,13 +50,13 @@ public:
         o.osxLibrarySubFolder = "Application Support";
         settings = std::make_unique<juce::PropertiesFile> (o);
 
-        chain = std::make_unique<Chain>();
+        keysplit = std::make_unique<Keysplit>();
         library = std::make_unique<PatchLibrary> (settings->getFile().getParentDirectory().getChildFile ("Sounds"));
-        host = std::make_unique<AudioHost> (*chain);
+        host = std::make_unique<AudioHost> (*keysplit);
 
         // Read before the view exists: the view saves the session, device included
         const auto device = settings->getXmlValue ("audioDevice");
-        auto* view = new MainView (*chain, *host, *library, settings.get());
+        auto* view = new MainView (*keysplit, *host, *library, settings.get());
         window = std::make_unique<Window> (view, *settings);
         view->setAudioProblem (host->start (device.get()));
     }
@@ -66,7 +66,7 @@ public:
         window = nullptr;
         host = nullptr;
         library = nullptr;
-        chain = nullptr;
+        keysplit = nullptr;
         if (settings) settings->saveIfNeeded();
         settings = nullptr;
     }
@@ -75,7 +75,7 @@ public:
 
 private:
     std::unique_ptr<juce::PropertiesFile> settings;
-    std::unique_ptr<Chain> chain;
+    std::unique_ptr<Keysplit> keysplit;
     std::unique_ptr<PatchLibrary> library;
     std::unique_ptr<AudioHost> host;
     std::unique_ptr<Window> window;

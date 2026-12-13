@@ -3,7 +3,7 @@
 #include <iostream>
 #include <juce_audio_utils/juce_audio_utils.h>
 
-#include "core/Chain.h"
+#include "core/Keysplit.h"
 #include "instruments/ObxfModule.h"
 #include "library/PatchLibrary.h"
 #include "ui/MainView.h"
@@ -86,9 +86,10 @@ int main (int argc, char** argv)
     if (args.containsOption ("--snapshot")) // pictures of every panel, for checking the design
     {
         const auto folder = args.getExistingFolderForOption ("--snapshot");
-        Chain c;
-        AudioHost host (c);
-        MainView view (c, host, library, nullptr);
+        Keysplit k;
+        AudioHost host (k);
+        MainView view (k, host, library, nullptr);
+        auto& c = view.selectedPart().chain;
         const auto save = [&] (const juce::String& name)
         {
             const auto image = view.createComponentSnapshot (view.getLocalBounds());
@@ -102,6 +103,13 @@ int main (int argc, char** argv)
         view.show (c.instrument());
         view.setSize (1920, 1000); save ("wide");
         view.setSize (800, 600); save ("small");
+        view.setSize (1280, 800);
+        view.addPart (PartTabs::NewPart::left);
+        view.addPart (PartTabs::NewPart::right);
+        save ("split-sound");
+        view.showSplit (true); save ("split");
+        while (view.addPart (PartTabs::NewPart::layer) != nullptr) {}
+        save ("split-full");
         return 0;
     }
 
@@ -235,6 +243,122 @@ int main (int argc, char** argv)
         b.loadState (*juce::parseXML ("<Chain><Module id='nonsense'/></Chain>"));
         check (render (b, 0.2, 0.5).finite, "survives an unfamiliar file");
         check (! b.synth().loadFxp ("CcnKjunk", 8), "rejects a broken preset");
+        temp.deleteRecursively();
+    }
+
+    section ("keysplits");
+    {
+        constexpr int block = 256;
+        const auto play = [&] (Keysplit& k, std::vector<juce::MidiMessage> events, int blocks = 40)
+        {
+            juce::AudioBuffer<float> b (2, block);
+            juce::MidiBuffer m;
+            for (auto& e : events) m.addEvent (e, 3);
+            struct { float left = 0, right = 0; } level; // loudness over the second half
+            for (int i = 0; i < blocks; ++i)
+            {
+                k.render (b, m);
+                m.clear();
+                for (int ch = 0; ch < 2; ++ch)
+                    if (i >= blocks / 2) (ch == 0 ? level.left : level.right) = juce::jmax (ch == 0 ? level.left : level.right, b.getMagnitude (ch, 0, block));
+            }
+            return level;
+        };
+        const auto on = [] (int n) { return juce::MidiMessage::noteOn (1, n, 0.8f); };
+        const auto off = [] (int n) { return juce::MidiMessage::noteOff (1, n); };
+        const auto plain = [] (Part& p) { for (int i = 0; i < p.chain.numEffects(); ++i) p.chain.effectAt (i).enabled = false; };
+        constexpr float quiet = 1.0e-3f, heard = 1.0e-2f;
+
+        Keysplit k;
+        k.prepare (48000, block);
+        auto& right = *k.parts()[0];
+        auto& left = *k.split (right, true);
+        plain (left); plain (right);
+        check (left.lowKey() == 0 && left.highKey() == 59 && right.lowKey() == 60 && right.highKey() == 127, "splits at middle C");
+        {
+            Keysplit again;
+            auto& lower = *again.split (*again.parts()[0], true);
+            auto& bottom = *again.split (lower, true);
+            check (bottom.highKey() == 47 && lower.lowKey() == 48 && lower.highKey() == 59, "splitting the lower half lands on C3");
+            bottom.setRange (5, 5);
+            check (again.split (bottom, true) == nullptr && again.parts().size() == 3, "a single key can't be split");
+            bottom.setRange (3, 6);
+            check (again.split (bottom, false) != nullptr && bottom.lowKey() == 3 && bottom.highKey() == 4, "ranges off a controller still split");
+        }
+        left.param ("pan").set (0.0f);  // hard left and hard right tell the parts apart
+        right.param ("pan").set (1.0f);
+
+        auto l = play (k, { on (40) });
+        check (l.left > heard && l.right < quiet, "a low key plays only the left part");
+        l = play (k, { off (40), on (72) }, 200);
+        check (l.left < quiet && l.right > heard, "a high key plays only the right part");
+
+        right.setRange (80, 127);
+        l = play (k, { off (72) }, 200);
+        check (l.right < quiet, "a key held while its range moves away is still released");
+        right.setRange (60, 127);
+        play (k, { on (72) });
+        right.param ("octave").set (0.75f);
+        l = play (k, { off (72) }, 200);
+        check (l.right < quiet, "a key held during an octave change is still released");
+        check (right.param ("octave").text() == "+2", "octave steps");
+        right.param ("octave").reset();
+
+        left.setRange (0, 127);
+        l = play (k, { on (72) });
+        check (l.left > heard && l.right > heard, "overlapping parts are layered");
+        left.param ("mute").set (1.0f);
+        l = play (k, {});
+        check (l.left < quiet && l.right > heard, "mute");
+        left.param ("mute").set (0.0f);
+        left.param ("solo").set (1.0f);
+        l = play (k, {});
+        check (l.left > heard && l.right < quiet, "solo, and unmuting joins a held note");
+        left.param ("solo").set (0.0f);
+
+        left.param ("pedal").set (0.0f);
+        play (k, { juce::MidiMessage::controllerEvent (1, 64, 127) });
+        l = play (k, { off (72) }, 200);
+        check (l.left < quiet && l.right > heard, "the pedal holds only the parts that use it");
+        play (k, { juce::MidiMessage::controllerEvent (1, 64, 0) }, 200);
+
+        // Remove a sounding part, then bring it back: it must fade, and come back silent
+        play (k, { on (72) });
+        k.removePart (left);
+        l = play (k, {}, 20);
+        check (l.left < quiet && k.parts().size() == 1, "a removed part fades out");
+        Part* again = k.addPart();
+        again->param ("pan").set (0.0f);
+        plain (*again);
+        l = play (k, {});
+        check (l.left < quiet, "a reused part starts silent");
+        check (again->lowKey() == 0 && again->param ("pedal").isOn(), "and with its settings cleared");
+        k.removePart (*again);
+        k.removePart (right);
+        check (k.parts().size() == 1, "the last part stays");
+
+        while (k.addPart() != nullptr) {}
+        check ((int) k.parts().size() == Keysplit::maxParts, "eight parts at most");
+        for (int i = 0; i < Keysplit::maxParts; ++i)
+        {
+            library.load (i * 70 + 3, k.parts()[(size_t) i]->chain);
+            k.parts()[(size_t) i]->setRange (i * 10, 127);
+            k.parts()[(size_t) i]->soundName = "Part " + juce::String (i);
+        }
+        k.name = "Everything";
+        const auto start = juce::Time::getMillisecondCounterHiRes();
+        play (k, { on (80), on (84), on (87), on (91) }, 375);
+        std::cout << "eight layers, four notes: " << (juce::Time::getMillisecondCounterHiRes() - start) / 20.0 << "% of one core" << std::endl;
+
+        check (library.save ("Everything", k).wasOk(), "saves a keysplit");
+        Keysplit copy;
+        const auto index = library.indexOf ("Everything", PatchLibrary::keysplitCategory);
+        check (index >= 0 && library.load (index, copy), "is listed and loads");
+        check (copy.saveState()->toString() == k.saveState()->toString(), "is identical after a round trip");
+        check (! library.load (index, copy.parts()[0]->chain), "a keysplit can't be loaded as a sound");
+
+        check (copy.loadState (*k.parts()[2]->chain.saveState()) && copy.parts().size() == 1, "a session from 0.1 still loads");
+        check (! copy.loadState (*juce::parseXML ("<Keysplit/>")) && copy.parts().size() == 1, "an empty file changes nothing");
         temp.deleteRecursively();
     }
 

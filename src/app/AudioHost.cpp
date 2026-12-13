@@ -3,7 +3,7 @@
 namespace ek
 {
 
-AudioHost::AudioHost (Chain& c) : chain (c)
+AudioHost::AudioHost (Keysplit& k) : keysplit (k)
 {
     collector.reset (44100.0); // valid before the first device starts
     devices.addMidiInputDeviceCallback ({}, this);
@@ -85,7 +85,8 @@ void AudioHost::panic() { panicRequested = true; }
 
 void AudioHost::track (const juce::MidiMessage& m)
 {
-    if (m.isPitchWheel())                pitchBend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f;
+    if (m.isNoteOn())                    lastNote = m.getNoteNumber();
+    else if (m.isPitchWheel())           pitchBend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f;
     else if (m.isControllerOfType (1))   modWheel = (float) m.getControllerValue() / 127.0f;
     else if (m.isControllerOfType (64))  sustain = m.getControllerValue() >= 64;
 }
@@ -98,14 +99,18 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
     collector.reset (sr);
     midi.ensureSize (4096);
     buffer.setSize (2, block);
-    chain.prepare (sr, block);
+    keysplit.prepare (sr, block);
     gain.reset (sr, 0.05);
     gain.setCurrentAndTargetValue (masterGain);
     limiterGain = 1.0f;
     limiterRelease = 1.0f - std::exp (-1.0f / (0.15f * (float) sr));
 }
 
-void AudioHost::audioDeviceStopped() { keyboard.reset(); }
+void AudioHost::audioDeviceStopped()
+{
+    keyboard.reset();
+    keysplit.stopped();
+}
 
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int numSamples,
                                                   const juce::AudioIODeviceCallbackContext&)
@@ -141,13 +146,13 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const*, int, floa
 
         if (n == numSamples)
         {
-            chain.render (part, midi);
+            keysplit.render (part, midi);
         }
         else
         {
             juce::MidiBuffer slice;
             slice.addEvents (midi, done, n, -done);
-            chain.render (part, slice);
+            keysplit.render (part, slice);
         }
 
         auto* l = part.getWritePointer (0);

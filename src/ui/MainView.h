@@ -3,7 +3,9 @@
 #include "ChainStrip.h"
 #include "KeyboardBar.h"
 #include "ModulePanel.h"
+#include "PartTabs.h"
 #include "PatchBrowser.h"
+#include "SplitView.h"
 #include "TopBar.h"
 
 namespace ek
@@ -15,7 +17,7 @@ class MainView final : public juce::Component, private juce::Timer
 {
 public:
     /** The settings file may be null, in which case nothing is remembered (used by tests). */
-    MainView (Chain&, AudioHost&, PatchLibrary&, juce::PropertiesFile*);
+    MainView (Keysplit&, AudioHost&, PatchLibrary&, juce::PropertiesFile*);
     ~MainView() override;
 
     void paint (juce::Graphics& g) override { g.fillAll (theme::background); }
@@ -25,20 +27,25 @@ public:
 
     void loadSound (int entry);
     void show (Module&, int page = 0);
+    void select (Part&);
+    void showSplit (bool);
+    Part* addPart (PartTabs::NewPart);
+    Part& selectedPart() const { return *part; }
     void setAudioProblem (juce::String p) { topBar.setProblem (std::move (p)); }
     void saveSession();
 
 private:
     void timerCallback() override;
     void step (int direction);
-    void askToSave();
+    void chooseWhatToSave();
+    void askToSave (bool wholeKeysplit);
+    void partsChanged (Part& toSelect);
+    void refreshNames();
     void showAudioSettings();
     void restoreSession();
-    juce::String stateText() const { return chain.saveState()->toString(); }
-    void nowPlaying (juce::String name, juce::String category);
 
     LookAndFeel look;
-    Chain& chain;
+    Keysplit& keysplit;
     AudioHost& host;
     PatchLibrary& library;
     juce::PropertiesFile* settings;
@@ -46,11 +53,14 @@ private:
     juce::Component surface; // everything, at nominal size, under the scaling transform
     TopBar topBar;
     PatchBrowser browser;
-    ChainStrip strip;
+    PartTabs tabs;
+    std::unique_ptr<ChainStrip> strip;
     std::unique_ptr<ModulePanel> panel;
     KeyboardBar keyboard;
+    SplitView splitView;
 
-    juce::String soundName, soundCategory, cleanState;
+    Part* part = nullptr; // the one being worked on
+    bool splitShown = false;
     std::unique_ptr<juce::AlertWindow> dialog;
     juce::Component::SafePointer<juce::DialogWindow> audioDialog;
 };

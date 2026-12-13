@@ -16,6 +16,7 @@ public:
     std::function<void()> onSave, onAudioSettings, onVolume;
 
     void setSound (juce::String name, juce::String category, bool edited);
+    juce::Component& saveButton() { return save; }
     void setProblem (juce::String); // shown in place of the status; empty clears it
     void showVolume() { volume.setValue (host.masterGain, juce::dontSendNotification); }
     void paint (juce::Graphics&) override;

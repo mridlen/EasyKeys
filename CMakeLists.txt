@@ -42,14 +42,14 @@ set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON
 
 # ---- Everything except main() ----------------------------------------------
 add_library(easykeys_core STATIC
-    src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp
+    src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp
     src/instruments/ObxfModule.cpp
     src/effects/Effects.cpp
     src/library/PatchLibrary.cpp
     src/app/AudioHost.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
-    src/ui/MainView.cpp
+    src/ui/PartTabs.cpp src/ui/SplitView.cpp src/ui/MainView.cpp
     third_party/mts-esp/libMTSClient.cpp)
 
 # JUCE's documented pattern for static libraries: modules are compiled in here once,
@@ -82,6 +82,12 @@ target_include_directories(obxf_engine SYSTEM INTERFACE
 target_link_libraries(easykeys_core PRIVATE obxf_engine)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
     target_compile_options(easykeys_core PRIVATE -msse4.2)
+endif()
+
+if(MSVC)
+    # fmt needs UTF-8 source, sst needs the true C++ version and M_PI
+    target_compile_options(easykeys_core PUBLIC /utf-8 /Zc:__cplusplus /bigobj)
+    target_compile_definitions(easykeys_core PUBLIC _USE_MATH_DEFINES NOMINMAX)
 endif()
 
 # ---- Application -----------------------------------------------------------

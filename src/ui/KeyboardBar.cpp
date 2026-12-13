@@ -6,7 +6,7 @@ namespace ek
 class KeyboardBar::Keys final : public juce::MidiKeyboardComponent
 {
 public:
-    explicit Keys (juce::MidiKeyboardState& s) : MidiKeyboardComponent (s, horizontalKeyboard)
+    Keys (juce::MidiKeyboardState& s, Keysplit& k) : MidiKeyboardComponent (s, horizontalKeyboard), keysplit (k)
     {
         setAvailableRange (21, 108);
         setOctaveForMiddleC (4);
@@ -23,11 +23,22 @@ public:
         MidiKeyboardComponent::resized();
     }
 
+    /** Colour of the part that plays this key, or nothing when no part does. */
+    std::optional<juce::Colour> colourOf (int note) const
+    {
+        const auto& parts = keysplit.parts();
+        for (size_t i = 0; i < parts.size(); ++i)
+            if (parts[i]->covers (note)) return theme::part ((int) i);
+        return {};
+    }
+
     void drawWhiteNote (int note, juce::Graphics& g, juce::Rectangle<float> r, bool down, bool over,
                         juce::Colour, juce::Colour) override
     {
         const auto key = r.reduced (0.8f, 0.0f);
-        g.setColour (down ? theme::amber : over ? theme::text.brighter (0.4f) : theme::text.darker (0.06f));
+        const auto colour = colourOf (note);
+        const auto idle = colour ? theme::text.darker (0.06f) : theme::dim.darker (0.5f);
+        g.setColour (down && colour ? *colour : over ? idle.brighter (0.4f) : idle);
         g.fillRoundedRectangle (key.withTrimmedTop (-4.0f), 3.0f);
         if (note % 12 == 0)
         {
@@ -37,13 +48,17 @@ public:
         }
     }
 
-    void drawBlackNote (int, juce::Graphics& g, juce::Rectangle<float> r, bool down, bool over, juce::Colour) override
+    void drawBlackNote (int note, juce::Graphics& g, juce::Rectangle<float> r, bool down, bool over, juce::Colour) override
     {
         g.setColour (theme::background);
         g.fillRoundedRectangle (r.withTrimmedTop (-4.0f), 2.5f);
-        g.setColour (down ? theme::amber : over ? theme::line.brighter (0.2f) : theme::raised);
+        const auto colour = colourOf (note);
+        g.setColour (down && colour ? *colour : over ? theme::line.brighter (0.2f) : theme::raised);
         g.fillRoundedRectangle (r.reduced (2.0f, 0.0f).withTrimmedTop (-4.0f).withTrimmedBottom (5.0f), 2.0f);
     }
+
+private:
+    Keysplit& keysplit;
 };
 
 class KeyboardBar::Wheel final : public juce::Component
@@ -96,16 +111,41 @@ private:
     float value = 0.0f;
 };
 
-KeyboardBar::KeyboardBar (AudioHost& h)
-    : host (h),
+KeyboardBar::KeyboardBar (AudioHost& h, Keysplit& k)
+    : host (h), keysplit (k),
       pitch (std::make_unique<Wheel> ("Pitch", true, [&h] (float v) { h.sendPitchBend (v); })),
       mod (std::make_unique<Wheel> ("Mod", false, [&h] (float v) { h.sendModWheel (v); })),
-      keys (std::make_unique<Keys> (h.keyboard))
+      keys (std::make_unique<Keys> (h.keyboard, k))
 {
     addAndMakeVisible (*pitch);
     addAndMakeVisible (*mod);
     addAndMakeVisible (*keys);
+    updateParts();
     startTimerHz (30);
+}
+
+void KeyboardBar::updateParts()
+{
+    std::vector<Param*> ranges;
+    for (auto* p : keysplit.parts()) { ranges.push_back (&p->param ("low")); ranges.push_back (&p->param ("high")); }
+    watcher = std::make_unique<ParamWatcher> (std::move (ranges), [this] { repaint(); });
+    resized();
+    repaint();
+}
+
+juce::Range<float> KeyboardBar::keySpan (int lowKey, int highKey) const
+{
+    const auto x = (float) keys->getX();
+    return { x + keys->getRectangleForKey (juce::jlimit (21, 108, lowKey)).getX(),
+             x + keys->getRectangleForKey (juce::jlimit (21, 108, highKey)).getRight() };
+}
+
+int KeyboardBar::keyAt (float x) const
+{
+    // At the height of the black keys, so that those can be reached too
+    const auto inside = juce::jlimit (0.5f, (float) keys->getWidth() - 0.5f, x - (float) keys->getX());
+    const auto note = keys->getNoteAndVelocityAtPosition ({ inside, 4.0f }).note;
+    return note >= 0 ? note : 60;
 }
 
 KeyboardBar::~KeyboardBar() = default;
@@ -126,6 +166,10 @@ void KeyboardBar::resized()
     mod->setBounds (r.removeFromLeft (40));
     pedal = r.removeFromLeft (52);
     r.removeFromLeft (6);
+
+    // With several parts, a stripe for each one shows its keys
+    const auto n = (int) keysplit.parts().size();
+    zones = r.removeFromTop (n > 1 ? n * (n > 4 ? 4 : 6) + 2 : 0);
     keys->setBounds (r);
 }
 
@@ -133,6 +177,16 @@ void KeyboardBar::paint (juce::Graphics& g)
 {
     g.setColour (theme::panel);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::corner);
+
+    const auto& parts = keysplit.parts();
+    for (size_t i = 0; ! zones.isEmpty() && i < parts.size(); ++i)
+    {
+        const auto h = (float) (zones.getHeight() - 2) / (float) parts.size();
+        const auto s = keySpan (parts[i]->lowKey(), parts[i]->highKey());
+        g.setColour (theme::part ((int) i));
+        g.fillRoundedRectangle (s.getStart() + 1.0f, (float) zones.getY() + h * (float) i, s.getLength() - 2.0f, h - 1.5f, 1.5f);
+    }
+
     auto p = pedal;
     g.setColour (shownSustain ? theme::text : theme::dim);
     g.setFont (theme::label (13.5f));

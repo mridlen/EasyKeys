@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Theme.h"
+#include "Controls.h"
 #include "../app/AudioHost.h"
 
 namespace ek
@@ -10,7 +10,7 @@ namespace ek
 class KeyboardBar final : public juce::Component, private juce::Timer
 {
 public:
-    explicit KeyboardBar (AudioHost&);
+    KeyboardBar (AudioHost&, Keysplit&);
     ~KeyboardBar() override;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -18,15 +18,23 @@ public:
     /** Lets the computer keyboard play notes. */
     void takeFocus();
 
+    void updateParts(); // after parts were added or removed
+
+    // Key positions, in this component's coordinates
+    juce::Range<float> keySpan (int lowKey, int highKey) const;
+    int keyAt (float x) const;
+
 private:
     class Keys;
     class Wheel;
     void timerCallback() override;
 
     AudioHost& host;
+    Keysplit& keysplit;
+    std::unique_ptr<ParamWatcher> watcher;
     std::unique_ptr<Wheel> pitch, mod;
     std::unique_ptr<Keys> keys;
-    juce::Rectangle<int> pedal;
+    juce::Rectangle<int> pedal, zones;
     bool shownSustain = false;
 };
 

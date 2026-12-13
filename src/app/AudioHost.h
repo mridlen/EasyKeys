@@ -1,17 +1,17 @@
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
-#include "../core/Chain.h"
+#include "../core/Keysplit.h"
 
 namespace ek
 {
 
-/** Connects the chain to the sound card and to MIDI keyboards. */
+/** Connects the keysplit to the sound card and to MIDI keyboards. */
 class AudioHost final : private juce::AudioIODeviceCallback,
                         private juce::MidiInputCallback
 {
 public:
-    explicit AudioHost (Chain&);
+    explicit AudioHost (Keysplit&);
     ~AudioHost() override;
 
     /** Opens the saved device, or the system default at a low-latency buffer size.
@@ -31,6 +31,7 @@ public:
     std::atomic<float> pitchBend { 0.0f }, modWheel { 0.0f };
     std::atomic<bool> sustain { false };
     std::atomic<int> midiCount { 0 };
+    std::atomic<int> lastNote { -1 }; // most recent key pressed; the reader sets it back to -1
     float takePeak (int channel) { return peaks[channel].exchange (0.0f); }
     juce::StringArray connectedKeyboards() const;
     double latencyMs() const;
@@ -45,7 +46,7 @@ private:
     void track (const juce::MidiMessage&);
     void send (juce::MidiMessage);
 
-    Chain& chain;
+    Keysplit& keysplit;
     juce::MidiMessageCollector collector;
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer midi;

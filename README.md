@@ -3,12 +3,14 @@
 A keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage.
 `SPEC.md` holds the full vision. This file covers what exists now.
 
-## Milestone 1: one synth, polished
+## What works
 
 - **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
 - Drive, EQ, chorus, delay and reverb: switch them, drag them into any order
 - Opens every connected MIDI keyboard by itself, including ones plugged in later
-- Save your own sounds (instrument and effects together); the session is restored on restart
+- Keysplits: up to eight sounds, split across the keyboard or layered, each with its own level,
+  pan, octave, semitones, mute, solo and sustain pedal switch
+- Save your own sounds (instrument and effects together) and keysplits; the session is restored on restart
 
 Computer keys: `A W S E D F ...` play notes, left/right change sound, `Esc` silences everything, `Ctrl+S` saves.
 
@@ -28,13 +30,14 @@ Tests render audio offline and play every factory sound:
     ~/.cache/easykeys/build/easykeys_tests_artefacts/Release/easykeys_tests
     .../easykeys_tests --snapshot=some/folder    # PNG of every panel
 
-Only Linux has been built and tested so far.
+Every push is built and tested on Linux, macOS and Windows by GitHub Actions, which keeps the
+programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
 
 ## Layout
 
 | Folder | Contents |
 |---|---|
-| `src/core` | `Param`, `Module` (base of every built-in), `Chain` (instrument + effects) |
+| `src/core` | `Param`, `Module` (base of every built-in), `Chain` (instrument + effects), `Part` and `Keysplit` |
 | `src/instruments`, `src/effects` | the built-ins |
 | `src/library` | factory and user sounds |
 | `src/app` | audio/MIDI devices, `main` |

@@ -28,7 +28,7 @@ jobs:
     env:
       BUILD_DIR: ${{ github.workspace }}/build
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Linux packages
         if: runner.os == 'Linux'
@@ -36,7 +36,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y ninja-build xvfb libasound2-dev libjack-jackd2-dev \
             libfreetype-dev libfontconfig1-dev libgl1-mesa-dev \
-            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
+            libx11-dev libxi-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
 
       - name: Configure
         run: cmake -S . -B "${{ env.BUILD_DIR }}" -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'Linux' && '-G Ninja' || '' }}
@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: cd "$BUILD_DIR/EasyKeys_artefacts/Release" && tar -czf "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.tar.gz" *
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v5
         with:
           name: EasyKeys-${{ matrix.name }}
           path: EasyKeys-${{ matrix.name }}.tar.gz
