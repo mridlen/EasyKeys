@@ -15,7 +15,7 @@
     }
   ],
   "buildPresets": [
-    { "name": "linux", "configurePreset": "linux" },
+    { "name": "linux", "configurePreset": "linux", "jobs": 2 },
     { "name": "windows", "configurePreset": "windows", "configuration": "Release" }
   ]
 }

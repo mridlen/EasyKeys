@@ -1,17 +1,17 @@
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
-#include "../core/Keysplit.h"
+#include "../core/Song.h"
 
 namespace ek
 {
 
-/** Connects the keysplit to the sound card and to MIDI keyboards. */
+/** Connects the song to the sound card and to MIDI keyboards. */
 class AudioHost final : private juce::AudioIODeviceCallback,
                         private juce::MidiInputCallback
 {
 public:
-    explicit AudioHost (Keysplit&);
+    explicit AudioHost (Song&);
     ~AudioHost() override;
 
     /** Opens the saved device, or the system default at a low-latency buffer size.
@@ -46,7 +46,7 @@ private:
     void track (const juce::MidiMessage&);
     void send (juce::MidiMessage);
 
-    Keysplit& keysplit;
+    Song& song;
     juce::MidiMessageCollector collector;
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer midi;

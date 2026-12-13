@@ -3,7 +3,7 @@
 namespace ek
 {
 
-PartTabs::PartTabs (Keysplit& k) : keysplit (k)
+PartTabs::PartTabs (Song& k) : song (k)
 {
     add.onClick = [this]
     {
@@ -26,35 +26,35 @@ void PartTabs::update (Part* s, bool splitShown)
 {
     selected = s;
     split.setButtonText (splitShown ? "Back to sound" : "Keysplit & mixer");
-    add.setEnabled ((int) keysplit.parts().size() < Keysplit::maxParts);
+    add.setEnabled ((int) song.current().keysplit.parts().size() < Keysplit::maxParts);
     resized();
     repaint();
 }
 
 juce::Rectangle<int> PartTabs::tab (int i) const
 {
-    const auto n = (int) keysplit.parts().size();
+    const auto n = (int) song.current().keysplit.parts().size();
     const auto w = juce::jmin (190, (getWidth() - 104 - 134) / n);
     return juce::Rectangle<int> (i * w, 0, w, getHeight()).withTrimmedRight (6);
 }
 
 void PartTabs::resized()
 {
-    const auto last = tab ((int) keysplit.parts().size() - 1);
+    const auto last = tab ((int) song.current().keysplit.parts().size() - 1);
     add.setBounds (last.getRight() + 6, 0, 98, getHeight());
     split.setBounds (getWidth() - 128, 0, 128, getHeight());
 }
 
 void PartTabs::mouseDown (const juce::MouseEvent& e)
 {
-    const auto& parts = keysplit.parts();
+    const auto& parts = song.current().keysplit.parts();
     for (int i = 0; i < (int) parts.size(); ++i)
         if (tab (i).contains (e.getPosition()) && onSelect) return onSelect (*parts[(size_t) i]);
 }
 
 void PartTabs::paint (juce::Graphics& g)
 {
-    const auto& parts = keysplit.parts();
+    const auto& parts = song.current().keysplit.parts();
     for (int i = 0; i < (int) parts.size(); ++i)
     {
         auto r = tab (i);

@@ -1,9 +1,10 @@
 // Renders real audio offline, so it needs neither a sound card nor a MIDI keyboard.
 
 #include <iostream>
+#include <thread>
 #include <juce_audio_utils/juce_audio_utils.h>
 
-#include "core/Keysplit.h"
+#include "core/Song.h"
 #include "instruments/ObxfModule.h"
 #include "library/PatchLibrary.h"
 #include "ui/MainView.h"
@@ -86,9 +87,10 @@ int main (int argc, char** argv)
     if (args.containsOption ("--snapshot")) // pictures of every panel, for checking the design
     {
         const auto folder = args.getExistingFolderForOption ("--snapshot");
-        Keysplit k;
-        AudioHost host (k);
-        MainView view (k, host, library, nullptr);
+        Song song;
+        AudioHost host (song);
+        SongLibrary songs (temp);
+        MainView view (song, host, library, songs, nullptr);
         auto& c = view.selectedPart().chain;
         const auto save = [&] (const juce::String& name)
         {
@@ -110,6 +112,13 @@ int main (int argc, char** argv)
         view.showSplit (true); save ("split");
         while (view.addPart (PartTabs::NewPart::layer) != nullptr) {}
         save ("split-full");
+        view.showSplit (false);
+        for (auto* n : { "Verse", "Chorus", "Solo" }) view.addLayout (false)->name = n;
+        song.name = "Into Cinemas";
+        view.selectLayout (1);
+        save ("layouts");
+        while (view.addLayout (true) != nullptr) {}
+        save ("layouts-full");
         return 0;
     }
 
@@ -359,6 +368,195 @@ int main (int argc, char** argv)
 
         check (copy.loadState (*k.parts()[2]->chain.saveState()) && copy.parts().size() == 1, "a session from 0.1 still loads");
         check (! copy.loadState (*juce::parseXML ("<Keysplit/>")) && copy.parts().size() == 1, "an empty file changes nothing");
+        temp.deleteRecursively();
+    }
+
+    section ("songs and layouts");
+    {
+        constexpr int block = 256;
+        constexpr float quiet = 1.0e-3f, heard = 1.0e-2f;
+        using M = juce::MidiMessage;
+        const auto on = [] (int n) { return M::noteOn (1, n, 0.8f); };
+        const auto off = [] (int n) { return M::noteOff (1, n); };
+        struct Level { float left = 0, right = 0, step = 0; };
+        const auto play = [&] (Song& s, std::vector<M> events, int blocks = 40) // loudness over the second half
+        {
+            juce::AudioBuffer<float> b (2, block);
+            juce::MidiBuffer m;
+            for (auto& e : events) m.addEvent (e, 3);
+            Level level;
+            for (int i = 0; i < blocks; ++i)
+            {
+                s.render (b, m);
+                m.clear();
+                if (i < blocks / 2) continue;
+                level.left = juce::jmax (level.left, b.getMagnitude (0, 0, block));
+                level.right = juce::jmax (level.right, b.getMagnitude (1, 0, block));
+            }
+            return level;
+        };
+        const auto side = [] (Layout& l, float pan) // tells the layouts apart
+        {
+            auto& p = *l.keysplit.parts()[0];
+            for (int i = 0; i < p.chain.numEffects(); ++i) p.chain.effectAt (i).enabled = false;
+            p.param ("pan").set (pan);
+        };
+
+        Song s;
+        s.prepare (48000, block);
+        auto& a = s.current();
+        side (a, 0.0f);
+        auto& b = *s.addLayout();
+        side (b, 1.0f);
+        check (&s.current() == &a && s.indexOf (b) == 1 && b.name == "Layout 2", "a new layout goes after the current one");
+
+        auto l = play (s, { on (60) });
+        check (l.left > heard && l.right < quiet, "only the current layout plays");
+        s.select (b);
+        l = play (s, {});
+        check (l.left > heard && l.right < quiet, "a held key keeps its sound when the layout changes");
+        l = play (s, { on (64) });
+        check (l.left > heard && l.right > heard, "new keys play the new layout alongside it");
+        l = play (s, { off (60) }, 200);
+        check (l.left < quiet && l.right > heard, "and letting go ends the old sound");
+        play (s, { off (64) }, 200);
+
+        play (s, { M::programChange (1, 0), on (60) });
+        check (&s.current() == &b && s.sync() && &s.current() == &a && ! s.sync(), "a program change is noticed");
+        l = play (s, {});
+        check (l.left > heard && l.right < quiet, "a key right after a program change plays the new layout");
+        play (s, { M::programChange (1, 9) });
+        check (! s.sync(), "a program without a layout does nothing");
+
+        // Pedal down across a switch
+        play (s, { M::controllerEvent (1, 64, 127) });
+        play (s, { off (60) });
+        s.select (b);
+        l = play (s, { on (64), off (64) }, 200);
+        check (l.left > heard && l.right > heard, "the pedal holds the old sound and works in the new layout");
+        l = play (s, { M::controllerEvent (1, 64, 0) }, 300);
+        check (l.left < quiet && l.right < quiet, "and releases both");
+        play (s, {}, 800); // the old layout goes to sleep
+        s.select (a);
+        l = play (s, { on (60), off (60) }, 200);
+        check (l.left < quiet, "nothing is stuck when a layout wakes up");
+
+        // The first note after a switch must start exactly as it would have anyway
+        {
+            juce::AudioBuffer<float> x (2, block), y (2, block);
+            Song one, two;
+            for (auto* t : { &one, &two })
+            {
+                t->prepare (48000, block);
+                for (auto* id : { "FilterSlop", "EnvelopeSlop", "PortamentoSlop", "LevelSlop" })
+                    if (auto* p = t->current().keysplit.parts()[0]->chain.synth().findParam (id)) p->set (0.0f);
+            }
+            auto& copy = *two.addLayout (&two.current());
+            two.select (copy);
+            play (one, {}, 100);
+            juce::MidiBuffer m; m.addEvent (on (60), 0);
+            float px = 0, py = 0;
+            for (int i = 0; i < 4; ++i)
+            {
+                one.render (x, m); two.render (y, m); m.clear();
+                px = juce::jmax (px, x.getMagnitude (0, block)); py = juce::jmax (py, y.getMagnitude (0, block));
+            }
+            check (px > heard && py > px * 0.6f && py < px * 1.6f, "no fade-in on the first note: " + juce::String (px) + " / " + juce::String (py));
+        }
+
+        s.moveLayout (b, 0);
+        check (s.indexOf (b) == 0 && s.indexOf (a) == 1, "moves");
+        play (s, { M::programChange (1, 0) }); s.sync();
+        check (&s.current() == &b, "program numbers follow the order");
+        play (s, { on (60) });
+        s.removeLayout (b);
+        check (&s.current() == &a && s.layouts().size() == 1, "deleting the current layout selects its neighbour");
+        l = play (s, {});
+        check (l.right > heard, "its held key sounds on");
+        l = play (s, { off (60) }, 1200);
+        s.sync();
+        check (l.right < quiet, "until it is let go");
+        s.removeLayout (a);
+        check (s.layouts().size() == 1, "the last layout stays");
+
+        // Full songs, opened one after another while notes are held
+        SongLibrary songs (temp.getChildFile ("Songs"));
+        while (auto* x = s.addLayout (&s.current()))
+        {
+            s.select (*x);
+            while (auto* p = x->keysplit.parts().size() < 4 ? x->keysplit.addPart() : nullptr)
+                library.load ((s.indexOf (*x) * 31 + (int) x->keysplit.parts().size() * 7) % 600, p->chain);
+        }
+        check ((int) s.layouts().size() == Song::maxLayouts, "sixteen layouts at most");
+        check (songs.save ("Big / one", s).wasOk() && songs.names().size() == 1, "saves a song");
+        const auto file = songs.read (songs.names()[0]);
+        const auto before = s.saveState()->toString();
+        check (file != nullptr && file->toString() == before, "the file matches the song");
+        auto start = juce::Time::getMillisecondCounterHiRes();
+        const auto lap = [&start] { const auto now = juce::Time::getMillisecondCounterHiRes(); const auto t = now - start; start = now; return t; };
+        for (int i = 0; i < 5; ++i)
+        {
+            play (s, { on (50 + i) }, 4);
+            check (file != nullptr && s.loadState (*file, i), "opens while playing");
+            check (s.indexOf (s.current()) == i, "at the chosen layout");
+            s.sync();
+        }
+        std::cout << "opening 16 layouts of 4 sounds: " << lap() / 5 << " ms" << std::endl;
+        check (s.saveState()->toString() == before, "is identical after a round trip");
+        std::cout << "saving its session: " << lap() << " ms" << std::endl;
+        for (int i = 0; i < 5; ++i) play (s, { off (50 + i) }, 1);
+        play (s, {}, 1500); s.sync(); lap();
+        play (s, {}, 375);
+        std::cout << "a full song at rest: " << lap() / 20.0 << "% of one core" << std::endl;
+
+        check (! s.loadState (*juce::parseXML ("<Song><Layout name='x'/></Song>")) && s.saveState()->toString() == before, "a damaged song changes nothing");
+        Keysplit old;
+        check (s.loadState (*old.saveState()) && s.layouts().size() == 1, "a session from before songs still loads");
+        s.stopped(); s.sync();
+        s.prepare (96000, block);
+        l = play (s, { on (60) }, 200);
+        check (l.left > heard, "plays after changing the sound device");
+
+        // Edit and switch from one thread while another plays, as in the real program
+        {
+            std::atomic<bool> stop { false }, finite { true };
+            std::thread audio ([&]
+            {
+                const juce::ScopedNoDenormals fast;
+                juce::AudioBuffer<float> x (2, block);
+                juce::MidiBuffer m;
+                juce::Random r (1);
+                while (! stop)
+                {
+                    m.clear();
+                    m.addEvent (M::programChange (1, r.nextInt (5)), 3);
+                    m.addEvent (r.nextBool() ? on (50 + r.nextInt (5)) : off (50 + r.nextInt (5)), 9);
+                    s.render (x, m);
+                    if (! std::isfinite (x.getMagnitude (0, block))) finite = false;
+                }
+            });
+            juce::Random r (2);
+            for (int i = 0; i < 300; ++i)
+            {
+                s.sync();
+                auto& c = s.current();
+                switch (r.nextInt (7))
+                {
+                    case 0: if (s.layouts().size() < 5) s.addLayout (&c); break;
+                    case 1: s.removeLayout (c); break;
+                    case 2: s.moveLayout (c, r.nextInt ((int) s.layouts().size())); break;
+                    case 3: s.select (*s.layouts()[(size_t) r.nextInt ((int) s.layouts().size())]); break;
+                    case 4: c.keysplit.addPart(); break;
+                    case 5: c.keysplit.removePart (*c.keysplit.parts().back()); break;
+                    case 6: if (i % 5 == 0) s.loadState (*s.saveState(), r.nextInt (3)); break;
+                }
+                check (s.indexOf (s.current()) >= 0, "the current layout is always in the song");
+                juce::Thread::sleep (2);
+            }
+            stop = true;
+            audio.join();
+            check (finite, "survives being edited while playing");
+        }
         temp.deleteRecursively();
     }
 

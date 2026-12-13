@@ -10,7 +10,7 @@ namespace ek
 class KeyboardBar final : public juce::Component, private juce::Timer
 {
 public:
-    KeyboardBar (AudioHost&, Keysplit&);
+    KeyboardBar (AudioHost&, Song&);
     ~KeyboardBar() override;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -30,7 +30,7 @@ private:
     void timerCallback() override;
 
     AudioHost& host;
-    Keysplit& keysplit;
+    Song& song;
     std::unique_ptr<ParamWatcher> watcher;
     std::unique_ptr<Wheel> pitch, mod;
     std::unique_ptr<Keys> keys;

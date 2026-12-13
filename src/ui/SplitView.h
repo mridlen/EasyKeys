@@ -17,7 +17,7 @@ public:
         std::function<int (float x)> keyAt;
     };
 
-    SplitView (Keysplit&, AudioHost&, KeyMap);
+    SplitView (Song&, AudioHost&, KeyMap);
     ~SplitView() override;
 
     std::function<void (Part&)> onSelect, onEdit, onRemove;
@@ -32,7 +32,7 @@ private:
     void timerCallback() override;
     void learn (Part*);
 
-    Keysplit& keysplit;
+    Song& song;
     AudioHost& host;
     KeyMap keys;
     Part* selected = nullptr;

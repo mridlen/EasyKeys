@@ -121,10 +121,10 @@ void Part::route (const juce::MidiBuffer& in)
     }
 }
 
-void Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, bool soloElsewhere)
+float Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, bool soloElsewhere)
 {
     const auto now = state.load();
-    if (now == State::free) return;
+    if (now == State::free) return 0.0f;
 
     const auto audible = now == State::live && ! mute->isOn() && ! soloElsewhere;
     const auto gain = audible ? level->natural() : 0.0f;
@@ -135,7 +135,7 @@ void Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& 
     if (now == State::retiring && ! left.isSmoothing() && ! right.isSmoothing())
     {
         state = State::free; // nothing may touch this part after here
-        return;
+        return 0.0f;
     }
 
     const auto n = out.getNumSamples();
@@ -148,6 +148,15 @@ void Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& 
     const auto loudest = view.getMagnitude (0, n);
     if (loudest > peak.load (std::memory_order_relaxed)) peak = loudest;
     for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, 0, view, ch, 0, n);
+    return loudest;
+}
+
+bool Part::isKeyHeld() const
+{
+    for (auto& ch : sounding)
+        for (auto note : ch)
+            if (note >= 0) return true;
+    return false;
 }
 
 void Part::saveExtra (juce::XmlElement& xml) const
@@ -246,16 +255,36 @@ void Keysplit::stopped()
         if (p != nullptr && p->state == Part::State::retiring) p->state = Part::State::free;
 }
 
-void Keysplit::render (juce::AudioBuffer<float>& out, juce::MidiBuffer& midi)
+void Keysplit::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi)
 {
     out.clear();
+    renderAdding (out, midi);
+}
 
+float Keysplit::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi)
+{
+    auto loudest = 0.0f;
     bool anySolo = false;
     for (auto& v : visible)
         if (auto* p = v.load(); p != nullptr && p->state == Part::State::live) anySolo |= p->solo->isOn();
 
     for (auto& v : visible)
-        if (auto* p = v.load()) p->renderAdding (out, midi, anySolo && ! p->solo->isOn());
+        if (auto* p = v.load()) loudest = juce::jmax (loudest, p->renderAdding (out, midi, anySolo && ! p->solo->isOn()));
+    return loudest;
+}
+
+bool Keysplit::isKeyHeld() const
+{
+    for (auto& v : visible)
+        if (auto* p = v.load(); p != nullptr && p->state != Part::State::free && p->isKeyHeld()) return true;
+    return false;
+}
+
+void Keysplit::settle()
+{
+    juce::AudioBuffer<float> scratch (2, block);
+    const juce::MidiBuffer none;
+    for (int done = 0; done < (int) (rate * 0.1); done += block) render (scratch, none);
 }
 
 std::unique_ptr<juce::XmlElement> Keysplit::saveState() const

@@ -47,7 +47,8 @@ private:
     std::atomic<State> state { State::free };
     std::atomic<bool> silenceFirst { false };
 
-    void renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer&, bool soloElsewhere);
+    float renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer&, bool soloElsewhere); // returns the peak
+    bool isKeyHeld() const;
     void route (const juce::MidiBuffer&);
 
     Param *low, *high, *octave, *semitones, *level, *pan, *mute, *solo, *pedal;
@@ -83,7 +84,16 @@ public:
     Part* split (Part&, bool newPartOnLeft);
 
     /** Clears the buffer and fills it with the mix. Audio thread. */
-    void render (juce::AudioBuffer<float>&, juce::MidiBuffer&);
+    void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&);
+
+    /** Adds the mix to what is in the buffer. Returns the peak of the loudest part. */
+    float renderAdding (juce::AudioBuffer<float>&, const juce::MidiBuffer&);
+    bool isKeyHeld() const; // audio thread
+
+    /** Runs silently for a moment, so that every fade and glide has arrived by the first
+        note. Only while the audio thread can't see this. */
+    void settle();
+
     void prepare (double sampleRate, int maxBlock);
     void stopped();
 

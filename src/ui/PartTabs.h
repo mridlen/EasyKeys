@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Theme.h"
-#include "../core/Keysplit.h"
+#include "../core/Song.h"
 
 namespace ek
 {
@@ -13,7 +13,7 @@ class PartTabs final : public juce::Component
 public:
     enum class NewPart { layer, left, right };
 
-    explicit PartTabs (Keysplit&);
+    explicit PartTabs (Song&);
 
     std::function<void (Part&)> onSelect;
     std::function<void (NewPart)> onAdd;
@@ -27,7 +27,7 @@ public:
 private:
     juce::Rectangle<int> tab (int i) const;
 
-    Keysplit& keysplit;
+    Song& song;
     Part* selected = nullptr;
     juce::TextButton add { "+ Add sound" }, split { "Keysplit" };
 };

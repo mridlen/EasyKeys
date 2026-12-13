@@ -2,11 +2,13 @@
 
 #include "ChainStrip.h"
 #include "KeyboardBar.h"
+#include "LayoutBar.h"
 #include "ModulePanel.h"
 #include "PartTabs.h"
 #include "PatchBrowser.h"
 #include "SplitView.h"
 #include "TopBar.h"
+#include "../library/SongLibrary.h"
 
 namespace ek
 {
@@ -17,7 +19,7 @@ class MainView final : public juce::Component, private juce::Timer
 {
 public:
     /** The settings file may be null, in which case nothing is remembered (used by tests). */
-    MainView (Keysplit&, AudioHost&, PatchLibrary&, juce::PropertiesFile*);
+    MainView (Song&, AudioHost&, PatchLibrary&, SongLibrary&, juce::PropertiesFile*);
     ~MainView() override;
 
     void paint (juce::Graphics& g) override { g.fillAll (theme::background); }
@@ -30,29 +32,49 @@ public:
     void select (Part&);
     void showSplit (bool);
     Part* addPart (PartTabs::NewPart);
+    void selectLayout (int index);
+    Layout* addLayout (bool copyCurrent);
     Part& selectedPart() const { return *part; }
     void setAudioProblem (juce::String p) { topBar.setProblem (std::move (p)); }
     void saveSession();
 
 private:
-    void timerCallback() override;
+    void timerCallback() override; // for saving
+    struct Follower final : juce::Timer // for layouts switched from the keyboard
+    {
+        explicit Follower (std::function<void()> f) : call (std::move (f)) { startTimerHz (30); }
+        void timerCallback() override { call(); }
+        std::function<void()> call;
+    };
     void step (int direction);
     void chooseWhatToSave();
-    void askToSave (bool wholeKeysplit);
+    enum class Saving { song, keysplit, sound };
+    void askToSave (Saving, std::function<void()> afterwards = {});
+    Keysplit& keysplit() const { return song.current().keysplit; }
+    void layoutsChanged();
+    void layoutAction (LayoutBar::Action);
+    void renameLayout();
+    void showSongMenu (juce::Component& button);
+    void openSong (const juce::String& name); // empty for a new one
+    void offerToSave (std::function<void()> then);
+    void soundNewLayout();
+    void closeDialog();
     void partsChanged (Part& toSelect);
     void refreshNames();
     void showAudioSettings();
     void restoreSession();
 
     LookAndFeel look;
-    Keysplit& keysplit;
+    Song& song;
     AudioHost& host;
     PatchLibrary& library;
+    SongLibrary& songs;
     juce::PropertiesFile* settings;
 
     juce::Component surface; // everything, at nominal size, under the scaling transform
     TopBar topBar;
     PatchBrowser browser;
+    LayoutBar layouts;
     PartTabs tabs;
     std::unique_ptr<ChainStrip> strip;
     std::unique_ptr<ModulePanel> panel;
@@ -61,8 +83,11 @@ private:
 
     Part* part = nullptr; // the one being worked on
     bool splitShown = false;
+    juce::String cleanSong; // as it is in its file
+    juce::StringArray menuSongs;
     std::unique_ptr<juce::AlertWindow> dialog;
     juce::Component::SafePointer<juce::DialogWindow> audioDialog;
+    std::unique_ptr<Follower> follower;
 };
 
 } // namespace ek

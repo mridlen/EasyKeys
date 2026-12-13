@@ -3,7 +3,7 @@
 namespace ek
 {
 
-AudioHost::AudioHost (Keysplit& k) : keysplit (k)
+AudioHost::AudioHost (Song& s) : song (s)
 {
     collector.reset (44100.0); // valid before the first device starts
     devices.addMidiInputDeviceCallback ({}, this);
@@ -99,7 +99,7 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
     collector.reset (sr);
     midi.ensureSize (4096);
     buffer.setSize (2, block);
-    keysplit.prepare (sr, block);
+    song.prepare (sr, block);
     gain.reset (sr, 0.05);
     gain.setCurrentAndTargetValue (masterGain);
     limiterGain = 1.0f;
@@ -109,7 +109,7 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
 void AudioHost::audioDeviceStopped()
 {
     keyboard.reset();
-    keysplit.stopped();
+    song.stopped();
 }
 
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const*, int, float* const* out, int numOut, int numSamples,
@@ -146,13 +146,13 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const*, int, floa
 
         if (n == numSamples)
         {
-            keysplit.render (part, midi);
+            song.render (part, midi);
         }
         else
         {
             juce::MidiBuffer slice;
             slice.addEvents (midi, done, n, -done);
-            keysplit.render (part, slice);
+            song.render (part, slice);
         }
 
         auto* l = part.getWritePointer (0);

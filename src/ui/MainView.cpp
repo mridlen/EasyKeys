@@ -4,8 +4,8 @@
 namespace ek
 {
 
-MainView::MainView (Keysplit& k, AudioHost& h, PatchLibrary& l, juce::PropertiesFile* s)
-    : keysplit (k), host (h), library (l), settings (s), topBar (h), browser (l), tabs (k), keyboard (h, k),
+MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertiesFile* s)
+    : song (k), host (h), library (l), songs (sl), settings (s), topBar (h), browser (l), layouts (k), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
                          [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } })
 {
@@ -14,7 +14,7 @@ MainView::MainView (Keysplit& k, AudioHost& h, PatchLibrary& l, juce::Properties
 
     addAndMakeVisible (surface);
     surface.setInterceptsMouseClicks (false, true);
-    for (auto* child : std::initializer_list<juce::Component*> { &topBar, &tabs, &browser, &keyboard })
+    for (auto* child : std::initializer_list<juce::Component*> { &topBar, &layouts, &tabs, &browser, &keyboard })
         surface.addAndMakeVisible (child);
     surface.addChildComponent (splitView);
 
@@ -23,6 +23,9 @@ MainView::MainView (Keysplit& k, AudioHost& h, PatchLibrary& l, juce::Properties
     topBar.onStep = [this] (int d) { step (d); };
     topBar.onSave = [this] { chooseWhatToSave(); };
     topBar.onAudioSettings = [this] { showAudioSettings(); };
+    layouts.onSelect = [this] (Layout& l) { selectLayout (song.indexOf (l)); };
+    layouts.onAction = [this] (LayoutBar::Action a) { layoutAction (a); };
+    layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
     tabs.onSelect = [this] (Part& p) { select (p); };
     tabs.onAdd = [this] (PartTabs::NewPart where) { addPart (where); };
     tabs.onToggleSplit = [this] { showSplit (! splitShown); };
@@ -35,20 +38,22 @@ MainView::MainView (Keysplit& k, AudioHost& h, PatchLibrary& l, juce::Properties
         juce::MessageManager::callAsync ([self, gone = &p]
         {
             if (self == nullptr) return;
-            self->keysplit.removePart (*gone);
-            self->partsChanged (self->part == gone ? *self->keysplit.parts().front() : *self->part);
+            self->keysplit().removePart (*gone);
+            self->partsChanged (self->part == gone ? *self->keysplit().parts().front() : *self->part);
         });
     };
 
-    partsChanged (*keysplit.parts().front());
+    layoutsChanged();
     restoreSession();
     topBar.showVolume();
     setSize (1280, 800);
     startTimer (1500);
+    follower = std::make_unique<Follower> ([this] { if (song.sync()) layoutsChanged(); });
 }
 
 MainView::~MainView()
 {
+    follower = nullptr;
     saveSession();
     delete audioDialog.getComponent();
     dialog = nullptr;
@@ -70,6 +75,8 @@ void MainView::resized()
     r.removeFromTop (6);
     keyboard.setBounds (r.removeFromBottom (128));
     r.removeFromBottom (8);
+    layouts.setBounds (r.removeFromTop (34));
+    r.removeFromTop (6);
     tabs.setBounds (r.removeFromTop (34));
     r.removeFromTop (8);
     splitView.setBounds (r);
@@ -122,7 +129,7 @@ void MainView::partsChanged (Part& toSelect)
 void MainView::refreshNames()
 {
     browser.setCurrent (library.indexOf (part->soundName, part->soundCategory));
-    topBar.setSound (part->soundName, part->soundCategory + (keysplit.name.isEmpty() ? "" : ", in " + keysplit.name), part->isEdited());
+    topBar.setSound (part->soundName, part->soundCategory + (keysplit().name.isEmpty() ? "" : ", in " + keysplit().name), part->isEdited());
     tabs.update (part, splitShown);
     splitView.update (part);
 }
@@ -130,8 +137,8 @@ void MainView::refreshNames()
 Part* MainView::addPart (PartTabs::NewPart where)
 {
     auto* old = part;
-    auto* p = where == PartTabs::NewPart::layer ? keysplit.addPart()
-                                                : keysplit.split (*old, where == PartTabs::NewPart::left);
+    auto* p = where == PartTabs::NewPart::layer ? keysplit().addPart()
+                                                : keysplit().split (*old, where == PartTabs::NewPart::left);
     if (p == nullptr) return nullptr;
     if (where == PartTabs::NewPart::layer) p->setRange (old->lowKey(), old->highKey());
 
@@ -144,15 +151,169 @@ Part* MainView::addPart (PartTabs::NewPart where)
 }
 
 //==============================================================================
+void MainView::layoutsChanged()
+{
+    layouts.update();
+    partsChanged (*keysplit().parts().front());
+}
+
+void MainView::selectLayout (int i)
+{
+    if (! juce::isPositiveAndBelow (i, (int) song.layouts().size())) return;
+    auto& l = *song.layouts()[(size_t) i];
+    if (&l == &song.current()) return;
+    song.select (l);
+    layoutsChanged();
+}
+
+Layout* MainView::addLayout (bool copyCurrent)
+{
+    auto* l = song.addLayout (copyCurrent ? &song.current() : nullptr);
+    if (l == nullptr) return nullptr;
+    song.select (*l);
+    layoutsChanged();
+    if (! copyCurrent) soundNewLayout();
+    return l;
+}
+
+void MainView::soundNewLayout()
+{
+    for (size_t i = 0; i < library.entries().size(); ++i)
+        if (library.entries()[i].category == "Pads") return loadSound ((int) i);
+}
+
+void MainView::layoutAction (LayoutBar::Action a)
+{
+    using Action = LayoutBar::Action;
+    auto& l = song.current();
+    const auto i = song.indexOf (l);
+    switch (a)
+    {
+        case Action::addNew:    addLayout (false); break;
+        case Action::addCopy:   addLayout (true); break;
+        case Action::rename:    renameLayout(); break;
+        case Action::moveLeft:  song.moveLayout (l, i - 1); layouts.update(); break;
+        case Action::moveRight: song.moveLayout (l, i + 1); layouts.update(); break;
+        case Action::remove:
+        {
+            juce::Component::SafePointer<MainView> self (this);
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Delete \"" + l.name + "\"?")
+                                              .withMessage ("Its sounds and their settings will be gone from this song.")
+                                              .withButton ("Delete", 1).withButton ("Keep it", 0).withAssociatedComponent (this),
+                                          [self, gone = &l] (int choice)
+                                          {
+                                              if (self == nullptr || choice != 1 || self->song.indexOf (*gone) < 0) return;
+                                              self->song.removeLayout (*gone);
+                                              self->layoutsChanged();
+                                          });
+            break;
+        }
+    }
+}
+
+void MainView::closeDialog()
+{
+    dialog->setVisible (false);
+    juce::Component::SafePointer<MainView> self (this);
+    juce::MessageManager::callAsync ([self, old = dialog.get()]
+    {
+        if (self == nullptr || self->dialog.get() != old) return;
+        self->dialog = nullptr;
+        self->keyboard.takeFocus();
+    });
+}
+
+void MainView::renameLayout()
+{
+    dialog = std::make_unique<juce::AlertWindow> ("Rename layout", juce::String(), juce::MessageBoxIconType::NoIcon, this);
+    dialog->addTextEditor ("name", song.current().name);
+    dialog->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<MainView> self (this);
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([self, target = &song.current()] (int result)
+    {
+        if (self == nullptr || self->dialog == nullptr) return;
+        const auto name = self->dialog->getTextEditorContents ("name").trim();
+        self->closeDialog();
+        if (result == 0 || name.isEmpty() || self->song.indexOf (*target) < 0) return;
+        target->name = name;
+        self->layouts.update();
+    }), false);
+}
+
+//==============================================================================
+void MainView::showSongMenu (juce::Component& button)
+{
+    menuSongs = songs.names();
+    juce::PopupMenu m, open;
+    for (int i = 0; i < menuSongs.size(); ++i)
+        open.addItem (100 + i, menuSongs[i], true, menuSongs[i] == juce::File::createLegalFileName (song.name));
+    m.addItem (1, "New song");
+    m.addSubMenu ("Open", open, ! menuSongs.isEmpty());
+    m.addSeparator();
+    m.addItem (2, "Save song...");
+    juce::Component::SafePointer<MainView> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self] (int r)
+    {
+        if (self == nullptr || r == 0) return;
+        if (r == 2) return self->askToSave (Saving::song);
+        const auto name = r >= 100 ? self->menuSongs[r - 100] : juce::String();
+        self->offerToSave ([self, name] { if (self != nullptr) self->openSong (name); });
+    });
+}
+
+void MainView::openSong (const juce::String& name)
+{
+    if (name.isEmpty())
+    {
+        song.clear();
+        layoutsChanged();
+        soundNewLayout();
+        cleanSong = song.saveState()->toString();
+    }
+    else
+    {
+        const auto xml = songs.read (name);
+        if (xml == nullptr || ! song.loadState (*xml)) return topBar.setProblem ("\"" + name + "\" could not be read");
+        song.name = name;
+        layoutsChanged();
+        cleanSong = song.saveState()->toString();
+    }
+    topBar.setProblem ({});
+    layouts.setEdited (false);
+    keyboard.takeFocus();
+}
+
+void MainView::offerToSave (std::function<void()> then)
+{
+    if (song.saveState()->toString() == cleanSong) return then();
+    juce::Component::SafePointer<MainView> self (this);
+    const auto title = song.name.isEmpty() ? juce::String ("Save this song first?") : "Save the changes to \"" + song.name + "\"?";
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (title)
+                                      .withMessage ("Otherwise they will be lost when the other song opens.")
+                                      .withButton ("Save", 1).withButton ("Don't save", 2).withButton ("Cancel", 0)
+                                      .withAssociatedComponent (this),
+                                  [self, then] (int choice)
+                                  {
+                                      if (self == nullptr || choice == 0) return;
+                                      if (choice == 2) return then();
+                                      if (self->song.name.isEmpty()) return self->askToSave (Saving::song, then);
+                                      if (const auto r = self->songs.save (self->song.name, self->song); r.failed())
+                                          return self->topBar.setProblem (r.getErrorMessage());
+                                      then();
+                                  });
+}
+
+//==============================================================================
 void MainView::loadSound (int entry)
 {
     if (! juce::isPositiveAndBelow (entry, (int) library.entries().size())) return;
     const auto e = library.entries()[(size_t) entry];
 
-    if (e.isKeysplit ? library.load (entry, keysplit) : library.load (entry, part->chain))
+    if (e.isKeysplit ? library.load (entry, keysplit()) : library.load (entry, part->chain))
     {
         topBar.setProblem ({});
-        if (e.isKeysplit) return partsChanged (*keysplit.parts().front());
+        if (e.isKeysplit) return partsChanged (*keysplit().parts().front());
         part->soundName = e.name;
         part->soundCategory = e.category;
         part->markClean();
@@ -180,6 +341,13 @@ bool MainView::keyPressed (const juce::KeyPress& k)
 {
     if (k == juce::KeyPress::leftKey)  { step (-1); return true; }
     if (k == juce::KeyPress::rightKey) { step (1); return true; }
+    if (k == juce::KeyPress::pageUpKey)   { selectLayout (song.indexOf (song.current()) - 1); return true; }
+    if (k == juce::KeyPress::pageDownKey) { selectLayout (song.indexOf (song.current()) + 1); return true; }
+    if (const auto digit = k.getTextCharacter(); digit >= '1' && digit <= '9' && ! k.getModifiers().isAnyModifierKeyDown())
+    {
+        selectLayout (digit - '1');
+        return true;
+    }
     if (k == juce::KeyPress::escapeKey) { host.panic(); return true; }
     if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0)) { chooseWhatToSave(); return true; }
     return false;
@@ -187,45 +355,65 @@ bool MainView::keyPressed (const juce::KeyPress& k)
 
 void MainView::chooseWhatToSave()
 {
-    if (keysplit.parts().size() == 1 && keysplit.name.isEmpty()) return askToSave (false);
-
     juce::PopupMenu m;
-    m.addItem (1, "Save the whole keysplit");
-    m.addItem (2, "Save only " + part->soundName);
+    m.addItem (1, "Save the song, with every layout");
+    m.addItem (2, "Save this layout's keysplit", keysplit().parts().size() > 1 || keysplit().name.isNotEmpty());
+    m.addItem (3, "Save only " + part->soundName);
     juce::Component::SafePointer<MainView> self (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (topBar.saveButton()),
-                     [self] (int r) { if (self != nullptr && r > 0) self->askToSave (r == 1); });
+                     [self] (int r) { if (self != nullptr && r > 0) self->askToSave ((Saving) (r - 1)); });
 }
 
-void MainView::askToSave (bool whole)
+void MainView::askToSave (Saving what, std::function<void()> afterwards)
 {
-    dialog = whole ? std::make_unique<juce::AlertWindow> ("Save keysplit", "Every sound, its keys and its mixer settings are saved together.",
-                                                          juce::MessageBoxIconType::NoIcon, this)
-                   : std::make_unique<juce::AlertWindow> ("Save sound", "The instrument and its effects are saved together.",
-                                                          juce::MessageBoxIconType::NoIcon, this);
-    dialog->addTextEditor ("name", whole ? keysplit.name : part->soundName);
+    static constexpr const char* titles[] { "Save song", "Save keysplit", "Save sound" };
+    static constexpr const char* messages[] { "Every layout is saved, with its sounds and mixer settings.",
+                                              "Every sound, its keys and its mixer settings are saved together.",
+                                              "The instrument and its effects are saved together." };
+    static constexpr const char* clashes[] { "You already have a song with this name.", "You already have a keysplit with this name.",
+                                             "You already have a sound with this name." };
+    dialog = std::make_unique<juce::AlertWindow> (titles[(int) what], messages[(int) what], juce::MessageBoxIconType::NoIcon, this);
+    dialog->addTextEditor ("name", what == Saving::song ? song.name : what == Saving::keysplit ? keysplit().name : part->soundName);
     dialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
     dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
 
     juce::Component::SafePointer<MainView> self (this);
-    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([self, whole, target = part] (int result)
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create (
+        [self, what, afterwards, layout = &song.current(), target = part] (int result)
     {
         if (self == nullptr || self->dialog == nullptr) return;
         auto& v = *self;
         const auto name = v.dialog->getTextEditorContents ("name").trim();
-        v.dialog->setVisible (false);
-        juce::MessageManager::callAsync ([self] { if (self != nullptr) { self->dialog = nullptr; self->keyboard.takeFocus(); } });
+        v.closeDialog();
         if (result == 0) return;
 
-        const auto write = [self, name, whole, target]
+        // The keyboard can switch layouts while the question is open, so go by what it was about
+        const auto stillThere = [self, layout, target]
         {
+            if (self == nullptr || self->song.indexOf (*layout) < 0) return false;
+            const auto& parts = layout->keysplit.parts();
+            return std::find (parts.begin(), parts.end(), target) != parts.end();
+        };
+        if (! stillThere()) return;
+
+        const auto write = [self, name, what, layout, target, afterwards, stillThere]
+        {
+            if (! stillThere()) return;
             auto& view = *self;
-            const auto r = whole ? view.library.save (name, view.keysplit) : view.library.save (name, target->chain);
+            const auto r = what == Saving::song       ? view.songs.save (name, view.song)
+                           : what == Saving::keysplit ? view.library.save (name, layout->keysplit)
+                                                      : view.library.save (name, target->chain);
             if (r.failed()) return view.topBar.setProblem (r.getErrorMessage());
             view.topBar.setProblem ({});
-            if (whole)
+            if (what == Saving::song)
             {
-                view.keysplit.name = name;
+                view.cleanSong = view.song.saveState()->toString();
+                view.layouts.setEdited (false);
+                view.layouts.update();
+            }
+            else if (what == Saving::keysplit)
+            {
+                layout->keysplit.name = name;
             }
             else
             {
@@ -233,19 +421,22 @@ void MainView::askToSave (bool whole)
                 target->soundCategory = PatchLibrary::userCategory;
                 target->markClean();
             }
-            view.browser.refresh();
+            if (what != Saving::song) view.browser.refresh();
             view.refreshNames();
+            if (afterwards) afterwards();
         };
 
         // Saving over what is open is what Save means. Anything else needs asking.
-        const auto isOpen = whole ? v.keysplit.name == name
-                                  : target->soundCategory == PatchLibrary::userCategory && target->soundName == name;
-        if (isOpen || ! v.library.exists (name, whole)) return write();
+        const auto isOpen = what == Saving::song       ? v.song.name == name
+                            : what == Saving::keysplit ? layout->keysplit.name == name
+                                                       : target->soundCategory == PatchLibrary::userCategory && target->soundName == name;
+        const auto taken = what == Saving::song ? v.songs.exists (name) : v.library.exists (name, what == Saving::keysplit);
+        if (isOpen || ! taken) return write();
 
         juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Replace \"" + name + "\"?")
-                                          .withMessage (whole ? "You already have a keysplit with this name." : "You already have a sound with this name.")
+                                          .withMessage (clashes[(int) what])
                                           .withButton ("Replace", 1).withButton ("Keep it", 0).withAssociatedComponent (self),
-                                      [self, write] (int choice) { if (self != nullptr && choice == 1) write(); });
+                                      [write] (int choice) { if (choice == 1) write(); });
     }), false);
 }
 
@@ -267,18 +458,23 @@ void MainView::showAudioSettings()
 //==============================================================================
 void MainView::timerCallback()
 {
-    topBar.setSound (part->soundName, part->soundCategory + (keysplit.name.isEmpty() ? "" : ", in " + keysplit.name), part->isEdited());
+    topBar.setSound (part->soundName, part->soundCategory + (keysplit().name.isEmpty() ? "" : ", in " + keysplit().name), part->isEdited());
     saveSession();
 }
 
 void MainView::saveSession()
 {
+    const auto state = song.saveState();
+    layouts.setEdited (state->toString() != cleanSong);
     if (settings == nullptr) return;
-    // The sound itself is stored, not a reference to a preset, so the next start sounds
-    // exactly like this one even if the preset has been changed or deleted since.
-    settings->setValue ("keysplit", keysplit.saveState().get());
+
+    // The song itself is stored, not a reference to its file, so the next start sounds
+    // exactly like this one even if nothing was saved or the file has been changed since.
+    settings->setValue ("song", state.get());
+    settings->setValue ("layout", song.indexOf (song.current()));
     settings->setValue ("volume", host.masterGain.load());
     if (const auto device = host.devices.createStateXml()) settings->setValue ("audioDevice", device.get());
+    for (auto* old : { "keysplit", "chain", "soundName", "soundCategory" }) settings->removeValue (old); // now in the song
     settings->saveIfNeeded();
 }
 
@@ -287,19 +483,24 @@ void MainView::restoreSession()
     if (settings != nullptr)
     {
         host.masterGain = juce::jlimit (0.0f, 1.0f, (float) settings->getDoubleValue ("volume", 0.8));
-        if (const auto xml = settings->getXmlValue ("keysplit"))
-            if (keysplit.loadState (*xml)) return partsChanged (*keysplit.parts().front());
-
-        if (const auto xml = settings->getXmlValue ("chain")) // as saved by 0.1
+        for (auto* key : { "song", "keysplit", "chain" }) // the last two as saved by earlier versions
         {
-            keysplit.loadState (*xml);
-            part->soundName = settings->getValue ("soundName");
-            part->soundCategory = settings->getValue ("soundCategory");
-            return refreshNames();
+            const auto xml = settings->getXmlValue (key);
+            if (xml == nullptr || ! song.loadState (*xml, settings->getIntValue ("layout"))) continue;
+            layoutsChanged();
+            if (juce::String (key) == "chain")
+            {
+                part->soundName = settings->getValue ("soundName");
+                part->soundCategory = settings->getValue ("soundCategory");
+                refreshNames();
+            }
+            if (song.name.isNotEmpty())
+                if (const auto file = songs.read (song.name)) cleanSong = file->toString();
+            return;
         }
     }
-    for (size_t i = 0; i < library.entries().size(); ++i)
-        if (library.entries()[i].category == "Pads") return loadSound ((int) i);
+    soundNewLayout();
+    cleanSong = song.saveState()->toString();
 }
 
 } // namespace ek

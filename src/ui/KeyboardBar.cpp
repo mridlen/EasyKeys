@@ -6,7 +6,7 @@ namespace ek
 class KeyboardBar::Keys final : public juce::MidiKeyboardComponent
 {
 public:
-    Keys (juce::MidiKeyboardState& s, Keysplit& k) : MidiKeyboardComponent (s, horizontalKeyboard), keysplit (k)
+    Keys (juce::MidiKeyboardState& s, Song& k) : MidiKeyboardComponent (s, horizontalKeyboard), song (k)
     {
         setAvailableRange (21, 108);
         setOctaveForMiddleC (4);
@@ -26,7 +26,7 @@ public:
     /** Colour of the part that plays this key, or nothing when no part does. */
     std::optional<juce::Colour> colourOf (int note) const
     {
-        const auto& parts = keysplit.parts();
+        const auto& parts = song.current().keysplit.parts();
         for (size_t i = 0; i < parts.size(); ++i)
             if (parts[i]->covers (note)) return theme::part ((int) i);
         return {};
@@ -58,7 +58,7 @@ public:
     }
 
 private:
-    Keysplit& keysplit;
+    Song& song;
 };
 
 class KeyboardBar::Wheel final : public juce::Component
@@ -111,8 +111,8 @@ private:
     float value = 0.0f;
 };
 
-KeyboardBar::KeyboardBar (AudioHost& h, Keysplit& k)
-    : host (h), keysplit (k),
+KeyboardBar::KeyboardBar (AudioHost& h, Song& k)
+    : host (h), song (k),
       pitch (std::make_unique<Wheel> ("Pitch", true, [&h] (float v) { h.sendPitchBend (v); })),
       mod (std::make_unique<Wheel> ("Mod", false, [&h] (float v) { h.sendModWheel (v); })),
       keys (std::make_unique<Keys> (h.keyboard, k))
@@ -127,7 +127,7 @@ KeyboardBar::KeyboardBar (AudioHost& h, Keysplit& k)
 void KeyboardBar::updateParts()
 {
     std::vector<Param*> ranges;
-    for (auto* p : keysplit.parts()) { ranges.push_back (&p->param ("low")); ranges.push_back (&p->param ("high")); }
+    for (auto* p : song.current().keysplit.parts()) { ranges.push_back (&p->param ("low")); ranges.push_back (&p->param ("high")); }
     watcher = std::make_unique<ParamWatcher> (std::move (ranges), [this] { repaint(); });
     resized();
     repaint();
@@ -168,7 +168,7 @@ void KeyboardBar::resized()
     r.removeFromLeft (6);
 
     // With several parts, a stripe for each one shows its keys
-    const auto n = (int) keysplit.parts().size();
+    const auto n = (int) song.current().keysplit.parts().size();
     zones = r.removeFromTop (n > 1 ? n * (n > 4 ? 4 : 6) + 2 : 0);
     keys->setBounds (r);
 }
@@ -178,7 +178,7 @@ void KeyboardBar::paint (juce::Graphics& g)
     g.setColour (theme::panel);
     g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::corner);
 
-    const auto& parts = keysplit.parts();
+    const auto& parts = song.current().keysplit.parts();
     for (size_t i = 0; ! zones.isEmpty() && i < parts.size(); ++i)
     {
         const auto h = (float) (zones.getHeight() - 2) / (float) parts.size();

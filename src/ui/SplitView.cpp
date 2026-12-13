@@ -201,7 +201,7 @@ public:
         edit.onClick = [this] { if (view.onEdit) view.onEdit (part); };
         remove.onClick = [this] { if (view.onRemove) view.onRemove (part); };
         remove.setTitle ("Remove " + p.soundName);
-        remove.setVisible (v.keysplit.parts().size() > 1);
+        remove.setVisible (v.song.current().keysplit.parts().size() > 1);
     }
 
     Part& part;
@@ -265,12 +265,12 @@ private:
 };
 
 //==============================================================================
-SplitView::SplitView (Keysplit& k, AudioHost& h, KeyMap m) : keysplit (k), host (h), keys (std::move (m)) { startTimerHz (30); }
+SplitView::SplitView (Song& k, AudioHost& h, KeyMap m) : song (k), host (h), keys (std::move (m)) { startTimerHz (30); }
 SplitView::~SplitView() = default;
 
 void SplitView::update (Part* s)
 {
-    const auto& parts = keysplit.parts();
+    const auto& parts = song.current().keysplit.parts();
     auto same = strips.size() == parts.size();
     for (size_t i = 0; same && i < parts.size(); ++i) same = &strips[i]->part == parts[i];
 

@@ -1,4 +1,3 @@
-#include "../library/PatchLibrary.h"
 #include "../ui/MainView.h"
 
 namespace ek
@@ -50,13 +49,15 @@ public:
         o.osxLibrarySubFolder = "Application Support";
         settings = std::make_unique<juce::PropertiesFile> (o);
 
-        keysplit = std::make_unique<Keysplit>();
-        library = std::make_unique<PatchLibrary> (settings->getFile().getParentDirectory().getChildFile ("Sounds"));
-        host = std::make_unique<AudioHost> (*keysplit);
+        song = std::make_unique<Song>();
+        const auto folder = settings->getFile().getParentDirectory();
+        library = std::make_unique<PatchLibrary> (folder.getChildFile ("Sounds"));
+        songs = std::make_unique<SongLibrary> (folder.getChildFile ("Songs"));
+        host = std::make_unique<AudioHost> (*song);
 
         // Read before the view exists: the view saves the session, device included
         const auto device = settings->getXmlValue ("audioDevice");
-        auto* view = new MainView (*keysplit, *host, *library, settings.get());
+        auto* view = new MainView (*song, *host, *library, *songs, settings.get());
         window = std::make_unique<Window> (view, *settings);
         view->setAudioProblem (host->start (device.get()));
     }
@@ -65,8 +66,9 @@ public:
     {
         window = nullptr;
         host = nullptr;
+        songs = nullptr;
         library = nullptr;
-        keysplit = nullptr;
+        song = nullptr;
         if (settings) settings->saveIfNeeded();
         settings = nullptr;
     }
@@ -75,8 +77,9 @@ public:
 
 private:
     std::unique_ptr<juce::PropertiesFile> settings;
-    std::unique_ptr<Keysplit> keysplit;
+    std::unique_ptr<Song> song;
     std::unique_ptr<PatchLibrary> library;
+    std::unique_ptr<SongLibrary> songs;
     std::unique_ptr<AudioHost> host;
     std::unique_ptr<Window> window;
 };
