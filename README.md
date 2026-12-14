@@ -24,10 +24,14 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - Up to four audio inputs in a song, for voice or guitar, each with gain, low cut, gate, compressor
   and the same effects as the keys. They start switched off, and no microphone is opened before
   a song has an input
-- A song mixer for the inputs, the keys and the level of each layout
+- A backing track for each song: WAV, AIFF, FLAC, Ogg or MP3, with a picture to jump around in and a
+  loop switch. It carries on when the layout changes. `Space`, or a keyboard's own transport buttons,
+  starts and stops it. The song remembers where the file is; it doesn't keep a copy
+- A song mixer for the inputs, the keys, the backing track, the level of each layout and the whole song. The
+  *Song* volume at the top is saved with each song; *Main* is for all of them
 - Save your own sounds (instrument and effects together) and keysplits; the session is restored on restart
 
-Computer keys: `A W S E D F ...` play notes, left/right change sound, `Esc` silences everything, `Ctrl+S` saves.
+Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` plays the backing track, `Esc` silences everything, `Ctrl+S` saves.
 
 ## Install (Linux)
 

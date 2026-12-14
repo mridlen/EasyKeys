@@ -5,10 +5,10 @@ namespace ek
 {
 
 MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertiesFile* s)
-    : song (k), host (h), library (l), songs (sl), settings (s), topBar (h), browser (l), layouts (k), tabs (k), keyboard (h, k),
+    : song (k), host (h), library (l), songs (sl), settings (s), topBar (h, k.level), browser (l), layouts (k), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
                          [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } }),
-      mixer (k)
+      mixer (k), trackBar (k.track)
 {
     juce::LookAndFeel::setDefaultLookAndFeel (&look);
     setLookAndFeel (&look);
@@ -19,6 +19,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
         surface.addAndMakeVisible (child);
     surface.addChildComponent (splitView);
     surface.addChildComponent (mixer);
+    surface.addChildComponent (trackBar);
 
     browser.onChoose = [this] (int i) { loadSound (i); };
     browser.onInstrument = [this] (const juce::String& name) { playInstrument (name); };
@@ -35,6 +36,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     mixer.onAdd = [this] (AudioInput::Kind kind) { if (auto* in = addInput (kind)) edit (*in); };
     mixer.onEdit = [this] (AudioInput& in) { edit (in); };
     mixer.onRemove = [this] (AudioInput& in) { removeInput (in); };
+    mixer.onAddTrack = trackBar.onChoose = [this] { chooseTrack(); };
+    trackBar.onRemove = [this] { setTrack ({}); };
     topBar.onInputs = [this] { song.inputsLive = ! song.inputsLive; };
     tabs.onSelect = [this] (Part& p) { select (p); if (screen == Screen::mixer) showSplit (false); };
     tabs.onAdd = [this] (PartTabs::NewPart where) { addPart (where); };
@@ -92,6 +95,11 @@ void MainView::resized()
     r.removeFromBottom (8);
     layouts.setBounds (r.removeFromTop (34));
     r.removeFromTop (6);
+    if (trackBar.isVisible())
+    {
+        trackBar.setBounds (r.removeFromTop (34));
+        r.removeFromTop (6);
+    }
     tabs.setBounds (r.removeFromTop (34));
     r.removeFromTop (8);
     splitView.setBounds (r);
@@ -254,6 +262,7 @@ Part* MainView::addPart (PartTabs::NewPart where)
 void MainView::layoutsChanged()
 {
     layouts.update();
+    trackChanged();
     partsChanged (*keysplit().parts().front());
 }
 
@@ -352,11 +361,14 @@ void MainView::showSongMenu (juce::Component& button)
     m.addSubMenu ("Open", open, ! menuSongs.isEmpty());
     m.addSeparator();
     m.addItem (2, "Save song...");
+    m.addSeparator();
+    m.addItem (3, song.track.exists() ? "Change backing track..." : "Add backing track...");
     juce::Component::SafePointer<MainView> self (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self] (int r)
     {
         if (self == nullptr || r == 0) return;
         if (r == 2) return self->askToSave (Saving::song);
+        if (r == 3) return self->chooseTrack();
         const auto name = r >= 100 ? self->menuSongs[r - 100] : juce::String();
         self->offerToSave ([self, name] { if (self != nullptr) self->openSong (name); });
     });
@@ -458,6 +470,11 @@ bool MainView::keyPressed (const juce::KeyPress& k)
     if (const auto digit = k.getTextCharacter(); digit >= '1' && digit <= '9' && ! k.getModifiers().isAnyModifierKeyDown())
     {
         selectLayout (digit - '1');
+        return true;
+    }
+    if (k == juce::KeyPress::spaceKey && song.track.exists())
+    {
+        if (song.track.isPlaying()) song.track.pause(); else song.track.play();
         return true;
     }
     if (k == juce::KeyPress::escapeKey) { host.panic(); return true; }
@@ -582,6 +599,36 @@ void MainView::importCartridges()
         else            self->topBar.setProblem ("There are no DX7 sounds in that file");
         self->keyboard.takeFocus();
     });
+}
+
+void MainView::chooseTrack()
+{
+    const auto folder = song.track.exists() && song.track.file().getParentDirectory().isDirectory()
+                            ? song.track.file().getParentDirectory() : juce::File::getSpecialLocation (juce::File::userMusicDirectory);
+    chooser = std::make_unique<juce::FileChooser> ("Choose a backing track", folder, song.track.formats.getWildcardForAllFormats());
+    juce::Component::SafePointer<MainView> self (this);
+    using B = juce::FileBrowserComponent;
+    chooser->launchAsync (B::openMode | B::canSelectFiles, [self] (const juce::FileChooser& c)
+    {
+        if (self == nullptr) return;
+        if (c.getResult() != juce::File()) self->setTrack (c.getResult());
+        self->keyboard.takeFocus();
+    });
+}
+
+void MainView::setTrack (const juce::File& f)
+{
+    if (f == juce::File()) song.track.close(); else song.track.open (f);
+    trackChanged();
+}
+
+void MainView::trackChanged()
+{
+    trackBar.update();
+    mixer.update();
+    if (trackBar.isVisible() == song.track.exists()) return;
+    trackBar.setVisible (song.track.exists());
+    resized();
 }
 
 void MainView::showCredits()

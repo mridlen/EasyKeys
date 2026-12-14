@@ -116,6 +116,16 @@ SongMixer::SongMixer (Song& s) : song (s)
     keys = std::make_unique<LevelStrip> (s.keysLevel, theme::amber, [&s] { return s.takeKeysPeak(); });
     keys->show ({}, "All layouts", true);
     addAndMakeVisible (*keys);
+    track = std::make_unique<LevelStrip> (s.track.level, juce::Colour (0xffb79cff), [&s] { return s.track.takePeak(); });
+    track->show ({}, "Level", true);
+    addChildComponent (*track);
+    whole = std::make_unique<LevelStrip> (s.level, theme::text, [&s] { return s.takePeak(); });
+    whole->show ({}, "Volume", true);
+    addAndMakeVisible (*whole);
+    addTrack.setTitle ("Add a backing track");
+    addTrack.setWantsKeyboardFocus (false);
+    addTrack.onClick = [this] { if (onAddTrack) onAddTrack(); };
+    addAndMakeVisible (addTrack);
     add.setWantsKeyboardFocus (false);
     add.onClick = [this]
     {
@@ -160,6 +170,8 @@ void SongMixer::update()
     }
     for (size_t i = 0; i < lays.size(); ++i) layouts[i]->show (juce::String (i + 1), lays[i]->name, lays[i] == &song.current());
     add.setVisible ((int) ins.size() < Song::maxInputs);
+    track->setVisible (song.track.exists());
+    addTrack.setVisible (! song.track.exists());
     resized();
     repaint();
     for (auto& i : inputs) i->repaint();
@@ -170,6 +182,8 @@ void SongMixer::timerCallback()
     if (! isVisible()) return;
     for (auto& i : inputs) i->showLevel();
     keys->showLevel();
+    whole->showLevel();
+    if (track->isVisible()) track->showLevel();
     for (auto& l : layouts) l->showLevel();
 }
 
@@ -177,16 +191,24 @@ void SongMixer::resized()
 {
     auto r = getLocalBounds();
     r.removeFromTop (26);
-    for (auto& i : inputs) { i->setBounds (r.removeFromLeft (150)); r.removeFromLeft (6); }
+    whole->setBounds (r.removeFromRight (90));
+    wholeX = whole->getX();
+    r.removeFromRight (10);
+    for (auto& i : inputs) { i->setBounds (r.removeFromLeft (inputs.size() > 2 ? 130 : 150)); r.removeFromLeft (6); }
     if (add.isVisible())
     {
         add.setBounds (r.removeFromLeft (104).withHeight (44));
         r.removeFromLeft (6);
     }
-    r.removeFromLeft (12);
+    r.removeFromLeft (8);
     keysX = r.getX();
-    keys->setBounds (r.removeFromLeft (96));
-    r.removeFromLeft (18);
+    keys->setBounds (r.removeFromLeft (90));
+    r.removeFromLeft (10);
+    trackX = r.getX();
+    const auto t = r.removeFromLeft (90);
+    track->setBounds (t);
+    addTrack.setBounds (t.withHeight (44));
+    r.removeFromLeft (12);
     layoutsX = r.getX();
     if (layouts.empty()) return;
     const auto w = juce::jmin (96, r.getWidth() / (int) layouts.size());
@@ -199,6 +221,8 @@ void SongMixer::paint (juce::Graphics& g)
     g.setFont (theme::label (15.5f, true));
     g.drawText ("Audio inputs", 2, 0, 200, 22, juce::Justification::centredLeft);
     g.drawText ("Keys", keysX + 2, 0, 90, 22, juce::Justification::centredLeft);
+    g.drawText ("Backing track", trackX + 2, 0, 96, 22, juce::Justification::centredLeft);
+    g.drawText ("Whole song", wholeX + 2, 0, 90, 22, juce::Justification::centredLeft);
     g.drawText ("Each layout", layoutsX + 2, 0, 200, 22, juce::Justification::centredLeft);
 }
 

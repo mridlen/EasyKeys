@@ -3,7 +3,7 @@
 namespace ek
 {
 
-TopBar::TopBar (AudioHost& h) : host (h)
+TopBar::TopBar (AudioHost& h, Param& song) : host (h), songVolume (song, "Song", theme::dim)
 {
     previous.onClick = [this] { if (onStep) onStep (-1); };
     next.onClick = [this] { if (onStep) onStep (1); };
@@ -27,7 +27,7 @@ TopBar::TopBar (AudioHost& h) : host (h)
     volume.onValueChange = [this] { host.masterGain = (float) volume.getValue(); if (onVolume) onVolume(); };
     showVolume();
 
-    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &inputs, &save, &audio, &panic, &credits, &volume })
+    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &inputs, &save, &audio, &panic, &credits, &volume, &songVolume })
     {
         c->setWantsKeyboardFocus (false);
         addAndMakeVisible (c);
@@ -105,8 +105,12 @@ void TopBar::resized()
     right.removeFromRight (6);
     audio.setBounds (right.removeFromRight (66).withSizeKeepingCentre (66, 36));
     right.removeFromRight (12);
-    auto master = right.withSizeKeepingCentre (right.getWidth(), 40);
-    volume.setBounds (master.removeFromTop (24));
+    auto master = right.withSizeKeepingCentre (right.getWidth(), 58);
+    auto line = master.removeFromTop (22);
+    mainLabel = line.removeFromLeft (LevelSlider::labelWidth);
+    volume.setBounds (line);
+    songVolume.setBounds (master.removeFromTop (22));
+    master.removeFromLeft (LevelSlider::labelWidth);
     meterArea = master.reduced (8, 2);
 }
 
@@ -141,6 +145,9 @@ void TopBar::paint (juce::Graphics& g)
     g.setColour (theme::dim);
     g.setFont (theme::body (14.5f));
     g.drawText (category + (edited ? (category.isEmpty() ? "Edited" : ", edited") : ""), n, juce::Justification::centredLeft);
+
+    g.setFont (theme::label (14.5f));
+    g.drawText ("Main", mainLabel, juce::Justification::centredLeft);
 
     for (int i = 0; i < 2; ++i)
     {

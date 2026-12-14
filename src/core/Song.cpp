@@ -143,6 +143,10 @@ void Song::clear()
     replaceAll (std::move (one), 0);
     while (! liveInputs.empty()) dropInput (*liveInputs.back());
     keysLevel.reset();
+    level.reset();
+    track.close();
+    track.loop = false;
+    track.level.reset();
     name = {};
 }
 
@@ -222,6 +226,7 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
     {
         if (p.get() != p.spec.defaultValue) e.setAttribute (id, p.get());
     };
+    saveLevel (*xml, "level", level);
     saveLevel (*xml, "keysLevel", keysLevel);
     for (auto* l : order)
     {
@@ -230,6 +235,7 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
         saveLevel (*e, "level", l->level);
         e->addChildElement (l->keysplit.saveState().release());
     }
+    track.save (*xml);
     for (auto* in : liveInputs) xml->addChildElement (in->saveState().release());
     return xml;
 }
@@ -237,7 +243,7 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
 bool Song::loadState (const juce::XmlElement& xml, int toSelect)
 {
     std::vector<std::unique_ptr<Layout>> made;
-    const auto level = [] (const juce::XmlElement& e, const char* id, const Param& p)
+    const auto levelIn = [] (const juce::XmlElement& e, const char* id, const Param& p)
     {
         const auto v = (float) e.getDoubleAttribute (id, p.spec.defaultValue);
         return std::isfinite (v) ? v : p.spec.defaultValue;
@@ -251,7 +257,7 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
             auto l = k != nullptr && (int) made.size() < maxLayouts ? make (k) : nullptr;
             if (l == nullptr) return false;
             l->name = e->getStringAttribute ("name");
-            l->level.set (level (*e, "level", l->level));
+            l->level.set (levelIn (*e, "level", l->level));
             made.push_back (std::move (l));
         }
     }
@@ -271,7 +277,9 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
     while (liveInputs.size() > saved.size()) dropInput (*liveInputs.back());
     for (size_t i = 0; i < saved.size(); ++i)
         if (auto* in = i < liveInputs.size() ? liveInputs[i] : reserveInput()) in->loadState (*saved[i]);
-    keysLevel.set (level (xml, "keysLevel", keysLevel));
+    level.set (levelIn (xml, "level", level));
+    keysLevel.set (levelIn (xml, "keysLevel", keysLevel));
+    track.load (xml);
     name = xml.hasTagName ("Song") ? xml.getStringAttribute ("name") : juce::String();
     return true;
 }
@@ -293,8 +301,11 @@ void Song::prepare (double sampleRate, int maxBlock)
     for (auto& in : inputPool)
         if (in != nullptr) in->prepare (rate, block);
     for (auto* b : { &keys, &one }) b->setSize (2, block);
+    track.prepare (rate, block);
     keysGain.reset (rate, 0.02);
     keysGain.setCurrentAndTargetValue (keysLevel.natural());
+    gain.reset (rate, 0.02);
+    gain.setCurrentAndTargetValue (level.natural());
     playing = nullptr;
     running = true;
 }
@@ -361,6 +372,12 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
             follow (e.samplePosition);
             continue;
         }
+        if (m.isMidiStart() || m.isMidiContinue() || m.isMidiStop())
+        {
+            if (m.isMidiStart()) track.seek (0.0);
+            if (m.isMidiStop()) track.pause(); else track.play();
+            continue;
+        }
         if (m.isController())      controllers[(size_t) m.getControllerNumber()] = m.getControllerValue();
         else if (m.isPitchWheel()) bend = m.getPitchWheelValue();
 
@@ -402,6 +419,10 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     keysGain.applyGain (all, n);
     raise (keysPeak, all.getMagnitude (0, n));
     for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, 0, all, ch, 0, n);
+    track.renderAdding (out);
+    gain.setTargetValue (level.natural());
+    gain.applyGain (out, n);
+    raise (peak, out.getMagnitude (0, n));
 }
 
 } // namespace ek

@@ -144,6 +144,20 @@ static void makeTestBank (const juce::File& folder)
         "<Zone file='up.flac' root='69' low='36' high='96' on='release'/></Bank>");
 }
 
+/** A steady tone for a backing track. The right side, if there is one, is half as loud. */
+static juce::File makeTone (const juce::File& f, double seconds, double hz, double rate, int channels = 2)
+{
+    const auto n = (int) (seconds * rate);
+    juce::AudioBuffer<float> b (channels, n);
+    for (int ch = 0; ch < channels; ++ch)
+        for (int i = 0; i < n; ++i) b.setSample (ch, i, (ch == 0 ? 0.5f : 0.25f) * (float) std::sin (juce::MathConstants<double>::twoPi * hz * i / rate));
+    f.deleteFile();
+    std::unique_ptr<juce::OutputStream> out = f.createOutputStream();
+    auto writer = juce::WavAudioFormat().createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (channels).withBitsPerSample (24));
+    check (writer != nullptr && writer->writeFromAudioSampleBuffer (b, 0, n), "writes a test track");
+    return f;
+}
+
 static bool waitFor (const SampleBank* b)
 {
     for (int i = 0; i < 6000 && b != nullptr && b->state() == SampleBank::State::loading; ++i) juce::Thread::sleep (5);
@@ -226,8 +240,28 @@ int main (int argc, char** argv)
    #else
     setenv ("EASYKEYS_SAMPLES", temp.getChildFile ("samples").getFullPathName().toRawUTF8(), 1);
    #endif
-    SampleStore::patient = true;
+    SampleStore::patient = BackingTrack::patient = true;
     PatchLibrary library (temp);
+
+    if (args.containsOption ("--track")) // plays a file of your own, such as an MP3, and says what came out
+    {
+        Song s; s.prepare (48000, 256);
+        const auto opened = s.track.open (args.getFileForOption ("--track"));
+        std::cout << (opened.wasOk() ? "opened" : opened.getErrorMessage()) << ", " << s.track.length() << " s" << std::endl;
+        s.track.play();
+        juce::AudioBuffer<float> out (2, 256);
+        float peak = 0, last = 0, step = 0; int rises = 0, blocks = 0; bool low = false;
+        for (; s.track.isPlaying() && blocks < 48000; ++blocks)
+        {
+            s.render (out, {});
+            peak = juce::jmax (peak, out.getMagnitude (0, 256));
+            for (int i = 0; i < 256; ++i) { const auto x = out.getSample (0, i); step = juce::jmax (step, std::abs (x - last)); last = x; if (x < -0.02f) low = true; else if (low && x > 0.02f) { low = false; ++rises; } }
+        }
+        const auto played = blocks * 256 / 48000.0;
+        std::cout << "played " << played << " s, peak " << peak << ", about " << rises / juce::jmax (0.001, played) << " Hz, largest step " << step << std::endl;
+        s.stopped();
+        return opened.wasOk() ? 0 : 1;
+    }
 
     if (args.containsOption ("--snapshot")) // pictures of every panel, for checking the design
     {
@@ -317,6 +351,26 @@ int main (int argc, char** argv)
         while (view.addInput (AudioInput::Kind::guitar) != nullptr) {}
         view.showScreen (MainView::Screen::mixer);
         save ("mixer-full");
+        {
+            // Something that looks like music
+            const auto f = folder.getChildFile ("Into Cinemas (no keys).wav");
+            juce::AudioBuffer<float> b (2, 44100 * 60); juce::Random rnd (3);
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                for (int ch = 0; ch < 2; ++ch)
+                    b.setSample (ch, i, (rnd.nextFloat() - 0.5f) * std::exp (-(float) (i % 22050) / 6000.0f) * (i / (44100 * 12) % 2 ? 1.6f : 0.7f));
+            f.deleteFile();
+            std::unique_ptr<juce::OutputStream> out = f.createOutputStream();
+            if (auto w = juce::WavAudioFormat().createWriterFor (out, juce::AudioFormatWriterOptions{}.withSampleRate (44100).withNumChannels (2).withBitsPerSample (16))) w->writeFromAudioSampleBuffer (b, 0, b.getNumSamples());
+            view.setTrack (f);
+            song.track.seek (23.0); song.track.loop = true;
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1500);
+            save ("mixer-track");
+            view.showScreen (MainView::Screen::sound); save ("track");
+            view.showSplit (true); save ("track-split"); view.showSplit (false);
+            view.setSize (800, 600); save ("track-small"); view.setSize (1280, 800);
+            f.deleteFile();
+            view.setTrack (f); save ("track-missing");
+        }
         return 0;
     }
 
@@ -949,6 +1003,147 @@ int main (int argc, char** argv)
         s.stopped();
     }
 
+    section ("backing track");
+    {
+        constexpr int block = 256;
+        const auto folder = temp.getChildFile ("tracks"); folder.createDirectory();
+        Song s; s.prepare (48000, block);
+        auto& t = s.track;
+        juce::AudioBuffer<float> out (2, block);
+        float last = 0;
+        const auto play = [&] (double seconds, double sr = 48000, const juce::MidiBuffer& first = {})
+        {
+            Render r;
+            for (int b = 0; b < (int) std::ceil (seconds * sr / block); ++b)
+            {
+                s.render (out, b == 0 ? first : juce::MidiBuffer());
+                for (int i = 0; i < block; ++i)
+                {
+                    const auto x = out.getSample (0, i);
+                    if (! std::isfinite (x)) r.finite = false;
+                    r.maxStep = juce::jmax (r.maxStep, std::abs (x - last)); last = x;
+                    r.left.push_back (x);
+                }
+                r.peak = juce::jmax (r.peak, out.getMagnitude (0, block)); r.tail = out.getMagnitude (0, 0, block);
+            }
+            return r;
+        };
+        const auto cycles = [] (const std::vector<float>& x, double sr) // pitch, by counting; exact for a plain tone
+        {
+            int n = 0; size_t from = 0, to = 0;
+            for (size_t i = x.size() / 4; i < x.size(); ++i)
+                if (x[i - 1] < 0.0f && x[i] >= 0.0f) { if (from == 0) from = i; else { to = i; ++n; } }
+            return n == 0 ? 0.0 : n * sr / (double) (to - from);
+        };
+        check (play (0.1).peak == 0.0f && ! t.isPlaying(), "no track, no sound");
+        t.play(); check (! t.isPlaying(), "nothing to play");
+
+        for (double rate : { 48000.0, 44100.0, 22050.0, 96000.0 })
+        {
+            const auto what = " at " + juce::String (rate);
+            check (t.open (makeTone (folder.getChildFile ("tone.wav"), 2.0, 200.0, rate)).wasOk() && std::abs (t.length() - 2.0) < 0.001, "opens" + what);
+            check (play (0.1).peak == 0.0f, "waits to be started" + what);
+            t.play();
+            auto r = play (1.0);
+            check (std::abs (r.tail - 0.5f) < 0.01f && std::abs (out.getMagnitude (1, 0, block) - 0.25f) < 0.005f, "plays at its own level, in stereo" + what + ": " + juce::String (r.tail));
+            check (std::abs (cycles (r.left, 48000) - 200.0) < 1.0, "and pitch" + what);
+            check (r.maxStep < 0.0140f, "without clicks" + what + ": " + juce::String (r.maxStep, 4)); // the tone alone has 0.0131
+            check (std::abs (t.position() - 1.0) < 0.02, "knows where it is" + what + ": " + juce::String (t.position()));
+            t.pause(); r = play (0.2);
+            check (r.maxStep < 0.0140f && r.tail == 0.0f && ! t.isPlaying(), "pauses without a click" + what);
+            const auto at = t.position(); play (0.2);
+            check (t.position() == at, "and stays there" + what);
+            t.play(); check (play (0.2).maxStep < 0.0140f && t.position() > at, "and goes on" + what);
+            t.seek (0.5); r = play (0.2);
+            check (r.maxStep < 0.0140f && t.position() > 0.6 && t.position() < 0.72, "jumps without a click" + what + ": " + juce::String (r.maxStep, 4) + " at " + juce::String (t.position()));
+            t.seek (1.9); r = play (0.3);
+            check (! t.isPlaying() && t.position() == 0.0 && r.tail == 0.0f && r.maxStep < 0.03f, "stops at the end, back at the start" + what + ": " + juce::String (r.maxStep, 4));
+
+            t.loop = true; t.play(); r = play (7.0); // the tone fits a whole number of times, so a seam would show
+            check (t.isPlaying() && r.maxStep < 0.0140f && std::abs (r.tail - 0.5f) < 0.01f, "loops without a seam" + what + ": " + juce::String (r.maxStep, 4));
+            check (std::abs (t.position() - 1.0) < 0.05, "position after looping" + what + ": " + juce::String (t.position()));
+            t.loop = false; play (1.3);
+            check (! t.isPlaying() && t.position() == 0.0, "loop off: plays to the end and stops" + what);
+        }
+
+        // What is played is what is in the file, sample for sample
+        {
+            auto f = makeTone (folder.getChildFile ("exact.wav"), 1.0, 331.0, 48000.0);
+            t.open (f); t.play();
+            const auto r = play (0.5);
+            float worst = 0;
+            size_t begin = 0; while (begin < r.left.size() && r.left[begin] == 0.0f) ++begin;
+            for (size_t i = 2000; i < 20000; ++i)
+            {
+                const auto file = (double) (i - (begin - 1)); // the first frame is zero, and so is its gain
+                worst = juce::jmax (worst, std::abs (r.left[i] - 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 331.0 * file / 48000.0)));
+            }
+            check (worst < 1.0e-4f, "exact: " + juce::String (worst, 6));
+        }
+
+        // The song's own volume
+        t.open (makeTone (folder.getChildFile ("tone.wav"), 2.0, 200.0, 48000.0)); t.play(); play (0.3);
+        s.level.set (std::cbrt (0.25f));
+        check (play (0.2).maxStep < 0.0140f && std::abs (play (0.1).tail - 0.25f) < 0.005f, "the song's volume turns everything down, without a click");
+        {
+            Song x; const auto plain = x.saveState()->toString();
+            check (! plain.contains (" level="), "isn't written while nobody touched it");
+            check (x.loadState (*s.saveState()) && std::abs (x.level.get() - s.level.get()) < 1.0e-5f, "is saved with the song");
+            x.clear(); check (x.level.get() == x.level.spec.defaultValue, "and starts afresh in a new one");
+        }
+        s.level.reset(); play (0.1);
+
+        // Level, mono, very short, and another sound card rate on the way
+        t.level.set (std::cbrt (0.25f)); play (0.1);
+        check (std::abs (play (0.1).tail - 0.25f) < 0.005f, "its level");
+        t.level.reset();
+        t.open (makeTone (folder.getChildFile ("mono.wav"), 3.0, 200.0, 44100.0, 1)); t.play(); play (0.5);
+        check (std::abs (out.getMagnitude (1, 0, block) - 0.5f) < 0.01f, "mono is heard on both sides");
+        s.stopped(); s.prepare (96000, block);
+        auto r = play (0.5, 96000);
+        check (t.isPlaying() && std::abs (t.position() - 1.0) < 0.03 && std::abs (cycles (r.left, 96000) - 200.0) < 1.0, "carries on when the sound card changes: " + juce::String (t.position()));
+        s.stopped(); s.prepare (48000, block);
+        t.open (makeTone (folder.getChildFile ("short.wav"), 0.001, 1000.0, 48000.0)); t.loop = true; t.play();
+        check (play (0.5).finite && t.isPlaying() && play (0.1).peak > 0.4f, "a tiny loop");
+        t.loop = false; play (0.1); check (! t.isPlaying(), "ends");
+
+        // Transport buttons
+        t.open (folder.getChildFile ("mono.wav"));
+        const auto send = [] (juce::MidiMessage m) { juce::MidiBuffer b; b.addEvent (m, 0); return b; };
+        play (0.5, 48000, send (juce::MidiMessage::midiStart())); check (t.isPlaying() && t.position() > 0.4, "MIDI start");
+        play (0.1, 48000, send (juce::MidiMessage::midiStop()));  check (! t.isPlaying() && t.position() > 0.4, "MIDI stop");
+        play (0.2, 48000, send (juce::MidiMessage::midiContinue())); check (t.isPlaying() && t.position() > 0.6, "MIDI continue");
+        s.addLayout(); s.select (*s.layouts()[1]); play (0.2);
+        check (t.isPlaying() && t.position() > 0.8, "carries on when the layout changes");
+
+        // Saving
+        t.loop = true; t.level.set (0.6f);
+        const auto saved = s.saveState();
+        Song other; other.prepare (48000, block);
+        check (other.loadState (*saved) && other.saveState()->toString() == saved->toString(), "a song remembers its track");
+        check (other.track.problem().isEmpty() && other.track.length() > 2.9 && ! other.track.isPlaying(), "and has it ready, but not playing");
+        folder.getChildFile ("mono.wav").moveFileTo (folder.getChildFile ("moved.wav"));
+        check (other.loadState (*saved) && other.track.problem().isNotEmpty() && other.saveState()->toString() == saved->toString(), "a missing file is reported, not forgotten");
+        other.track.play(); check (! other.track.isPlaying(), "and can't be played");
+        folder.getChildFile ("text.wav").replaceWithText ("not a recording");
+        check (other.track.open (folder.getChildFile ("text.wav")).failed(), "nor can a file that isn't one");
+        other.clear();
+        check (! other.track.exists() && ! other.saveState()->toString().contains ("Track"), "a new song has none");
+
+        // On screen
+        t.open (folder.getChildFile ("moved.wav"));
+        AudioHost host (s); SongLibrary songs (temp);
+        MainView view (s, host, library, songs, nullptr);
+        view.setSize (1280, 800);
+        view.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)); check (t.isPlaying(), "space plays");
+        view.keyPressed (juce::KeyPress (juce::KeyPress::spaceKey)); check (! t.isPlaying(), "and pauses");
+        t.play(); host.panic(); check (! t.isPlaying(), "panic stops it");
+        view.setTrack ({}); check (! t.exists() && play (0.1).tail == 0.0f, "can be removed");
+        view.setTrack (folder.getChildFile ("moved.wav")); check (t.exists(), "and added");
+        check (TrackBar::clock (65.9) == "1:05" && TrackBar::clock (0) == "0:00", "time is readable");
+        s.stopped();
+    }
+
     section ("sound card inputs");
     for (const auto hasInput : { true, false })
         for (const auto refuse : { false, true })
@@ -1435,6 +1630,8 @@ int main (int argc, char** argv)
         // Edit and switch from one thread while another plays, as in the real program
         {
             std::atomic<bool> stop { false }, finite { true };
+            BackingTrack::patient = false; // as in the real program
+            const auto shortTrack = makeTone (juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-tone", ".wav"), 0.3, 300.0, 44100.0);
             std::thread audio ([&]
             {
                 const juce::ScopedNoDenormals fast;
@@ -1470,6 +1667,14 @@ int main (int argc, char** argv)
                             in->takePeak(); in->chain.input().takePeak(); in->chain.input().status();
                         }
                 }
+                switch (r.nextInt (6))
+                {
+                    case 0: s.track.open (shortTrack); s.track.play(); break;
+                    case 1: s.track.seek (r.nextFloat() * 0.3); s.track.play(); break;
+                    case 2: s.track.loop = ! s.track.loop; s.track.level.set (r.nextFloat()); break;
+                    case 3: if (r.nextInt (4) == 0) s.track.close(); else s.track.pause(); break;
+                    default: s.track.position(); s.track.takePeak(); break;
+                }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
                     chain.use (r.nextBool() ? (Module&) chain.vocoder() : chain.synth());
@@ -1492,6 +1697,8 @@ int main (int argc, char** argv)
             }
             stop = true;
             audio.join();
+            shortTrack.deleteFile();
+            BackingTrack::patient = true;
             check (finite, "survives being edited while playing");
         }
         temp.deleteRecursively();

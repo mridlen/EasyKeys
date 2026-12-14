@@ -11,6 +11,7 @@
 #include "SongMixer.h"
 #include "SplitView.h"
 #include "TopBar.h"
+#include "TrackBar.h"
 #include "../library/SongLibrary.h"
 
 namespace ek
@@ -41,6 +42,7 @@ public:
     void edit (AudioInput&); // shows its effects
     void removeInput (AudioInput&);
     Part* addPart (PartTabs::NewPart);
+    void setTrack (const juce::File&); // none to remove it
     void selectLayout (int index);
     Layout* addLayout (bool copyCurrent);
     Part& selectedPart() const { return *part; }
@@ -78,6 +80,8 @@ private:
     void showAudioSettings();
     void showCredits();
     void importCartridges();
+    void chooseTrack();
+    void trackChanged();
     void restoreSession();
 
     LookAndFeel look;
@@ -98,6 +102,7 @@ private:
     KeyboardBar keyboard;
     SplitView splitView;
     SongMixer mixer;
+    TrackBar trackBar;
     std::unique_ptr<InputPanel> inputPanel;
 
     Part* part = nullptr; // the one being worked on

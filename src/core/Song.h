@@ -1,6 +1,7 @@
 #pragma once
 
 #include "AudioInput.h"
+#include "BackingTrack.h"
 #include "Keysplit.h"
 
 namespace ek
@@ -66,6 +67,11 @@ public:
         howl, so it is for the player to say when. */
     std::atomic<bool> inputsLive { false };
 
+    BackingTrack track; // started by the player, or by a keyboard with transport buttons
+
+    Param level { Param::fader ("song", "Song volume") }; // everything, to even out one song against the next
+    float takePeak() { return peak.exchange (0.0f); }
+
     Param keysLevel { Param::fader ("keys", "Keys") }; // every layout
     float takeKeysPeak() { return keysPeak.exchange (0.0f); }
 
@@ -116,8 +122,8 @@ private:
     std::array<int, 128> controllers; // as last sent, on any channel; -1 if never
     int bend = 8192;
     juce::AudioBuffer<float> keys, one;
-    juce::SmoothedValue<float> keysGain;
-    std::atomic<float> keysPeak { 0.0f };
+    juce::SmoothedValue<float> keysGain, gain;
+    std::atomic<float> keysPeak { 0.0f }, peak { 0.0f };
 
     double rate = 0.0;
     int block = 0;

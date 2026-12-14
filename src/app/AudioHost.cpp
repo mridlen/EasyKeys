@@ -112,6 +112,7 @@ void AudioHost::sendModWheel (float v)
 void AudioHost::panic()
 {
     panicRequested = true;
+    song.track.pause();
     song.inputsLive = false; // a howling microphone is a reason to panic, too
 }
 

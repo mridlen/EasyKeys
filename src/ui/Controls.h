@@ -110,7 +110,7 @@ public:
         auto r = getLocalBounds().toFloat();
         g.setFont (theme::label (13.5f));
         g.setColour (theme::dim);
-        g.drawText (param.text(), r.removeFromBottom (17.0f), juce::Justification::centred);
+        g.drawText (getWidth() < 40 ? param.text().upToFirstOccurrenceOf (" ", false, false) : param.text(), r.removeFromBottom (17.0f), juce::Justification::centred);
 
         const auto track = r.withSizeKeepingCentre (8.0f, r.getHeight() - 14.0f);
         g.setColour (theme::background);
@@ -131,6 +131,44 @@ private:
     juce::Colour accent;
     ParamWatcher watcher;
     float level = 0.0f;
+};
+
+/** A level on one line, for bars. Its name gives way to the value while it is being moved. */
+class LevelSlider final : public juce::Component
+{
+public:
+    LevelSlider (Param& p, juce::String n, juce::Colour accent)
+        : param (p), name (std::move (n)),
+          watcher ({ &p }, [this] { slider.setValue (param.get(), juce::dontSendNotification); repaint(); })
+    {
+        slider.setRange (0.0, 1.0);
+        slider.setValue (p.get(), juce::dontSendNotification);
+        slider.setDoubleClickReturnValue (true, p.spec.defaultValue);
+        slider.setWantsKeyboardFocus (false);
+        slider.setTitle (p.spec.name);
+        slider.textFromValueFunction = [this] (double v) { return param.spec.toText ((float) v); };
+        slider.setColour (juce::Slider::trackColourId, accent);
+        slider.setColour (juce::Slider::backgroundColourId, theme::raised);
+        slider.setColour (juce::Slider::thumbColourId, theme::text);
+        slider.onValueChange = [this] { param.set ((float) slider.getValue()); };
+        slider.onDragStart = slider.onDragEnd = [this] { repaint(); };
+        addAndMakeVisible (slider);
+    }
+
+    static constexpr int labelWidth = 50;
+    void resized() override { slider.setBounds (getLocalBounds().withTrimmedLeft (labelWidth)); }
+    void paint (juce::Graphics& g) override
+    {
+        g.setFont (theme::label (14.5f));
+        g.setColour (theme::dim);
+        g.drawText (slider.isMouseButtonDown() ? param.text() : name, 0, 0, labelWidth, getHeight(), juce::Justification::centredLeft);
+    }
+
+private:
+    Param& param;
+    juce::String name;
+    juce::Slider slider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    ParamWatcher watcher;
 };
 
 std::unique_ptr<juce::Component> makeControl (Param&, const juce::String& label, juce::Colour accent);

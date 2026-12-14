@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Theme.h"
+#include "Controls.h"
 #include "../app/AudioHost.h"
 
 namespace ek
@@ -10,7 +10,7 @@ namespace ek
 class TopBar final : public juce::Component, private juce::Timer
 {
 public:
-    explicit TopBar (AudioHost&);
+    TopBar (AudioHost&, Param& songVolume);
 
     std::function<void (int)> onStep; // -1 previous, +1 next
     std::function<void()> onInputs; // switch them on or off
@@ -29,13 +29,14 @@ private:
 
     AudioHost& host;
     juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, audio { "Audio" }, panic { "Panic" }, credits { "Credits" }, inputs;
+    LevelSlider songVolume;
     juce::Slider volume { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     juce::String name, category, problem, keyboards;
     bool edited = false, activity = false, inputsLive = false;
     float levels[2] {};
     double cpu = 0.0;
     int lastMidi = 0, ticks = 0;
-    juce::Rectangle<int> nameArea, statusArea, meterArea;
+    juce::Rectangle<int> nameArea, statusArea, meterArea, mainLabel;
 };
 
 } // namespace ek

@@ -22,6 +22,8 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **JUCE** by Raw Material Software. Licence: AGPL-3.0. https://juce.com
 
+**FLAC**, **Ogg**, **Vorbis** and **Opus** by the Xiph.Org Foundation and contributors, included in JUCE, read recordings and backing tracks. Licence: BSD. https://xiph.org
+
 **sst-basic-blocks** by the Surge Synth Team and contributors. Licence: GPL-3.0. https://github.com/surge-synthesizer/sst-basic-blocks
 
 **MTS-ESP client**, copyright 2021 ODDSound Ltd. https://github.com/ODDSound/MTS-ESP
