@@ -809,6 +809,20 @@ int main (int argc, char** argv)
     }
    #endif
 
+   #if JUCE_LINUX
+    section ("asking for priority from several places at once");
+    {
+        std::vector<std::unique_ptr<Urgency>> all;
+        std::atomic<bool> stop { false };
+        std::thread player ([&] { Urgency::join(); while (! stop) juce::Thread::sleep (1); Urgency::leave(); });
+        for (int i = 0; i < 4; ++i) all.push_back (std::make_unique<Urgency>());
+        for (int i = 0; i < 600 && Urgency::state() == Urgency::State::unknown; ++i) juce::Thread::sleep (5);
+        check (Urgency::state() != Urgency::State::unknown, "gets an answer");
+        stop = true;
+        player.join();
+    }
+   #endif
+
     section ("3-osc analog");
     {
         using M = juce::MidiMessage;

@@ -69,11 +69,12 @@ public:
     {
         lib = dlopen ("libdbus-1.so.3", RTLD_NOW | RTLD_LOCAL);
         if (lib == nullptr) return;
-        const auto ok = find (connect, "dbus_bus_get_private") && find (exitOnDisconnect, "dbus_connection_set_exit_on_disconnect")
+        const auto ok = find (getReady, "dbus_threads_init_default") && find (connect, "dbus_bus_get_private") && find (exitOnDisconnect, "dbus_connection_set_exit_on_disconnect")
                      && find (newCall, "dbus_message_new_method_call") && find (append, "dbus_message_append_args")
                      && find (send, "dbus_connection_send_with_reply_and_block") && find (dropMessage, "dbus_message_unref")
                      && find (close, "dbus_connection_close") && find (dropConnection, "dbus_connection_unref");
         if (! ok) return;
+        if (! getReady()) return; // for use by several threads, as the sound server's library may be using it too
         bus = connect (1, nullptr); // the system's
         if (bus != nullptr) exitOnDisconnect (bus, 0); // or it would end the program
     }
@@ -103,6 +104,7 @@ private:
 
     void* lib = nullptr;
     void* bus = nullptr;
+    juce::uint32 (*getReady)() = nullptr;
     void* (*connect) (int, void*) = nullptr;
     void (*exitOnDisconnect) (void*, juce::uint32) = nullptr;
     void* (*newCall) (const char*, const char*, const char*, const char*) = nullptr;
@@ -115,6 +117,10 @@ private:
 
 static bool makeUrgent (const std::vector<int>& ids)
 {
+    // One at a time: the D-Bus library sets itself up when it is first used
+    static juce::CriticalSection asking;
+    const juce::ScopedLock lock (asking);
+
     if (! setTimeLimits()) return false;
     std::unique_ptr<RealtimeKit> kit;
     for (const auto id : ids)
