@@ -34,6 +34,20 @@ const std::vector<SampledSound>& sampledSounds()
         { "Suitcase Tremolo", "Electric pianos", "epiano", { { "tremDepth", 0.55f }, { "tremSpeed", 0.72f } } },
         { "Mellow Electric", "Electric pianos", "epiano", { { "tone", 0.28f } } },
         { "Bell Electric", "Electric pianos", "epiano", { { "tone", 0.72f }, { "dynamics", 0.42f }, { "release", 0.6f } } },
+        { "Strings", "Strings", "strings/long", { { "release", 0.4f } } },
+        { "Slow Strings", "Strings", "strings/long", { { "attack", 0.8f }, { "release", 0.63f } } },
+        { "Dark Strings", "Strings", "strings/long", { { "attack", 0.6f }, { "release", 0.5f }, { "tone", 0.25f } } },
+        { "String Pad", "Strings", "strings/long", { { "attack", 0.87f }, { "release", 0.78f }, { "tone", 0.38f }, { "dynamics", 0.3f }, { "width", 0.85f } } },
+        { "Tremolo Strings", "Strings", "strings/tremolo", { { "release", 0.4f } } },
+        { "Short Strings", "Strings", "strings/short", { { "release", 0.3f } } },
+        { "Pizzicato", "Strings", "strings/plucked", { { "release", 0.45f } } },
+        { "Glockenspiel", "Bells", "bells/glockenspiel", {} },
+        { "Music Box", "Bells", "bells/glockenspiel", { { "tone", 0.35f }, { "dynamics", 0.3f }, { "release", 0.5f } } },
+        { "Hand Chimes", "Bells", "bells/chimes", { { "release", 0.65f } } },
+        { "Tubular Bells", "Bells", "bells/tubular", {} },
+        { "Vibraphone", "Bells", "bells/vibes-soft", { { "release", 0.42f } } },
+        { "Jazz Vibes", "Bells", "bells/vibes-soft", { { "release", 0.42f }, { "tremDepth", 0.4f }, { "tremSpeed", 0.72f } } },
+        { "Bright Vibraphone", "Bells", "bells/vibes-hard", { { "release", 0.42f } } },
     };
     return sounds;
 }
@@ -42,6 +56,8 @@ constexpr const char* synthName = "OB Analog";
 
 juce::String nameOfBank (const juce::String& bank)
 {
+    if (bank.startsWith ("strings/")) return "Strings";
+    if (bank.startsWith ("bells/"))   return "Bells";
     for (const auto& s : sampledSounds()) if (bank == s.bank) return s.name; // each begins with its plain version
     return "Sampler";
 }

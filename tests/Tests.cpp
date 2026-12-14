@@ -509,10 +509,51 @@ int main (int argc, char** argv)
         check (render (d, 0.2, 0.3).peak == 0.0f, "and is silent");
     }
 
+    section ("samples that loop and take turns");
+    {
+        const auto folder = temp.getChildFile ("samples/loop");
+        makeTestBank (folder);
+        folder.getChildFile ("bank.xml").replaceWithText (
+            "<Bank name='Loop' by='nobody'>"
+            "<Zone file='hard.flac' root='69' low='60' high='80' loopStart='30070' loopEnd='70161'/>" // 400 cycles apart
+            "<Zone file='soft.flac' root='69' low='0' high='59' turn='0' turns='2'/><Zone file='hard.flac' root='69' low='0' high='59' turn='1' turns='2'/>"
+            "<Zone file='up.flac' root='69' low='81' high='127' loopStart='100' loopEnd='5000'/></Bank>"); // too short to loop, and so it doesn't
+        Chain c; effectsOff (c);
+        auto& s = c.sampler();
+        c.use (s);
+        s.setBank ("loop");
+        check (waitFor (s.bank()), "the looped instrument loads");
+        s.param ("keyNoise").set (0.0f);
+        for (int note : { 69, 64, 80 })
+        {
+            const auto r = render (c, 14.0, 17.5, 48000, 256, { note });
+            float step = 0, quietest = 10, loudest = 0;
+            for (size_t i = 200; i < 13 * 48000; ++i) step = juce::jmax (step, std::abs (r.left[i] - r.left[i - 1]));
+            for (size_t i = 4800; i < 13 * 48000; i += 480) { float p = 0; for (size_t k = 0; k < 480; ++k) p = juce::jmax (p, std::abs (r.left[i + k])); quietest = juce::jmin (quietest, p); loudest = juce::jmax (loudest, p); }
+            const auto steepest = r.peak * juce::MathConstants<double>::twoPi * 440.0 * std::exp2 ((note - 69) / 12.0) / 48000.0;
+            check (quietest > loudest * 0.97f && step < steepest * 1.1, "goes round without a seam: " + juce::String (quietest / loudest) + ", step " + juce::String (step / steepest));
+            check (r.tail < 1.0e-3f && s.voicesPlaying() == 0, "and stops when let go");
+        }
+        c.prepare (48000, 256);
+        juce::AudioBuffer<float> b (2, 256);
+        float levels[4] {};
+        for (auto& level : levels)
+            for (int i = 0; i < 80; ++i)
+            {
+                juce::MidiBuffer m;
+                if (i == 0) m.addEvent (juce::MidiMessage::noteOn (1, 50, 0.8f), 0);
+                if (i == 20) m.addEvent (juce::MidiMessage::allSoundOff (1), 0);
+                c.render (b, m);
+                if (i == 15) level = b.getMagnitude (0, 256);
+            }
+        check (levels[1] > levels[0] * 3 && std::abs (levels[2] - levels[0]) < 0.01f && std::abs (levels[3] - levels[1]) < 0.01f, "two recordings of a note take turns");
+        check (render (c, 1.0, 1.5, 48000, 256, { 90 }).tail < 1.0e-5f, "a loop that is too short is ignored");
+    }
+
     section ("credits");
     {
         const auto shown = CreditsView().contents();
-        for (auto* name : { "OB-Xf", "Vadim Filatov", "Alexander Holm", "Jeff Learman", "CC BY 3.0", "CC BY 4.0", "JUCE", "Barlow", "msfa", "Dexed", "Apache 2.0" })
+        for (auto* name : { "OB-Xf", "Vadim Filatov", "Alexander Holm", "Jeff Learman", "VSCO 2", "Versilian", "CC BY 3.0", "CC BY 4.0", "JUCE", "Barlow", "msfa", "Dexed", "Apache 2.0" })
             check (shown.contains (name), juce::String ("credits ") + name);
         check (Chain().synth().madeBy().isNotEmpty(), "the synth's panel says whose it is");
     }
@@ -528,6 +569,18 @@ int main (int argc, char** argv)
         const auto r = render (c, 2.0, 3.0);
         std::cout << library.entries()[(size_t) i].name << ": chord peak " << r.peak << " rms " << r.rms << " MB " << c.sampler().bank()->bytesInMemory() / 1000000;
         const auto& bank = *c.sampler().bank();
+        if (library.entries()[(size_t) i].category == "Strings" && bank.find (60, 100, false)->loopEnd > 0)
+        {
+            const auto held = render (c, 24.0, 24.0, 48000, 512);
+            float quietest = 10, loudest = 0;
+            for (size_t k = 4 * 48000; k + 24000 < held.left.size(); k += 12000)
+            {
+                double sum = 0; for (size_t j = 0; j < 24000; ++j) sum += held.left[k + j] * held.left[k + j];
+                const auto level = (float) std::sqrt (sum / 24000); quietest = juce::jmin (quietest, level); loudest = juce::jmax (loudest, level);
+            }
+            std::cout << " held " << quietest << ".." << loudest;
+            check (quietest > loudest * 0.5f, "a held chord stays as loud");
+        }
         for (int v : { 10, 64, 100, 127 })
         {
             float quietest = 100.0f, loudest = 0.0f;

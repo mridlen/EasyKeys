@@ -16,9 +16,12 @@ struct SampleZone
     bool onRelease = false; // the sound of letting a key go
     bool touch = false;     // recorded at full level whatever the velocity
     bool undamped = false;  // rings on after the key is let go
+    int turn = 0, turns = 1; // where there are several recordings of the same thing, to be played by turns
+    int loopStart = 0, loopEnd = 0; // in frames, for a sound that lasts as long as its key is held
 
     double rate = 48000.0;
-    int length = 0;                 // frames
+    static constexpr int endless = std::numeric_limits<int>::max();
+    int length = 0;                 // frames to play, endless when it loops
     std::vector<juce::int16> start; // the first moments, stereo interleaved, always in memory
     int loaded() const noexcept { return (int) start.size() / 2; }
 };
@@ -37,7 +40,7 @@ public:
     const juce::String id;
 
     /** Only once ready. Null where the instrument has no such key. */
-    const SampleZone* find (int note, int velocity, bool onRelease) const noexcept;
+    const SampleZone* find (int note, int velocity, bool onRelease, int turn = 0) const noexcept;
     size_t bytesInMemory() const;
     const juce::String& madeBy() const noexcept { return by; }
 

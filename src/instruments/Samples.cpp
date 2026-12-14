@@ -41,6 +41,8 @@ void SampleBank::load()
         z.onRelease = e->getStringAttribute ("on") == "release";
         z.touch = touch && ! z.onRelease;
         z.undamped = e->getBoolAttribute ("undamped");
+        z.turns = juce::jmax (1, e->getIntAttribute ("turns", 1));
+        z.turn = e->getIntAttribute ("turn");
 
         auto in = z.file.createInputStream();
         const std::unique_ptr<juce::AudioFormatReader> reader (in == nullptr ? nullptr : flac.createReaderFor (in.release(), true));
@@ -49,6 +51,13 @@ void SampleBank::load()
         z.length = (int) reader->lengthInSamples;
 
         const auto n = juce::jmin (z.length, (int) (secondsInMemory * z.rate));
+        const auto from = e->getIntAttribute ("loopStart"), to = e->getIntAttribute ("loopEnd");
+        if (from >= 0 && to - from > 256 && to <= z.length && to > n) // the start is played from memory, so it can't turn back there
+        {
+            z.loopStart = from;
+            z.loopEnd = to;
+            z.length = SampleZone::endless;
+        }
         std::vector<int> l ((size_t) n), r ((size_t) n);
         int* const channels[] { l.data(), r.data() };
         if (! reader->read (channels, 2, 0, n, true)) continue;
@@ -63,10 +72,11 @@ void SampleBank::load()
     current.store (zones.empty() ? State::missing : State::ready, std::memory_order_release);
 }
 
-const SampleZone* SampleBank::find (int note, int velocity, bool onRelease) const noexcept
+const SampleZone* SampleBank::find (int note, int velocity, bool onRelease, int turn) const noexcept
 {
     for (const auto& z : zones)
-        if (z.onRelease == onRelease && note >= z.low && note <= z.high && velocity >= z.soft && velocity <= z.hard) return &z;
+        if (z.onRelease == onRelease && note >= z.low && note <= z.high && velocity >= z.soft && velocity <= z.hard
+            && (z.turns == 1 || turn % z.turns == z.turn)) return &z;
     return nullptr;
 }
 
@@ -175,7 +185,19 @@ void SampleStore::fill (SampleStream& s)
     left.assign ((size_t) n, 0);
     right.assign ((size_t) n, 0);
     int* const channels[] { left.data(), right.data() };
-    if (s.reader != nullptr) s.reader->read (channels, 2, from, n, true); // on failure it plays as silence
+    for (int done = 0; done < n && s.reader != nullptr;) // on failure it plays as silence
+    {
+        auto at = from + done;
+        auto part = n - done;
+        if (z.loopEnd > 0)
+        {
+            if (at >= z.loopEnd) at = z.loopStart + (at - z.loopEnd) % (z.loopEnd - z.loopStart);
+            part = (int) juce::jmin<juce::int64> (part, z.loopEnd - at);
+        }
+        int* const to[] { channels[0] + done, channels[1] + done };
+        s.reader->read (to, 2, at, part, true);
+        done += part;
+    }
 
     for (int i = 0; i < n; ++i)
     {

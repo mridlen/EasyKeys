@@ -22,6 +22,7 @@ struct SamplerModule::Engine
     juce::SharedResourcePointer<SampleStore> store;
     const SampleBank* bank = nullptr; // as the audio thread last saw it
     std::array<bool, 17> pedal {};
+    std::array<int, 128> turn {}; // how often each key has been played
     juce::uint32 clock = 0;
     float bend = 0.0f, modWheel = 0.0f;
     double rate = 48000.0, phase = 0.0;
@@ -219,7 +220,7 @@ void SamplerModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
                 if (v.zone != nullptr && v.channel == ch && v.note == m.getNoteNumber() && ! v.zone->onRelease) e.fade (v, 0.35f);
             if (! ready) return;
             const auto velocity = juce::jlimit (1, 127, (int) m.getVelocity());
-            if (const auto* z = e.bank->find (m.getNoteNumber(), velocity, false))
+            if (const auto* z = e.bank->find (m.getNoteNumber(), velocity, false, e.turn[(size_t) m.getNoteNumber()]++ & 0xffff))
             {
                 // Recordings that are louder the harder the key was struck only need the steps
                 // between one and the next evened out

@@ -6,8 +6,10 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 ## What works
 
 - **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
-- **Sampler**, playing a grand piano (eight velocity layers, key-release sounds) and a 1977 Rhodes,
-  streamed from disk so that they need about 30 MB of memory; see *Piano samples* below
+- **Sampler**, playing recordings of real instruments: a grand piano (eight velocity layers, key-release
+  sounds), a 1977 Rhodes, a string section (long, tremolo, short and plucked) and bells (glockenspiel,
+  hand chimes, tubular bells and vibraphone). They are streamed from disk, so that they need little
+  memory; see *Recordings* below
 - **3-Osc Analog**, in the style of the Minimoog: three oscillators, a mixer that can growl, a ladder
   filter that can sing by itself, and glide. It plays one note at a time like the original, four
   detuned voices on one key, or chords with eight voices. Twenty-five sounds
@@ -55,14 +57,14 @@ Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` pl
 Builds EasyKeys and adds it to your app menu, plus an `easykeys` command. Run it again after
 changing or pulling code; `./install.sh --remove` uninstalls it.
 
-## Piano samples
+## Recordings
 
-The recordings (about 150 MB) are not in this repository but in its
+The recordings (about 230 MB) are not in this repository but in its
 [samples release](https://github.com/mridlen/EasyKeys/releases/tag/samples-1). `install.sh` downloads them; without it, run
 
     tools/get-samples.sh
 
-or unpack the two zip files by hand: on Linux into `~/.local/share/EasyKeys/samples`, on macOS into `~/Library/Application Support/EasyKeys/samples`, on Windows into `%APPDATA%\EasyKeys\samples`, or a
+or unpack the four zip files by hand: on Linux into `~/.local/share/EasyKeys/samples`, on macOS into `~/Library/Application Support/EasyKeys/samples`, on Windows into `%APPDATA%\EasyKeys\samples`, or a
 `samples` folder next to the program. Without them EasyKeys works but doesn't list those sounds.
 A pack is a folder of FLAC files and a `bank.xml`; `tools/make-samples.py`, which prepared these
 from the originals, shows the format.

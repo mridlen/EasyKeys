@@ -24,6 +24,10 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **Electric piano** recordings are from jRhodes3d by Jeff Learman, a 1977 Rhodes Mark I Stage 73. Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Changed for EasyKeys: key and velocity levels adapted. https://github.com/sfzinstruments/jlearman.jRhodes3d
 
+**Bells** recordings are from the Versilian Community Sample Library (VCSL) by Versilian Studios and contributors: a glockenspiel, hand chimes, tubular bells and a vibraphone. Licence: CC0 / public domain. Changed for EasyKeys: a selection, trimmed, tuned, brought to the same level and to 16 bits. https://github.com/sgossner/VCSL
+
+**Strings** recordings are from VSCO 2 Community Edition by Versilian Studios, Sam Gossner, Simon Dalzell and contributors: sections of violins, violas and cellos, and a double bass. Licence: CC0 / public domain. Changed for EasyKeys: a selection, trimmed, brought to the same level and to 16 bits, with the long notes made to loop. https://github.com/sgossner/VSCO-2-CE
+
 ## Software
 
 **JUCE** by Raw Material Software. Licence: AGPL-3.0. https://juce.com
