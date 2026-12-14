@@ -1,0 +1,570 @@
+#include "LadderModule.h"
+#include <complex>
+#include <numeric>
+
+namespace ek
+{
+
+static Param::Spec choice (juce::String id, juce::String name, juce::StringArray texts, int def)
+{
+    Param::Spec s;
+    s.id = id; s.name = name;
+    s.kind = Param::Kind::choice;
+    s.steps = texts.size();
+    const auto last = (float) (texts.size() - 1);
+    s.defaultValue = (float) def / last;
+    s.toNatural = [last] (float n) { return std::round (n * last); };
+    s.toText = [texts, last] (float n) { return texts[(int) std::round (n * last)]; };
+    return s;
+}
+
+LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s style: fat basses, leads and chords", 0xff7fb2ff, true })
+{
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto n = juce::String (i + 1);
+        range[i] = &add (choice ("range" + n, "Oscillator " + n + " range", { "Slow", "32'", "16'", "8'", "4'", "2'" }, 3));
+        wave[i] = &add (choice ("wave" + n, "Oscillator " + n + " wave", { "Triangle", "Shark", "Saw", "Square", "Wide pulse", "Narrow pulse" }, 2));
+        if (i > 0) tune[i] = &add (Param::linear ("tune" + n, "Oscillator " + n + " tune", -7.0f, 7.0f, i == 1 ? 0.06f : -0.05f, "st", 2));
+        level[i] = &add (Param::percent ("level" + n, "Oscillator " + n + " level", i == 0 ? 0.8f : 0.6f));
+    }
+    follow3 = &add (Param::toggle ("follow3", "Oscillator 3 follows keys", true));
+    noise = &add (Param::percent ("noise", "Noise", 0.0f));
+    noiseColour = &add (choice ("noiseColour", "Noise colour", { "White", "Pink" }, 0));
+    feedback = &add (Param::percent ("feedback", "Growl", 0.0f));
+
+    cutoff = &add (Param::logarithmic ("cutoff", "Cutoff", 20.0f, 18000.0f, 900.0f, "Hz"));
+    resonance = &add (Param::percent ("resonance", "Resonance", 0.2f));
+    contour = &add (Param::percent ("contour", "Envelope", 0.4f));
+    track = &add (Param::percent ("track", "Key track", 0.35f));
+    const auto contourOf = [this] (Param** to, const juce::String& id, const juce::String& name, float a, float d, float s, float r)
+    {
+        to[0] = &add (Param::logarithmic (id + "Attack", name + " attack", 1.0f, 8000.0f, a, "ms"));
+        to[1] = &add (Param::logarithmic (id + "Decay", name + " decay", 5.0f, 12000.0f, d, "ms"));
+        to[2] = &add (Param::percent (id + "Sustain", name + " sustain", s));
+        to[3] = &add (Param::logarithmic (id + "Release", name + " release", 5.0f, 12000.0f, r, "ms"));
+    };
+    contourOf (filterAdsr, "filter", "Filter", 2.0f, 500.0f, 0.3f, 200.0f);
+    contourOf (loudAdsr, "loud", "Loudness", 2.0f, 600.0f, 0.8f, 120.0f);
+
+    voiceMode = &add (choice ("voices", "Voices", { "One note", "Unison", "Chords" }, 0));
+    spread = &add (Param::percent ("spread", "Spread", 0.4f));
+    auto s = Param::logarithmic ("glide", "Glide", 2.0f, 2500.0f, 2.0f, "ms");
+    s.toText = [f = s.toText] (float n) { return n <= 0.0f ? juce::String ("Off") : f (n); };
+    glide = &add (std::move (s));
+    priority = &add (choice ("priority", "When more keys are down", { "Newest key", "Lowest key", "Highest key" }, 0));
+    retrigger = &add (Param::toggle ("retrigger", "Restart envelopes with every key", false));
+
+    modSource = &add (choice ("modSource", "Movement from", { "LFO", "Oscillator 3", "Noise" }, 0));
+    lfoRate = &add (Param::logarithmic ("lfoRate", "LFO speed", 0.1f, 30.0f, 5.5f, "Hz"));
+    lfoShape = &add (choice ("lfoShape", "LFO shape", { "Smooth", "Square" }, 0));
+    modPitch = &add (Param::percent ("modPitch", "To pitch", 0.2f));
+    modFilter = &add (Param::percent ("modFilter", "To filter", 0.0f));
+    modBase = &add (Param::percent ("modBase", "Without wheel", 0.0f));
+    touch = &add (Param::percent ("touch", "Touch", 0.3f));
+    drift = &add (Param::percent ("drift", "Drift", 0.3f));
+    volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
+
+    // Keeps the lower half of what there is at double rate
+    for (int i = 0; i < taps; ++i)
+    {
+        const auto x = (float) (i - taps / 2), pi = juce::MathConstants<float>::pi;
+        const auto sinc = x == 0.0f ? 0.5f : std::sin (0.5f * pi * x) / (pi * x);
+        const auto w = 2.0f * pi * (float) (i + 1) / (float) (taps + 1);
+        kernel[(size_t) i] = sinc * (0.42f - 0.5f * std::cos (w) + 0.08f * std::cos (2.0f * w));
+    }
+    const auto sum = std::accumulate (kernel.begin(), kernel.end(), 0.0f);
+    for (auto& k : kernel) k /= sum;
+}
+
+float LadderModule::response (float x) const
+{
+    const auto hz = 20.0f * std::pow (900.0f, x);
+    const std::complex<float> s (1.0f, hz / cutoff->natural());
+    const auto k = 4.1f * resonance->get();
+    const auto h = (1.0f + 0.5f * k) / std::abs (s * s * s * s + k);
+    return juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (h, -60.0f) + 36.0f) / 60.0f);
+}
+
+std::vector<Page> LadderModule::panel()
+{
+    Graph filter;
+    filter.type = Graph::Type::curve;
+    filter.curve = [this] (float x) { return response (x); };
+    filter.dragX = "cutoff";
+    filter.dragY = "resonance";
+    filter.watched = { "cutoff", "resonance" };
+    const auto envelope = [] (const juce::String& id)
+    {
+        Graph g;
+        g.type = Graph::Type::envelope;
+        g.adsr = { id + "Attack", id + "Decay", id + "Sustain", id + "Release" };
+        g.watched = g.adsr;
+        return g;
+    };
+    const auto knobs = [] (const juce::String& id) -> std::vector<Control>
+    {
+        return { { id + "Attack", "Attack" }, { id + "Decay", "Decay" }, { id + "Sustain", "Sustain" }, { id + "Release", "Release" } };
+    };
+    return {
+        { "Sound", {
+            { { "Oscillator 1", 1.0f, { { { "range1", "" } }, { { "wave1", "" } }, { { "level1", "Level" } } } },
+              { "Oscillator 2", 1.0f, { { { "range2", "" } }, { { "wave2", "" } }, { { "tune2", "Tune" }, { "level2", "Level" } } } },
+              { "Oscillator 3", 1.0f, { { { "range3", "" }, { "follow3", "Keys" } }, { { "wave3", "" } }, { { "tune3", "Tune" }, { "level3", "Level" } } } },
+              { "Noise and growl", 0.9f, { { { "noiseColour", "" } }, {}, { { "noise", "Noise" }, { "feedback", "Growl" } } } } },
+            { { "Filter", 1.1f, { { { "cutoff", "Cutoff" }, { "resonance", "Resonance" }, { "contour", "Envelope" }, { "track", "Key track" } } }, filter },
+              { "Filter envelope", 1.0f, { knobs ("filter") }, envelope ("filter") },
+              { "Loudness envelope", 1.0f, { knobs ("loud") }, envelope ("loud") } } } },
+        { "Voices", {
+            { { "Voices: spread is for unison and chords", 1.0f, { { { "voices", "" } }, {}, { { "spread", "Spread" }, { "glide", "Glide" }, { "touch", "Touch" } } } },
+              { "One note and unison: which key wins", 1.0f, { { { "priority", "" } }, { { "retrigger", "Restart envelopes with every key" } } } },
+              { "Character", 0.6f, { {}, {}, { { "drift", "Drift" }, { "volume", "Volume" } } } } },
+            { { "Movement: the mod wheel brings it in", 1.0f, { { { "modSource", "" }, { "lfoShape", "" } },
+                                                              { { "lfoRate", "LFO speed" }, { "modPitch", "To pitch" }, { "modFilter", "To filter" }, { "modBase", "Without wheel" } } } } } } }
+    };
+}
+
+//==============================================================================
+/** A falling ramp and a triangle, without the sharp corners that would fold back as whistles. */
+static float saw (float phase, float step)
+{
+    auto x = 1.0f - 2.0f * phase;
+    if (phase < step)             { const auto t = phase / step;          x -= 1.0f - t * (2.0f - t); }
+    else if (phase > 1.0f - step) { const auto t = (phase - 1.0f) / step; x += 1.0f + t * (2.0f + t); }
+    return x;
+}
+
+static float triangle (float phase, float step)
+{
+    const auto round = [step] (float away) // how near a corner is, either side of it
+    {
+        const auto t = 1.0f - std::abs (away) / step;
+        return t > 0.0f ? 8.0f * step * t * t * t / 6.0f : 0.0f;
+    };
+    return 1.0f - 4.0f * std::abs (phase - 0.5f) + round (phase < 0.5f ? phase : phase - 1.0f) - round (phase - 0.5f);
+}
+
+static float pulse (float phase, float step, float width)
+{
+    auto other = phase + 1.0f - width;
+    if (other >= 1.0f) other -= 1.0f;
+    return saw (phase, step) - saw (other, step);
+}
+
+static float shape (int wave, float phase, float step)
+{
+    switch (wave)
+    {
+        case 0:  return triangle (phase, step);
+        case 1:  return 0.5f * (triangle (phase, step) + saw (phase, step));
+        case 2:  return saw (phase, step);
+        case 3:  return 0.8f * pulse (phase, step, 0.5f);
+        case 4:  return 0.8f * pulse (phase, step, 0.3f);
+        default: return 0.9f * pulse (phase, step, 0.12f);
+    }
+}
+
+float LadderModule::Oscillator::next (float step, float fadeStep)
+{
+    step = juce::jlimit (1.0e-7f, 0.25f, step);
+    phase += step;
+    if (phase >= 1.0f) phase -= 1.0f;
+    last = shape (wave, phase, step);
+    if (changed < 1.0f)
+    {
+        last = shape (before, phase, step) * (1.0f - changed) + last * changed;
+        changed = juce::jmin (1.0f, changed + fadeStep);
+    }
+    return last;
+}
+
+float LadderModule::Contour::next (bool gate)
+{
+    if (! gate) { rising = false; level -= level * release; }
+    else if (rising)
+    {
+        level += (1.3f - level) * attack;
+        if (level >= 1.0f) { level = 1.0f; rising = false; }
+    }
+    else level += (sustain - level) * decay;
+    return level;
+}
+
+float LadderModule::Ladder::next (float in, float g, float k)
+{
+    // What the last stage will give depends on what goes in, which depends on that. Solved as
+    // if nothing were bent, and then the input is bent, as it is by the first transistors.
+    const auto h = 1.0f / (1.0f + g), G = g * h;
+    const auto rest = h * (s[3] + G * (s[2] + G * (s[1] + G * s[0])));
+    const auto u = (in - k * rest) / (1.0f + k * G * G * G * G);
+    auto x = std::tanh (u);
+    for (auto& z : s)
+    {
+        const auto v = (x - z) * G;
+        x = v + z;
+        z = x + v;
+    }
+    return x;
+}
+
+//==============================================================================
+void LadderModule::prepareToPlay (double sr, int)
+{
+    rate = 2.0f * (float) sr;
+    bend = wheel = 0.0f;
+    pedal = false;
+    fresh = true;
+    mode = voiceMode->choiceIndex();
+    for (size_t v = 0; v < voices.size(); ++v)
+    {
+        voices[v] = {};
+        for (size_t i = 0; i < 3; ++i)
+        {
+            // Voices that started together would sound like one
+            auto& o = voices[v].oscillators[i];
+            o.phase = std::fmod (0.31f * (float) i + 0.618f * (float) v, 1.0f);
+            o.drift = 0.7f * std::sin (2.3f * (float) (3 * v + i + 1));
+            o.wave = o.before = wave[i]->choiceIndex();
+        }
+    }
+    reset();
+}
+
+void LadderModule::reset()
+{
+    numHeld = 0;
+    for (auto& v : voices) rest (v);
+    for (auto& h : history) h.fill (0.0f);
+    dc.fill (0.0f);
+    quiet = 1 << 20;
+}
+
+void LadderModule::rest (Voice& v)
+{
+    v.gate = v.sounding = false;
+    v.filterContour.level = v.loudContour.level = 0.0f;
+    v.ladder = {};
+    v.fedBack = 0.0f;
+}
+
+void LadderModule::start (Voice& v, int key, int strength)
+{
+    v.key = key;
+    v.goal = (float) key;
+    v.velocity = (float) strength / 127.0f;
+    if (! v.sounding)
+    {
+        v.note = glide->get() <= 0.0f ? v.goal : lastNote;
+        v.struck = v.velocity;
+    }
+    v.filterContour.rising = v.loudContour.rising = true;
+    v.gate = v.sounding = true;
+    v.age = ++strikes;
+}
+
+void LadderModule::playKey (int key, int strength)
+{
+    // The same key again, else a resting voice, else the one that was let go or struck first
+    auto* best = &voices[0];
+    const auto rank = [key] (const Voice& v) { return v.sounding && v.key == key ? 0 : ! v.sounding ? 1 : ! v.gate ? 2 : 3; };
+    for (auto& v : voices)
+        if (const auto a = rank (v), b = rank (*best); a < b || (a == b && v.age < best->age)) best = &v;
+    start (*best, key, strength);
+    lastNote = (float) key;
+}
+
+void LadderModule::releaseUnheld()
+{
+    for (auto& v : voices)
+        if (v.gate && std::none_of (held.begin(), held.begin() + numHeld, [&] (const Held& h) { return h.key == v.key; })) v.gate = false;
+}
+
+void LadderModule::pickNote (bool pressed)
+{
+    if (numHeld == 0) { for (auto& v : voices) v.gate = false; return; }
+    const auto* best = &held[(size_t) numHeld - 1];
+    if (const auto p = priority->choiceIndex(); p > 0)
+        for (int i = 0; i < numHeld; ++i)
+            if (const auto& h = held[(size_t) i]; p == 1 ? h.key < best->key : h.key > best->key) best = &h;
+
+    for (int i = 0; i < (mode == unison ? unisonVoices : 1); ++i)
+    {
+        auto& v = voices[(size_t) i];
+        const auto changed = (float) best->key != v.goal;
+        if (pressed && (! v.gate || (retrigger->isOn() && changed))) start (v, best->key, best->velocity);
+        v.key = best->key;
+        v.goal = (float) best->key;
+    }
+    lastNote = (float) best->key;
+}
+
+void LadderModule::handle (const juce::MidiMessage& m)
+{
+    const auto drop = [this] (auto gone)
+    {
+        const auto end = std::remove_if (held.begin(), held.begin() + numHeld, gone);
+        numHeld = (int) (end - held.begin());
+    };
+    if (m.isNoteOn())
+    {
+        drop ([&] (const Held& h) { return h.key == m.getNoteNumber(); });
+        if (numHeld == (int) held.size()) drop ([first = held[0].key] (const Held& h) { return h.key == first; });
+        held[(size_t) numHeld++] = { m.getNoteNumber(), m.getVelocity(), true };
+        if (mode == chords) { playKey (m.getNoteNumber(), m.getVelocity()); releaseUnheld(); }
+        else                pickNote (true);
+    }
+    else if (m.isNoteOff())
+    {
+        if (pedal) { for (auto& h : held) if (h.key == m.getNoteNumber()) h.down = false; return; }
+        drop ([&] (const Held& h) { return h.key == m.getNoteNumber(); });
+        if (mode == chords) releaseUnheld(); else pickNote (false);
+    }
+    else if (m.isSustainPedalOn()) pedal = true;
+    else if (m.isSustainPedalOff())
+    {
+        pedal = false;
+        drop ([] (const Held& h) { return ! h.down; });
+        if (mode == chords) releaseUnheld(); else pickNote (false);
+    }
+    else if (m.isPitchWheel())         bend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f * 2.0f;
+    else if (m.isControllerOfType (1)) wheel = (float) m.getControllerValue() / 127.0f;
+    else if (m.isAllNotesOff())        { numHeld = 0; releaseUnheld(); }
+    else if (m.isAllSoundOff())        { pedal = false; reset(); }
+}
+
+void LadderModule::updateContours()
+{
+    const auto set = [this] (Contour& c, Param* const* p)
+    {
+        const auto step = [this] (float ms) { return 1.0f - std::exp (-1.0f / (ms * 0.001f * rate)); };
+        c.attack = step (p[0]->natural() / 1.466f); // it aims beyond the top, and gets there in the time shown
+        c.decay = step (p[1]->natural() / 3.0f);
+        c.sustain = p[2]->get();
+        c.release = step (p[3]->natural() / 4.6f);
+    };
+    set (voices[0].filterContour, filterAdsr);
+    set (voices[0].loudContour, loudAdsr);
+    const auto copy = [] (Contour& to, const Contour& from) { to.attack = from.attack; to.decay = from.decay; to.sustain = from.sustain; to.release = from.release; };
+    for (auto& v : voices) { copy (v.filterContour, voices[0].filterContour); copy (v.loudContour, voices[0].loudContour); }
+}
+
+void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    const auto total = buffer.getNumSamples();
+    float* out[] { buffer.getWritePointer (0), buffer.getWritePointer (1) };
+
+    if (const auto m = voiceMode->choiceIndex(); m != mode)
+    {
+        mode = m;
+        numHeld = 0;
+        for (auto& v : voices) v.gate = false; // they fade as they would when let go
+    }
+    const auto wide = mode == oneNote ? 0.0f : spread->get();
+    for (size_t i = 0; i < voices.size(); ++i)
+    {
+        static constexpr float tunes[] { -0.21f, 0.17f, -0.07f, 0.1f }, places[] { -0.9f, 0.9f, 0.35f, -0.35f, 0.6f, -0.6f, 0.1f, -0.1f };
+        auto& v = voices[i];
+        v.detune = mode == unison && i < unisonVoices ? tunes[i] * wide * 1.4f : 0.0f;
+        const auto angle = juce::MathConstants<float>::pi * 0.25f * (1.0f + wide * places[i]), share = mode == oneNote ? 1.0f : mode == unison ? 0.55f : 0.7f;
+        v.left = 1.41421356f * share * std::cos (angle);
+        v.right = 1.41421356f * share * std::sin (angle);
+    }
+
+    updateContours();
+    const std::array<float, 14> set { level[0]->get(), level[1]->get(), level[2]->get(), noise->get(), feedback->get(),
+                                      std::log2 (cutoff->natural()), resonance->get(), contour->get(), track->get(),
+                                      modPitch->get() * modPitch->get() * 12.0f, modFilter->get() * 3.0f, modBase->get(),
+                                      tune[1]->natural(), tune[2]->natural() };
+    if (std::exchange (fresh, false)) now = set;
+    static constexpr float octaves[] { -72.0f, -24.0f, -12.0f, 0.0f, 12.0f, 24.0f };
+    float shift[3];
+    for (size_t i = 0; i < 3; ++i)
+    {
+        shift[i] = octaves[range[i]->choiceIndex()];
+        for (auto& v : voices)
+        {
+            auto& o = v.oscillators[i];
+            const auto w = wave[i]->choiceIndex();
+            if (! v.sounding) { o.wave = w; o.changed = 1.0f; }
+            else if (w != o.wave && o.changed >= 1.0f) { o.before = o.wave; o.wave = w; o.changed = 0.0f; }
+        }
+    }
+    const auto pi = juce::MathConstants<float>::pi;
+    const auto fade = 1.0f / (0.006f * rate), knob = 1.0f - std::exp (-2.0f / (0.012f * rate));
+    const auto slide = glide->get() <= 0.0f ? 1.0f : 1.0f - std::exp (-4.0f / (glide->natural() * 0.001f * 0.5f * rate));
+    const auto source = modSource->choiceIndex();
+    const auto square = lfoShape->choiceIndex() == 1, isPink = noiseColour->choiceIndex() == 1, follows = follow3->isOn();
+    const auto lfoStep = lfoRate->natural() / (0.5f * rate), touchNow = touch->get(), driftNow = drift->get() * 0.09f;
+    const auto loud = 0.42f * juce::Decibels::decibelsToGain (volume->natural());
+    const auto wander = std::sqrt (2.0f / rate), forget = 2.0f / rate, blockDc = 1.0f - std::exp (-2.0f * pi * 8.0f * 2.0f / rate);
+
+    auto event = midi.begin();
+    for (int i = 0; i < total; ++i)
+    {
+        for (; event != midi.end() && (*event).samplePosition <= i; ++event) handle ((*event).getMessage());
+
+        for (size_t k = 0; k < now.size(); ++k) now[k] += (set[k] - now[k]) * knob;
+        lfo += lfoStep; lfo -= std::floor (lfo);
+
+        auto any = false;
+        for (auto& v : voices)
+        {
+            if (v.sounding && ! v.gate && v.loudContour.level < 1.0e-5f) rest (v);
+            any = any || v.sounding;
+        }
+        quiet = any ? 0 : quiet + 1;
+        if (quiet > taps && std::abs (dc[0]) + std::abs (dc[1]) < 1.0e-6f)
+        {
+            dc.fill (0.0f);
+            out[0][i] = out[1][i] = 0.0f;
+            continue;
+        }
+
+        // Shared by all voices.
+        const auto lfoNow = square ? (lfo < 0.5f ? 1.0f : -1.0f) : std::sin (2.0f * pi * lfo);
+        const auto amount = juce::jmin (1.0f, now[11] + wheel);
+        float white[2], hiss[2], slow = 0.0f;
+        for (int half = 0; half < 2; ++half)
+        {
+            seed = seed * 1664525u + 1013904223u;
+            white[half] = (float) (juce::int32) seed * 4.6566129e-10f;
+            // Three slow filters add up to about three decibels an octave
+            pink[0] = 0.99765f * pink[0] + white[half] * 0.0990460f;
+            pink[1] = 0.96300f * pink[1] + white[half] * 0.2965164f;
+            pink[2] = 0.57000f * pink[2] + white[half] * 1.0526913f;
+            slow = 0.35f * (pink[0] + pink[1]);
+            hiss[half] = isPink ? 0.35f * (pink[0] + pink[1] + pink[2] + white[half] * 0.1848f) : white[half];
+        }
+
+        float sums[2][2] {};
+        for (auto& v : voices)
+        {
+            if (! v.sounding) continue;
+            v.note += (v.goal - v.note) * slide;
+            v.struck += (v.velocity - v.struck) * knob * 4.0f;
+            const auto moving = amount * (source == 0 ? lfoNow : source == 1 ? v.oscillators[2].last : slow);
+            const auto base = v.note + v.detune + bend - 69.0f;
+
+            float step[3];
+            for (size_t o = 0; o < 3; ++o)
+            {
+                auto& osc = v.oscillators[o];
+                seed = seed * 1664525u + 1013904223u;
+                osc.drift += (float) (juce::int32) seed * 4.6566129e-10f * wander - osc.drift * forget;
+                auto pitch = (o == 2 && ! follows ? 60.0f - 69.0f : base) + shift[o] + osc.drift * driftNow;
+                if (o > 0) pitch += now[11 + o];
+                if (o < 2 || source != 1) pitch += moving * now[9]; // a source doesn't move itself
+                step[o] = 440.0f * std::exp2 (pitch / 12.0f) / rate;
+            }
+            const auto octave = now[5] + v.filterContour.level * (1.0f - touchNow * 0.6f * (1.0f - v.struck)) * now[7] * 8.0f
+                              + now[8] * (v.note + bend - 60.0f) / 12.0f + moving * now[10];
+            const auto g = std::tan (pi * juce::jlimit (10.0f, 0.22f * rate, std::exp2 (octave)) / rate);
+            const auto k = 4.6f * now[6], strength = 1.0f - touchNow * (1.0f - v.struck);
+
+            for (int half = 0; half < 2; ++half)
+            {
+                auto mix = 0.0f;
+                for (size_t o = 0; o < 3; ++o) mix += v.oscillators[o].next (step[o], fade) * now[o];
+                mix += hiss[half] * now[3] * 0.8f;
+                mix = 0.55f * mix + v.fedBack * now[4] * 2.2f; // the output into the mixer, as with a cable from the headphones
+
+                v.filterContour.next (v.gate);
+                const auto y = v.ladder.next (mix * (1.0f + 0.5f * k) + white[half] * 1.0e-5f, g, k); // most of the bass stays when it resonates
+                const auto heard = y * v.loudContour.next (v.gate) * strength;
+                v.fedBack = std::tanh (1.5f * heard);
+                sums[0][half] += heard * v.left;
+                sums[1][half] += heard * v.right;
+            }
+        }
+
+        at = (at + 2) & 63;
+        for (size_t ch = 0; ch < 2; ++ch)
+        {
+            auto& h = history[ch];
+            h[(size_t) ((at - 1) & 63)] = sums[ch][0];
+            h[(size_t) at] = sums[ch][1];
+            float sum = 0.0f;
+            for (int t = 0; t < taps; ++t) sum += kernel[(size_t) t] * h[(size_t) ((at - t) & 63)];
+            dc[ch] += (sum - dc[ch]) * blockDc;
+            out[ch][i] = (sum - dc[ch]) * loud;
+        }
+    }
+    for (; event != midi.end(); ++event) handle ((*event).getMessage());
+}
+
+//==============================================================================
+void apply (const LadderSound& s, LadderModule& m)
+{
+    for (auto* p : m.params()) p->reset();
+    for (const auto& [id, value] : s.settings)
+    {
+        auto& p = m.param (id);
+        if (p.isDiscrete()) { p.set (value / (float) (p.spec.steps - 1)); continue; }
+        float lo = 0.0f, hi = 1.0f;
+        for (int i = 0; i < 24; ++i) { const auto mid = 0.5f * (lo + hi); (p.spec.toNatural (mid) < value ? lo : hi) = mid; }
+        p.set (value <= p.spec.toNatural (0.0f) ? 0.0f : hi);
+    }
+}
+
+const std::vector<LadderSound>& ladderSounds()
+{
+    enum { slow, ft32, ft16, ft8, ft4, ft2 };
+    enum { tri, shark, sawtooth, square, wide, narrow };
+    static const std::vector<LadderSound> sounds {
+        { "Fat Bass", "3-Osc basses", { { "range1", ft16 }, { "range2", ft16 }, { "range3", ft32 }, { "cutoff", 220 }, { "resonance", 0.25f }, { "contour", 0.38f },
+            { "filterDecay", 450 }, { "filterSustain", 0.15f }, { "loudSustain", 0.85f }, { "loudRelease", 80 } } },
+        { "Round Bass", "3-Osc basses", { { "range1", ft16 }, { "wave1", tri }, { "range2", ft16 }, { "wave2", square }, { "level2", 0.4f }, { "level3", 0 }, { "cutoff", 260 },
+            { "resonance", 0.1f }, { "contour", 0.22f }, { "filterDecay", 300 }, { "filterSustain", 0.1f }, { "volume", 5 } } },
+        { "Funk Bass", "3-Osc basses", { { "range1", ft16 }, { "wave1", square }, { "range2", ft16 }, { "level3", 0 }, { "cutoff", 180 }, { "resonance", 0.6f }, { "contour", 0.5f },
+            { "filterDecay", 230 }, { "filterSustain", 0.05f }, { "loudDecay", 500 }, { "loudSustain", 0.5f }, { "loudRelease", 60 }, { "touch", 0.5f }, { "retrigger", 1 }, { "volume", 4 } } },
+        { "Growling Bass", "3-Osc basses", { { "range1", ft16 }, { "range2", ft32 }, { "wave2", wide }, { "range3", ft16 }, { "feedback", 0.7f }, { "cutoff", 320 }, { "resonance", 0.35f },
+            { "contour", 0.35f }, { "filterDecay", 700 }, { "filterSustain", 0.3f } } },
+        { "Deep Sub", "3-Osc basses", { { "range1", ft16 }, { "wave1", tri }, { "range2", ft32 }, { "wave2", tri }, { "level2", 0.5f }, { "level3", 0 }, { "cutoff", 400 }, { "contour", 0 },
+            { "resonance", 0 }, { "loudAttack", 6 }, { "loudSustain", 1 }, { "volume", 3 } } },
+        { "Pedal Organ Bass", "3-Osc basses", { { "range1", ft32 }, { "wave1", square }, { "range2", ft16 }, { "wave2", tri }, { "range3", ft8 }, { "wave3", tri }, { "level3", 0.3f }, { "cutoff", 600 },
+            { "contour", 0.08f }, { "resonance", 0.05f }, { "loudSustain", 1 }, { "volume", 1 } } },
+
+        { "Classic Lead", "3-Osc leads", { { "cutoff", 1400 }, { "resonance", 0.3f }, { "contour", 0.3f }, { "filterDecay", 900 }, { "filterSustain", 0.5f }, { "glide", 60 }, { "loudSustain", 0.9f },
+            { "loudRelease", 180 } } },
+        { "Solo Square", "3-Osc leads", { { "wave1", square }, { "wave2", square }, { "level2", 0.5f }, { "level3", 0 }, { "cutoff", 1800 }, { "resonance", 0.15f }, { "contour", 0.15f },
+            { "glide", 90 }, { "loudSustain", 1 }, { "modPitch", 0.22f }, { "volume", 1 } } },
+        { "Wide Fifths", "3-Osc leads", { { "tune3", 7 }, { "level3", 0.7f }, { "cutoff", 1600 }, { "resonance", 0.25f }, { "contour", 0.3f }, { "filterSustain", 0.45f }, { "glide", 45 } } },
+        { "Brass Solo", "3-Osc leads", { { "range3", ft16 }, { "cutoff", 420 }, { "resonance", 0.12f }, { "contour", 0.42f }, { "filterAttack", 70 }, { "filterDecay", 900 }, { "filterSustain", 0.6f },
+            { "loudAttack", 25 }, { "loudSustain", 0.95f }, { "touch", 0.5f }, { "volume", 2 } } },
+        { "Soft Flute", "3-Osc leads", { { "wave1", tri }, { "level2", 0 }, { "level3", 0 }, { "noise", 0.04f }, { "noiseColour", 1 }, { "cutoff", 1300 }, { "contour", 0.12f }, { "resonance", 0 },
+            { "filterAttack", 40 }, { "loudAttack", 45 }, { "loudSustain", 1 }, { "modBase", 0.15f }, { "modPitch", 0.2f }, { "volume", 6 } } },
+        { "Singing Filter", "3-Osc leads", { { "wave1", tri }, { "level1", 0.12f }, { "level2", 0 }, { "level3", 0 }, { "cutoff", 523 }, { "resonance", 1 }, { "track", 1 }, { "contour", 0 },
+            { "glide", 120 }, { "loudAttack", 30 }, { "loudSustain", 1 }, { "modPitch", 0 }, { "modFilter", 0.02f }, { "volume", 7 } } },
+        { "Screamer", "3-Osc leads", { { "range2", ft4 }, { "feedback", 0.9f }, { "cutoff", 1500 }, { "resonance", 0.55f }, { "contour", 0.35f }, { "filterSustain", 0.6f }, { "glide", 50 } } },
+        { "Quick Pluck", "3-Osc leads", { { "wave2", narrow }, { "range3", ft4 }, { "level3", 0.3f }, { "cutoff", 300 }, { "resonance", 0.4f }, { "contour", 0.55f }, { "filterDecay", 180 }, { "filterSustain", 0 },
+            { "loudDecay", 450 }, { "loudSustain", 0 }, { "loudRelease", 250 }, { "retrigger", 1 }, { "touch", 0.5f }, { "volume", 6 } } },
+
+        { "Wall of Saws", "3-Osc leads", { { "voices", 1 }, { "spread", 0.7f }, { "range3", ft4 }, { "level3", 0.35f }, { "cutoff", 2600 }, { "resonance", 0.15f }, { "contour", 0.25f }, { "filterSustain", 0.6f },
+            { "glide", 50 }, { "loudSustain", 0.95f }, { "loudRelease", 220 }, { "volume", -1 } } },
+        { "Enormous Bass", "3-Osc basses", { { "voices", 1 }, { "spread", 0.3f }, { "range1", ft16 }, { "range2", ft16 }, { "wave2", square }, { "range3", ft32 }, { "cutoff", 240 }, { "resonance", 0.25f },
+            { "contour", 0.4f }, { "filterDecay", 600 }, { "filterSustain", 0.2f }, { "loudRelease", 90 } } },
+
+        { "Warm Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.5f }, { "range3", ft16 }, { "level3", 0.35f }, { "cutoff", 700 }, { "resonance", 0.1f }, { "contour", 0.25f }, { "filterDecay", 1200 },
+            { "filterSustain", 0.35f }, { "loudAttack", 15 }, { "loudRelease", 350 } } },
+        { "Slow Pad", "3-Osc chords", { { "voices", 2 }, { "spread", 0.9f }, { "wave2", wide }, { "range3", ft4 }, { "level3", 0.2f }, { "cutoff", 420 }, { "resonance", 0.15f }, { "contour", 0.3f }, { "filterAttack", 1500 },
+            { "filterDecay", 4000 }, { "filterSustain", 0.6f }, { "filterRelease", 1500 }, { "loudAttack", 500 }, { "loudSustain", 1 }, { "loudRelease", 1600 }, { "drift", 0.7f }, { "touch", 0.15f }, { "volume", 2 } } },
+        { "Brass Section", "3-Osc chords", { { "voices", 2 }, { "spread", 0.6f }, { "level3", 0.5f }, { "cutoff", 350 }, { "resonance", 0.08f }, { "contour", 0.45f }, { "filterAttack", 45 }, { "filterDecay", 700 },
+            { "filterSustain", 0.6f }, { "loudAttack", 12 }, { "loudSustain", 0.9f }, { "loudRelease", 160 }, { "touch", 0.55f } } },
+        { "Analog Keys", "3-Osc chords", { { "voices", 2 }, { "wave1", narrow }, { "wave2", tri }, { "level3", 0 }, { "cutoff", 650 }, { "resonance", 0.15f }, { "contour", 0.35f }, { "filterDecay", 600 }, { "filterSustain", 0.1f },
+            { "loudDecay", 1800 }, { "loudSustain", 0.2f }, { "loudRelease", 250 }, { "touch", 0.65f }, { "volume", 6 } } },
+        { "Glassy Plucks", "3-Osc chords", { { "voices", 2 }, { "spread", 0.8f }, { "wave1", shark }, { "wave2", shark }, { "range3", ft2 }, { "wave3", tri }, { "level3", 0.2f }, { "cutoff", 400 }, { "resonance", 0.45f },
+            { "contour", 0.5f }, { "filterDecay", 260 }, { "filterSustain", 0 }, { "loudDecay", 900 }, { "loudSustain", 0 }, { "loudRelease", 700 }, { "touch", 0.5f }, { "volume", 8 } } },
+
+        { "Metal Bark", "3-Osc effects", { { "range3", ft2 }, { "tune3", 4.3f }, { "level3", 0 }, { "modSource", 1 }, { "modBase", 0.6f }, { "modPitch", 0 }, { "modFilter", 0.8f }, { "cutoff", 700 }, { "resonance", 0.5f },
+            { "contour", 0.35f }, { "filterSustain", 0.2f } } },
+        { "Wobble", "3-Osc effects", { { "range1", ft16 }, { "range2", ft16 }, { "cutoff", 500 }, { "resonance", 0.45f }, { "contour", 0 }, { "lfoRate", 3 }, { "modBase", 0.7f }, { "modPitch", 0 }, { "modFilter", 0.7f },
+            { "loudSustain", 1 } } },
+        { "Wind", "3-Osc effects", { { "level1", 0 }, { "level2", 0 }, { "level3", 0 }, { "noise", 1 }, { "noiseColour", 1 }, { "cutoff", 700 }, { "resonance", 0.85f }, { "contour", 0 }, { "track", 1 }, { "modSource", 2 }, { "modBase", 0.3f },
+            { "modFilter", 0.4f }, { "modPitch", 0 }, { "loudAttack", 600 }, { "loudSustain", 1 }, { "loudRelease", 1200 }, { "volume", 4 } } },
+        { "Drum Tom", "3-Osc effects", { { "level1", 0.1f }, { "wave1", tri }, { "level2", 0 }, { "level3", 0 }, { "noise", 0.1f }, { "cutoff", 90 }, { "resonance", 1 }, { "track", 1 }, { "contour", 0.22f }, { "filterDecay", 160 },
+            { "filterSustain", 0 }, { "loudDecay", 500 }, { "loudSustain", 0 }, { "loudRelease", 400 }, { "retrigger", 1 }, { "volume", 9 } } },
+    };
+    return sounds;
+}
+
+} // namespace ek

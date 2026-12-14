@@ -12,6 +12,8 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **Its factory sounds** were made for EasyKeys.
 
+**3-Osc Analog** and its sounds were made for EasyKeys.
+
 **Tonewheel Organ**, its sounds and the rotary speaker were made for EasyKeys.
 
 **Vocoder** and its sounds were made for EasyKeys.
@@ -38,4 +40,4 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 ## Names
 
-Yamaha, DX7, Rhodes and Oberheim are trademarks of their owners, who have no connection with EasyKeys.
+Yamaha, DX7, Rhodes, Oberheim and Minimoog are trademarks of their owners, who have no connection with EasyKeys.

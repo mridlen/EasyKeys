@@ -8,6 +8,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
 - **Sampler**, playing a grand piano (eight velocity layers, key-release sounds) and a 1977 Rhodes,
   streamed from disk so that they need about 30 MB of memory; see *Piano samples* below
+- **3-Osc Analog**, in the style of the Minimoog: three oscillators, a mixer that can growl, a ladder
+  filter that can sing by itself, and glide. It plays one note at a time like the original, four
+  detuned voices on one key, or chords with eight voices. Twenty-five sounds
 - **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
   30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
 - **Tonewheel Organ**: 91 modelled tonewheels with nine drawbars, percussion, vibrato and chorus, key

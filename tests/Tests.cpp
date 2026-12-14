@@ -1,5 +1,6 @@
 // Renders real audio offline, so it needs neither a sound card nor a MIDI keyboard.
 
+#include <complex>
 #include <iostream>
 #include <thread>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -7,6 +8,7 @@
 #include "core/Song.h"
 #include "instruments/FmModule.h"
 #include "instruments/ObxfModule.h"
+#include "instruments/LadderModule.h"
 #include "instruments/OrganModule.h"
 #include "instruments/SamplerModule.h"
 #include "instruments/Samples.h"
@@ -307,6 +309,10 @@ int main (int argc, char** argv)
             view.show (c.fm(), 0);
             save ("fm-algorithm" + juce::String (a + 1));
         }
+        library.load (library.indexOf ("Classic Lead", "3-Osc leads"), c);
+        view.select (view.selectedPart()); save ("ladder");
+        view.show (c.ladder(), 1); save ("ladder1");
+        view.setSize (800, 600); view.show (c.ladder()); save ("ladder-small"); view.setSize (1280, 800);
         library.load (library.indexOf ("Rock Drive", "Drawbar organs"), c);
         view.select (view.selectedPart()); save ("organ");
         view.setSize (800, 600); save ("organ-small"); view.setSize (1280, 800);
@@ -689,6 +695,208 @@ int main (int argc, char** argv)
             choose ("OB Analog"); choose (PatchLibrary::fmName);
             for (int i = 0; i < library.instruments().size(); ++i) { choose (library.instruments()[i]); check (instrument() == library.instruments()[i], "plays " + library.instruments()[i]); }
         }
+    }
+
+    section ("3-osc analog");
+    {
+        using M = juce::MidiMessage;
+        Chain c; effectsOff (c);
+        auto& m = c.ladder();
+        c.use (m);
+        const auto cents = [] (double a, double b) { return a <= 0.0 ? 1.0e6 : 1200.0 * std::log2 (a / b); };
+        const auto cycles = [] (const float* x, int n, double sr) // of something close to a sine
+        {
+            int count = 0, from = 0, to = 0;
+            for (int i = 1; i < n; ++i) if (x[i - 1] < 0.0f && x[i] >= 0.0f) { if (from == 0) from = i; else { to = i; ++count; } }
+            return count == 0 ? 0.0 : count * sr / (double) (to - from);
+        };
+        const auto pure = [&] // one triangle
+        {
+            apply ({ "", "", { { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "touch", 0 }, { "contour", 0 }, { "track", 1 }, { "cutoff", 600 }, { "resonance", 0 }, { "loudSustain", 1 } } }, m);
+        };
+        /** Plays events, each at its time in seconds. */
+        const auto play = [&] (std::vector<std::pair<double, M>> events, double seconds, double sr = 48000.0, int block = 64)
+        {
+            c.prepare (sr, block);
+            juce::AudioBuffer<float> b (2, block);
+            std::vector<float> all;
+            for (int k = 0; k < (int) (seconds * sr / block); ++k)
+            {
+                juce::MidiBuffer midi;
+                for (auto& [t, e] : events) if ((int) (t * sr) / block == k) midi.addEvent (e, (int) (t * sr) % block);
+                c.render (b, midi);
+                all.insert (all.end(), b.getReadPointer (0), b.getReadPointer (0) + block);
+            }
+            return all;
+        };
+        const auto on = [] (int k, float v = 0.8f) { return M::noteOn (1, k, v); };
+        const auto off = [] (int k) { return M::noteOff (1, k); };
+        const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69.0) / 12.0); };
+        const auto pitchAt = [&] (const std::vector<float>& x, double t, double sr = 48000.0) { return cycles (x.data() + (int) (t * sr), (int) (0.15 * sr), sr); };
+
+        pure();
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            check (std::abs (cents (pitchAt (play ({ { 0, on (69) } }, 0.5, sr), 0.2, sr), 440.0)) < 3.0, "in tune at " + juce::String (sr));
+        for (int r = 1; r < 6; ++r)
+        {
+            m.param ("range1").set ((float) r / 5.0f);
+            const double up[] { 0, -24, -12, 0, 12, 24 };
+            check (std::abs (cents (pitchAt (play ({ { 0, on (69) } }, 0.6), 0.3), hz (69 + up[r]))) < 8.0, "range " + juce::String (r));
+        }
+
+        // One note at a time, and which
+        pure();
+        const std::vector<std::pair<double, M>> three { { 0, on (60) }, { 0.3, on (67) }, { 0.6, on (55) }, { 0.9, off (55) }, { 1.2, off (67) }, { 1.5, off (60) } };
+        const double wanted[3][5] { { 60, 67, 55, 67, 60 }, { 60, 60, 55, 60, 60 }, { 60, 67, 67, 67, 60 } };
+        for (int p = 0; p < 3; ++p)
+        {
+            m.param ("priority").set ((float) p * 0.5f);
+            const auto x = play (three, 2.2);
+            for (int k = 0; k < 5; ++k)
+                check (std::abs (cents (pitchAt (x, 0.12 + 0.3 * k), hz (wanted[p][k]))) < 12.0, "priority " + juce::String (p) + ", step " + juce::String (k));
+            float left = 0; for (size_t i = x.size() - 2000; i < x.size(); ++i) left = juce::jmax (left, std::abs (x[i]));
+            check (left == 0.0f, "silent when all keys are up");
+        }
+        pure();
+        auto x = play ({ { 0, on (60) }, { 0.2, M::controllerEvent (1, 64, 127) }, { 0.3, off (60) }, { 0.9, M::controllerEvent (1, 64, 0) } }, 1.6);
+        check (std::abs (cents (pitchAt (x, 0.6), hz (60))) < 12.0 && x.back() == 0.0f, "the sustain pedal holds the note");
+        x = play ({ { 0, on (60) }, { 0.2, M::pitchWheel (1, 16383) } }, 0.6);
+        check (std::abs (cents (pitchAt (x, 0.4), hz (62))) < 12.0, "bends two semitones");
+
+        // Glide
+        apply ({ "", "", { { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "track", 1 }, { "glide", 400 }, { "loudSustain", 1 } } }, m);
+        x = play ({ { 0, on (48) }, { 1.0, on (72) } }, 2.2);
+        const auto half = cents (pitchAt (x, 1.05), hz (48));
+        check (half > 700.0 && half < 2350.0 && std::abs (cents (pitchAt (x, 1.9), hz (72))) < 12.0, "glides: " + juce::String (half) + " cents on the way");
+
+        // The filter sings at its cutoff
+        for (auto f : { 200.0f, 1000.0f, 4000.0f })
+        {
+            apply ({ "", "", { { "level1", 0 }, { "level2", 0 }, { "level3", 0 }, { "noise", 0.02f }, { "contour", 0 }, { "track", 0 }, { "cutoff", f }, { "resonance", 1 }, { "loudSustain", 1 } } }, m);
+            x = play ({ { 0, on (60) } }, 1.2);
+            float loudest = 0; for (size_t i = x.size() - 4800; i < x.size(); ++i) loudest = juce::jmax (loudest, std::abs (x[i]));
+            const auto sung = pitchAt (x, 0.9);
+            check (loudest > 0.02f && loudest < 1.0f && std::abs (cents (sung, f)) < 60.0, "the filter sings at " + juce::String (f) + ": " + juce::String (sung) + " Hz, " + juce::String (loudest));
+        }
+
+        // High notes have their overtones and nothing between them
+        for (int w : { 2, 3, 1 })
+        {
+            apply ({ "", "", { { "wave1", (float) w }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "track", 0 }, { "cutoff", 18000 }, { "resonance", 0 }, { "loudSustain", 1 } } }, m);
+            x = play ({ { 0, on (100) } }, 1.0);
+            const auto n = 24000; const auto* from = x.data() + 20000; const auto f0 = hz (100);
+            std::vector<double> win ((size_t) n); double all = 0, weight = 0;
+            for (int i = 0; i < n; ++i) { const auto h = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n); win[(size_t) i] = h * from[i]; all += win[(size_t) i] * win[(size_t) i]; weight += h * h; }
+            double wanted2 = 0;
+            for (double f = f0; f < 24000.0; f += f0)
+            {
+                std::complex<double> sum; double gain = 0;
+                for (int i = 0; i < n; ++i) { const auto h = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n); sum += win[(size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / 48000.0); gain += h; }
+                const auto amp = 2.0 * std::abs (sum) / gain;
+                wanted2 += amp * amp * 0.5 * weight;
+            }
+            const auto stray = 10.0 * std::log10 (juce::jmax (1.0e-12, (all - wanted2) / all));
+            std::cout << "wave " << w << " at " << f0 << " Hz: what doesn't belong is at " << stray << " dB" << std::endl;
+            check (stray < -38.0, "clean high notes");
+        }
+
+        // Moving things while playing
+        apply ({ "", "", { { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "cutoff", 500 }, { "loudSustain", 1 } } }, m);
+        const auto calm = render (c, 2.0, 2.0, 48000, 256, { 45 }).maxStep;
+        const auto busy = render (c, 2.0, 2.0, 48000, 256, { 45 }, [&] (int b)
+        {
+            if (b % 30 == 0) m.param ("cutoff").set (b / 30 % 2 ? 0.42f : 0.5f);
+            if (b % 40 == 0) m.param ("level2").set (b / 40 % 2 ? 0.0f : 0.1f);
+            if (b % 50 == 0) m.param ("wave1").set (b / 50 % 2 ? 0.2f : 0.0f);
+            if (b % 70 == 0) m.param ("resonance").set (b / 70 % 2 ? 0.3f : 0.0f);
+        }).maxStep;
+        std::cout << "largest sample step: steady " << calm << ", while changing things " << busy << std::endl;
+        check (busy < calm * 3.0f, "changing things is click-free");
+
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.ladder < 0) continue;
+            check (library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
+            for (const auto& [id, value] : ladderSounds()[(size_t) e.ladder].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 1.0e-3f, e.name + " sets " + id);
+            const auto key = e.category == "3-Osc basses" ? 48 : 67;
+            const auto r = render (c, 1.0, 9.0, 48000, 256, { key });
+            double early = 0; for (size_t k = 2400; k < 26400; ++k) early += r.left[k] * r.left[k];
+            const auto rms = std::sqrt (early / 24000.0);
+            std::cout << e.name << ": rms " << rms << " peak " << r.peak << std::endl;
+            const auto dies = m.param ("loudSustain").get() == 0.0f; // then its start counts for more
+            check (r.finite && rms > (dies ? 0.015 : 0.03) && r.peak > (dies ? 0.15f : 0.05f) && rms < 0.3 && r.peak < 1.0f && r.tail < 1.0e-4f, "level of " + e.name);
+        }
+
+        for (float v : { 0.0f, 1.0f })
+            for (double sr : { 44100.0, 192000.0 })
+            {
+                for (auto* p : m.params()) p->set (v);
+                for (auto* id : { "loudRelease", "filterRelease", "loudAttack" }) m.param (id).set (0.1f);
+                const auto r = render (c, 0.6, 1.5, sr, 64);
+                check (r.finite && r.peak < 8.0f && r.tail < 1.0e-3f, "stable at " + juce::String (v) + ", peak " + juce::String (r.peak));
+            }
+        juce::Random rnd (9);
+        for (int k = 0; k < 40; ++k)
+        {
+            for (auto* p : m.params()) p->set (rnd.nextFloat());
+            check (render (c, 0.2, 0.3, 48000, 256, { 20 + k * 2 }).finite, "stable however it is set");
+        }
+        // Chords
+        const auto partOf = [] (const std::vector<float>& x, double f, double from, double sr) // how much of one pitch there is
+        {
+            std::complex<double> sum; const auto n = 9600;
+            for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (from * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
+            return 4.0 * std::abs (sum) / n;
+        };
+        pure(); m.param ("voices").set (1.0f); m.param ("spread").set (0.0f);
+        x = play ({ { 0, on (60) }, { 0.01, on (64) }, { 0.02, on (67) }, { 0.5, off (64) } }, 1.6);
+        for (int key : { 60, 64, 67 }) check (partOf (x, hz (key), 0.2, 48000) > 0.04, "a chord has note " + juce::String (key));
+        check (partOf (x, hz (64), 1.0, 48000) < 0.001 && partOf (x, hz (60), 1.0, 48000) > 0.04 && partOf (x, hz (67), 1.0, 48000) > 0.04, "letting one go leaves the others");
+        x = play ({ { 0, on (60) }, { 0, on (64) }, { 0.1, M::controllerEvent (1, 64, 127) }, { 0.2, off (60) }, { 0.2, off (64) }, { 0.8, M::controllerEvent (1, 64, 0) } }, 2.2);
+        check (partOf (x, hz (60), 0.5, 48000) > 0.04 && partOf (x, hz (64), 0.5, 48000) > 0.04 && x.back() == 0.0f, "the sustain pedal holds a chord");
+        std::vector<std::pair<double, M>> many;
+        for (int k = 0; k < 12; ++k) many.push_back ({ 0.05 * k, on (48 + 2 * k) });
+        x = play (many, 1.4);
+        check (partOf (x, hz (48), 1.0, 48000) < 0.003 && partOf (x, hz (54), 1.0, 48000) < 0.003 && partOf (x, hz (70), 1.0, 48000) > 0.03 && partOf (x, hz (56), 1.0, 48000) > 0.03, "a ninth key takes the oldest voice");
+        for (int k = 0; k < 12; ++k) many.push_back ({ 0.8, off (48 + 2 * k) });
+        check (play (many, 2.2).back() == 0.0f, "and nothing hangs");
+        for (int from = 0; from < 3; ++from)
+        {
+            m.param ("voices").set ((float) from / 2.0f);
+            const auto r = render (c, 1.0, 2.5, 48000, 256, { 60, 67 }, [&] (int b) { if (b == 60) m.param ("voices").set ((float) ((from + 1) % 3) / 2.0f); });
+            check (r.finite && r.tail == 0.0f, "nothing hangs when the voices are changed with keys down");
+        }
+
+        // Unison is wider than one note
+        library.load (library.indexOf ("Wall of Saws", "3-Osc leads"), c);
+        const auto apart = [&]
+        {
+            c.prepare (48000, 480);
+            juce::AudioBuffer<float> b (2, 480);
+            double side = 0, all = 0;
+            for (int k = 0; k < 100; ++k)
+            {
+                juce::MidiBuffer midi; if (k == 0) midi.addEvent (on (60), 0);
+                c.render (b, midi);
+                for (int i = 0; i < 480; ++i) { const auto l = b.getSample (0, i), r = b.getSample (1, i); side += (l - r) * (l - r); all += (l + r) * (l + r); }
+            }
+            return side / all;
+        };
+        const auto wide = apart(); m.param ("voices").set (0.0f);
+        check (wide > 0.05 && apart() < 1.0e-9, "unison is spread out: " + juce::String (wide));
+        library.load (library.indexOf ("Brass Section", "3-Osc chords"), c);
+        const auto fifth = render (c, 1.5, 2.5, 48000, 256, { 48, 55, 60, 64, 67 });
+        std::cout << "brass section, five keys: rms " << fifth.rms << " peak " << fifth.peak << std::endl;
+        check (fifth.rms < 0.4 && fifth.peak < 1.5f, "level of a chord");
+        const auto chordBegan = juce::Time::getMillisecondCounterHiRes();
+        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
+        std::cout << "3-osc analog, eight notes: " << (juce::Time::getMillisecondCounterHiRes() - chordBegan) / 50.0 << "% of one core" << std::endl;
+
+        library.load (library.indexOf ("Screamer", "3-Osc leads"), c);
+        const auto began = juce::Time::getMillisecondCounterHiRes();
+        render (c, 5.0, 5.0, 48000, 256, { 60 });
+        std::cout << "3-osc analog, one note: " << (juce::Time::getMillisecondCounterHiRes() - began) / 50.0 << "% of one core" << std::endl;
     }
 
     section ("tonewheel organ");
@@ -1373,7 +1581,7 @@ int main (int argc, char** argv)
     {
         Chain c;
         Chain forInput (Chain::Source::audioInput);
-        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &forInput.input() };
+        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &forInput.input() };
         for (int i = 0; i < c.numEffects(); ++i) all.push_back (&c.effectAt (i));
         for (auto* m : all)
         {
