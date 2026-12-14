@@ -1,0 +1,6 @@
+# The recordings of real instruments that can be downloaded. Read by the program and by tools/get-samples.sh.
+# folder|SHA-256|bytes|name|what is in it
+piano|5b300e7e89fdc01680be19b070d65a832f0ce417ae44855c290d5ba5538a9522|127871552|Grand Piano|A concert grand, recorded at eight strengths
+epiano|c76a9470385ac18c50067cc73787e6cdbdc276c711a34cafe7def497f570dc6e|22158617|Electric Piano|The kind with tines, from soft to barking
+strings|dc80ec38cc66fb032edf81bda4c2711e3bdbe3f44fd7f7d6678b27208a80b05c|44573123|Strings|An orchestra's strings: long, tremolo, short and plucked
+bells|4f1e899afacd59c3626a40df841e3da47b256ee5db0a43d6cdffb76737e8beb9|35344943|Bells|Glockenspiel, vibraphone, hand chimes and tubular bells

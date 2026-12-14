@@ -15,6 +15,7 @@ public:
 
     std::vector<Page> panel() override;
     juce::String status() const override;
+    Remedy remedy() const override;
     juce::String madeBy() const override;
 
     /** Which instrument to play, by the name of its folder. Message thread. */

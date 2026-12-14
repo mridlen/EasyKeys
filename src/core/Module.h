@@ -79,8 +79,11 @@ public:
     virtual juce::String status() const { return {}; }
 
     /** What would put that right, where one press can do it. */
-    enum class Remedy { none, addVoice, inputsLive };
+    enum class Remedy { none, addVoice, inputsLive, getSamples };
     virtual Remedy remedy() const { return Remedy::none; }
+
+    /** Whether it makes sound, or is about to, without a key being held. Audio thread. */
+    virtual bool isBusy() const noexcept { return false; }
 
     /** Whose work is being played, for the panel. CREDITS.md has the details. */
     virtual juce::String madeBy() const { return {}; }
@@ -97,12 +100,18 @@ public:
     /** Switching is crossfaded on the audio thread, so it never clicks. */
     std::atomic<bool> enabled { true };
 
+    /** Goes up whenever a setting changes, so that a sound that is asleep can tell. */
+    juce::uint32 changeCount() const noexcept { return changes.load (std::memory_order_acquire); }
+
     /** Runs the module, applying the enabled switch. Audio thread. */
     void process (juce::AudioBuffer<float>&, juce::MidiBuffer&);
     void prepare (double sampleRate, int maxBlock);
 
     std::unique_ptr<juce::XmlElement> saveState() const;
-    void loadState (const juce::XmlElement&);
+    /** What the player's keyboard controls is replaced too, or with the second argument only if something
+        is said about that, as for a sound that is chosen for a part that has been set up already. */
+    void loadState (const juce::XmlElement&, bool keepsLearned = false);
+    void forgetLearned() { for (auto* p : paramList) p->forget(); }
 
     // juce::AudioProcessor
     const juce::String getName() const override             { return info.name; }
@@ -123,11 +132,16 @@ public:
 protected:
     Param& add (Param::Spec);
 
+    // For settings that are kept elsewhere
+    void follow (Param& p) { p.changes = &changes; }
+    void touched() { ++changes; }
+
     /** State that is not a parameter, such as a modulation matrix. */
     virtual void saveExtra (juce::XmlElement&) const {}
     virtual void loadExtra (const juce::XmlElement&) {}
 
 private:
+    std::atomic<juce::uint32> changes { 0 };
     std::vector<Param*> paramList;
     std::unordered_map<juce::String, Param*> paramMap;
 

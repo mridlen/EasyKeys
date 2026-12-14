@@ -6,6 +6,7 @@
 #include "../instruments/LadderModule.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/OrganModule.h"
+#include "../instruments/PlayerModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/Samples.h"
 #include "../instruments/VocoderModule.h"
@@ -73,6 +74,7 @@ juce::String instrumentIn (const juce::XmlElement& chain)
         if (m->getStringAttribute ("id") == "organ")   return PatchLibrary::organName;
         if (m->getStringAttribute ("id") == "clav")    return PatchLibrary::clavName;
         if (m->getStringAttribute ("id") == "wave")    return PatchLibrary::waveName;
+        if (m->getStringAttribute ("id") == "player")  return PatchLibrary::playerName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
         if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
     }
@@ -146,6 +148,12 @@ void PatchLibrary::rescan()
         e.wave = (int) i;
         list.push_back (std::move (e));
     }
+    {
+        Entry e { playerName, playerName };
+        e.instrument = playerName;
+        e.player = 0;
+        list.push_back (std::move (e));
+    }
     for (size_t i = 0; i < vocoderSounds().size(); ++i)
     {
         Entry e { vocoderSounds()[i].name, vocoderName };
@@ -180,6 +188,7 @@ void PatchLibrary::rescan()
     instrumentNames.add (ladderName);
     instrumentNames.add (waveName);
     instrumentNames.add (fmName);
+    instrumentNames.add (playerName);
     instrumentNames.add (vocoderName);
 
     std::stable_sort (list.begin(), list.end(), [] (const Entry& a, const Entry& b)
@@ -226,7 +235,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         const auto xml = juce::parseXMLIfTagMatches (e.file, "Chain");
         if (xml == nullptr) return false;
-        chain.loadState (*xml);
+        chain.loadState (*xml, true);
         return true;
     }
 
@@ -283,6 +292,15 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         auto& m = chain.wave();
         m.apply (waveSounds()[(size_t) e.wave].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.player >= 0)
+    {
+        // Leaves alone what is on the keys, which may have been a lot of work. Its panel can clear them.
+        auto& m = chain.player();
         m.enabled = true;
         chain.use (m);
         return true;

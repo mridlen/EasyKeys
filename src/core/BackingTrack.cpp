@@ -68,6 +68,7 @@ void BackingTrack::save (juce::XmlElement& parent) const
     e->setAttribute ("file", source.getFullPathName());
     e->setAttribute ("loop", loop.load());
     e->setAttribute ("level", level.get());
+    level.saveLearned (*e, "levelCc");
 }
 
 void BackingTrack::load (const juce::XmlElement& parent)
@@ -79,6 +80,7 @@ void BackingTrack::load (const juce::XmlElement& parent)
     loop = e != nullptr && e->getBoolAttribute ("loop");
     const auto v = e != nullptr ? (float) e->getDoubleAttribute ("level", level.spec.defaultValue) : level.spec.defaultValue;
     level.set (std::isfinite (v) ? v : level.spec.defaultValue);
+    if (e != nullptr) level.loadLearned (*e, "levelCc"); else level.forget();
 }
 
 //==============================================================================

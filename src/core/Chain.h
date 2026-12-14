@@ -13,6 +13,7 @@ class OrganModule;
 class LadderModule;
 class ClavModule;
 class WaveModule;
+class PlayerModule;
 struct VoiceFeed;
 
 /** An instrument or audio input followed by effects, in an order the player can change while playing. */
@@ -32,6 +33,7 @@ public:
     LadderModule& ladder() const noexcept;
     ClavModule& clav() const noexcept;
     WaveModule& wave() const noexcept;
+    PlayerModule& player() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     void use (Module& instrument);
 
@@ -56,8 +58,14 @@ public:
     void render (juce::AudioBuffer<float>&, juce::MidiBuffer&); // with nobody singing
     void prepare (double sampleRate, int maxBlock);
 
+    /** For telling whether it may stop rendering for a while. Audio thread. */
+    bool isBusy() const noexcept { return instruments[(size_t) playingInstrument]->isBusy(); }
+    bool isSettled() const noexcept; // nothing is being swapped, and it makes sound only for keys
+    juce::uint64 stamp() const noexcept; // another number after any setting has changed
+
     std::unique_ptr<juce::XmlElement> saveState() const;
-    void loadState (const juce::XmlElement&);
+    void loadState (const juce::XmlElement&, bool keepsLearned = false); // as for a module
+    void forgetLearned();
 
 private:
     // The order is packed into one word, so that the audio thread always sees a complete one:

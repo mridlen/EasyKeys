@@ -17,6 +17,7 @@ public:
     std::function<void (int)> onChoose;
     std::function<void (const juce::String&)> onInstrument; // the player wants to play another one
     std::function<void()> onImport; // DX7 sounds
+    std::function<void()> onDownload; // recordings of real instruments
     std::function<void()> onDone; // typing is finished, keys can play notes again
 
     void refresh();
@@ -39,7 +40,8 @@ private:
 
     class RowView;
     PatchLibrary& library;
-    static constexpr int importId = 1000;
+    static constexpr int importId = 1000, downloadId = 1001; // and from there on
+    juce::TextButton download { "Download instruments..." }; // while there are any to get
     juce::ComboBox instruments; // "All instruments", then the library's, in order
     int chosenId = 1;
     juce::TextEditor search;

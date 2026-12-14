@@ -1,5 +1,6 @@
 #include "MainView.h"
 #include "../instruments/ObxfModule.h"
+#include "../instruments/Samples.h"
 
 namespace ek
 {
@@ -8,7 +9,15 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     : song (k), host (h), library (l), songs (sl), settings (s), topBar (h, k.level), browser (l), layouts (k), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
                          [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } }),
-      mixer (k), trackBar (k.track)
+      partMixer (k, h), mixer (k), trackBar (k.track),
+      learnView (surface, [this] (int code, const Param& except)
+      {
+          juce::StringArray names;
+          const auto look = [&] (const Param& p) { if (&p != &except && p.learned.code == code) names.add (p.spec.name); };
+          song.forEachControl (look);
+          look (host.mainVolume);
+          return names;
+      })
 {
     juce::LookAndFeel::setDefaultLookAndFeel (&look);
     setLookAndFeel (&look);
@@ -18,11 +27,18 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     for (auto* child : std::initializer_list<juce::Component*> { &topBar, &layouts, &tabs, &browser, &keyboard })
         surface.addAndMakeVisible (child);
     surface.addChildComponent (splitView);
+    surface.addChildComponent (partMixer);
     surface.addChildComponent (mixer);
     surface.addChildComponent (trackBar);
+    surface.addChildComponent (learnView);
+    surface.addMouseListener (&rightClicks, true);
+    learnView.onClosed = [this] { topBar.showLearning (false); keyboard.takeFocus(); };
+    topBar.onLearn = [this] { if (learnView.isOpen()) learnView.close(); else { learnView.open(); topBar.showLearning (true); } };
 
     browser.onChoose = [this] (int i) { loadSound (i); };
     browser.onInstrument = [this] (const juce::String& name) { playInstrument (name); };
+    browser.onDownload = [this] { showSamplePacks(); };
+    downloads.onInstalled = [this] { samplePacksChanged(); };
     browser.onImport = [this] { importCartridges(); };
     browser.onDone = [this] { keyboard.takeFocus(); };
     topBar.onStep = [this] (int d) { step (d); };
@@ -41,10 +57,12 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     topBar.onInputs = [this] { song.inputsLive = ! song.inputsLive; };
     tabs.onSelect = [this] (Part& p) { select (p); if (screen == Screen::mixer) showSplit (false); };
     tabs.onAdd = [this] (PartTabs::NewPart where) { addPart (where); };
+    tabs.onDivide = [this] (int pieces) { dividePart (pieces); };
     tabs.onToggleSplit = [this] { showSplit (screen != Screen::keysplit); };
-    splitView.onSelect = [this] (Part& p) { if (part != &p) select (p); };
-    splitView.onEdit = [this] (Part& p) { select (p); showSplit (false); };
-    splitView.onRemove = [this] (Part& p)
+    tabs.onToggleMixer = [this] { showScreen (screen != Screen::parts ? Screen::parts : Screen::sound); };
+    splitView.onSelect = partMixer.onSelect = [this] (Part& p) { if (part != &p) select (p); };
+    splitView.onEdit = partMixer.onEdit = [this] (Part& p) { select (p); showSplit (false); };
+    splitView.onRemove = partMixer.onRemove = [this] (Part& p)
     {
         // Later, because this arrives from a button that is about to be deleted
         juce::Component::SafePointer<MainView> self (this);
@@ -58,7 +76,6 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
 
     layoutsChanged();
     restoreSession();
-    topBar.showVolume();
     setSize (1280, 800);
     startTimer (1500);
     follower = std::make_unique<Follower> ([this]
@@ -66,14 +83,18 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
         if (song.sync()) layoutsChanged();
         topBar.showInputs (! song.inputs().empty(), song.inputsLive);
     });
+    controllers = std::make_unique<Follower> ([this] { followControllers(); }, 100);
 }
 
 MainView::~MainView()
 {
+    controllers = nullptr;
     follower = nullptr;
+    surface.removeMouseListener (&rightClicks);
     saveSession();
     delete audioDialog.getComponent();
     delete creditsDialog.getComponent();
+    delete packsDialog.getComponent();
     dialog = nullptr;
     setLookAndFeel (nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
@@ -93,6 +114,8 @@ void MainView::resized()
     r.removeFromTop (6);
     keyboard.setBounds (r.removeFromBottom (128));
     r.removeFromBottom (8);
+    learnView.setBounds (surface.getLocalBounds());
+    learnView.setBanner (keyboard.getBounds());
     layouts.setBounds (r.removeFromTop (34));
     r.removeFromTop (6);
     if (trackBar.isVisible())
@@ -103,6 +126,7 @@ void MainView::resized()
     tabs.setBounds (r.removeFromTop (34));
     r.removeFromTop (8);
     splitView.setBounds (r);
+    partMixer.setBounds (r);
     mixer.setBounds (r);
     browser.setBounds (r.removeFromLeft (240));
     if (inputPanel) inputPanel->setBounds (browser.getBounds());
@@ -115,9 +139,19 @@ void MainView::resized()
 void MainView::show (Module& m, int page)
 {
     strip->select (m);
-    panel = std::make_unique<ModulePanel> (m);
-    panel->onRemedy = [this] (Module::Remedy r) { putRight (r); };
-    panel->showPage (page);
+    if (auto* player = dynamic_cast<PlayerModule*> (&m))
+    {
+        auto p = std::make_unique<PlayerPanel> (*player);
+        p->onDone = [this] { keyboard.takeFocus(); };
+        panel = std::move (p);
+    }
+    else
+    {
+        auto p = std::make_unique<ModulePanel> (m);
+        p->onRemedy = [this] (Module::Remedy r) { putRight (r); };
+        p->showPage (page);
+        panel = std::move (p);
+    }
     surface.addChildComponent (*panel);
     panel->setVisible (screen == Screen::sound);
     resized();
@@ -144,6 +178,7 @@ void MainView::showScreen (Screen s)
     screen = s;
     const auto sound = screen == Screen::sound;
     splitView.setVisible (screen == Screen::keysplit);
+    partMixer.setVisible (screen == Screen::parts);
     mixer.setVisible (screen == Screen::mixer);
     if (screen != Screen::sound && input != nullptr) select (*part); // which also leaves the input
     if (strip) strip->setVisible (sound);
@@ -163,6 +198,7 @@ void MainView::openInputs()
 void MainView::putRight (Module::Remedy r)
 {
     if (r == Module::Remedy::inputsLive) song.inputsLive = true;
+    if (r == Module::Remedy::getSamples) return showSamplePacks();
     if (r != Module::Remedy::addVoice) return;
     // Muted, so that only the vocoder is heard. It listens all the same.
     if (auto* in = addInput (AudioInput::Kind::voice)) in->param ("mute").set (1.0f);
@@ -231,8 +267,9 @@ void MainView::refreshNames()
 {
     browser.setCurrent (library.indexOf (part->soundName, part->soundCategory));
     showName();
-    tabs.update (input == nullptr ? part : nullptr, screen == Screen::keysplit);
+    tabs.update (input == nullptr ? part : nullptr, screen == Screen::keysplit ? PartTabs::Open::keysplit : screen == Screen::parts ? PartTabs::Open::mixer : PartTabs::Open::neither);
     splitView.update (part);
+    partMixer.update (part);
     mixer.update();
 }
 
@@ -242,8 +279,16 @@ void MainView::showName()
     topBar.setSound (part->soundName, part->soundCategory + (keysplit().name.isEmpty() ? "" : ", in " + keysplit().name), part->isEdited());
 }
 
+void MainView::dividePart (int pieces)
+{
+    if (pieces - 1 > song.room() || ! keysplit().divide (*part, pieces)) return;
+    partsChanged (*part);
+    showSplit (true);
+}
+
 Part* MainView::addPart (PartTabs::NewPart where)
 {
+    if (song.room() < 1) return nullptr;
     auto* old = part;
     auto* p = where == PartTabs::NewPart::layer ? keysplit().addPart()
                                                 : keysplit().split (*old, where == PartTabs::NewPart::left);
@@ -427,7 +472,11 @@ void MainView::loadSound (int entry)
     if (e.isKeysplit ? library.load (entry, keysplit()) : library.load (entry, part->chain))
     {
         topBar.setProblem ({});
-        if (e.isKeysplit) return partsChanged (*keysplit().parts().front());
+        if (e.isKeysplit)
+        {
+            if (song.room() < 0) topBar.setProblem ("This song has " + juce::String (song.maxSounds - song.room()) + " sounds, which may be too many for this computer");
+            return partsChanged (*keysplit().parts().front());
+        }
         part->soundName = e.name;
         part->soundCategory = e.category;
         lastSounds[e.instrument] = { e.name, e.category };
@@ -461,6 +510,46 @@ void MainView::step (int direction)
     }
 }
 
+void MainView::followControllers()
+{
+    const auto moved = host.takeMoved();
+    if (moved.empty()) return;
+    song.sync(); // a program change may have come just before
+    for (const auto& m : moved)
+    {
+        if (learnView.take (m.code, m.value)) continue;
+        const auto follow = [&] (Param& p) { if (p.learned.code == m.code) p.follow (m.value); };
+        song.forEachControl (follow);
+        follow (host.mainVolume);
+    }
+}
+
+void MainView::RightClicks::mouseDown (const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu() || view.learnView.isOpen()) return;
+    for (auto* c = e.originalComponent; c != nullptr && c != &view; c = c->getParentComponent())
+        if (dynamic_cast<ParamControl*> (c) != nullptr) return view.offerToLearn (*c);
+}
+
+void MainView::offerToLearn (juce::Component& c)
+{
+    const auto& p = dynamic_cast<ParamControl&> (c).controlled();
+    juce::PopupMenu m;
+    m.addSectionHeader (p.spec.name);
+    m.addItem (1, "MIDI learn...");
+    if (p.learned.code >= 0) m.addItem (2, "Stop following " + Param::nameOfController (p.learned.code));
+    juce::Component::SafePointer<MainView> self (this);
+    juce::Component::SafePointer<juce::Component> control (&c);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (c), [self, control] (int r)
+    {
+        if (self == nullptr || control == nullptr) return;
+        if (r == 2) dynamic_cast<ParamControl&> (*control).controlled().forget();
+        if (r != 1) return;
+        self->learnView.open (control);
+        self->topBar.showLearning (true);
+    });
+}
+
 bool MainView::keyPressed (const juce::KeyPress& k)
 {
     if (k == juce::KeyPress::leftKey)  { step (-1); return true; }
@@ -477,6 +566,7 @@ bool MainView::keyPressed (const juce::KeyPress& k)
         if (song.track.isPlaying()) song.track.pause(); else song.track.play();
         return true;
     }
+    if (k == juce::KeyPress::escapeKey && learnView.isOpen()) { learnView.close(); return true; }
     if (k == juce::KeyPress::escapeKey) { host.panic(); return true; }
     if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0)) { chooseWhatToSave(); return true; }
     return false;
@@ -669,6 +759,28 @@ void MainView::trackChanged()
     resized();
 }
 
+void MainView::showSamplePacks()
+{
+    if (packsDialog != nullptr) { packsDialog->toFront (true); return; }
+    juce::Component::SafePointer<MainView> self (this);
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (new SamplePacksView (downloads, [self] { if (self != nullptr) self->samplePacksChanged(); }));
+    o.dialogTitle = "Downloaded instruments";
+    o.dialogBackgroundColour = theme::panel;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    packsDialog = o.launchAsync();
+}
+
+void MainView::samplePacksChanged()
+{
+    juce::SharedResourcePointer<SampleStore>()->lookAgain(); // for sounds that were waiting for them
+    library.rescan();
+    browser.refresh();
+    refreshNames();
+}
+
 void MainView::showCredits()
 {
     if (creditsDialog != nullptr) { creditsDialog->toFront (true); return; }
@@ -699,7 +811,10 @@ void MainView::saveSession()
     // exactly like this one even if nothing was saved or the file has been changed since.
     settings->setValue ("song", state.get());
     settings->setValue ("layout", song.indexOf (song.current()));
-    settings->setValue ("volume", host.masterGain.load());
+    settings->setValue ("volume", host.mainVolume.natural());
+    juce::XmlElement learned ("Learned");
+    host.mainVolume.saveLearned (learned, "volume");
+    settings->setValue ("learned", &learned);
     if (const auto device = host.devices.createStateXml()) settings->setValue ("audioDevice", device.get());
     for (auto* old : { "keysplit", "chain", "soundName", "soundCategory" }) settings->removeValue (old); // now in the song
     settings->saveIfNeeded();
@@ -709,7 +824,8 @@ void MainView::restoreSession()
 {
     if (settings != nullptr)
     {
-        host.masterGain = juce::jlimit (0.0f, 1.0f, (float) settings->getDoubleValue ("volume", 0.8));
+        host.mainVolume.set (AudioHost::positionOf (juce::jlimit (0.0f, 1.0f, (float) settings->getDoubleValue ("volume", 0.8))));
+        if (const auto learned = settings->getXmlValue ("learned")) host.mainVolume.loadLearned (*learned, "volume");
         for (auto* key : { "song", "keysplit", "chain" }) // the last two as saved by earlier versions
         {
             const auto xml = settings->getXmlValue (key);

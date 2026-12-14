@@ -7,6 +7,7 @@
 #include "../instruments/LadderModule.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/OrganModule.h"
+#include "../instruments/PlayerModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/VocoderModule.h"
 #include "../instruments/WaveModule.h"
@@ -30,6 +31,7 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<LadderModule>());
         instruments.push_back (std::make_unique<ClavModule>());
         instruments.push_back (std::make_unique<WaveModule>());
+        instruments.push_back (std::make_unique<PlayerModule>());
     }
 
     std::vector<int> usual;
@@ -77,6 +79,7 @@ int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)
 
     auto& m = *effects[(size_t) place];
     for (auto* p : m.params()) p->reset();
+    m.forgetLearned();
     m.enabled = true;
     if (rate > 0.0) m.prepare (rate, block);
     return place;
@@ -90,6 +93,7 @@ OrganModule& Chain::organ() const noexcept     { return static_cast<OrganModule&
 LadderModule& Chain::ladder() const noexcept     { return static_cast<LadderModule&> (*instruments[5]); }
 ClavModule& Chain::clav() const noexcept       { return static_cast<ClavModule&> (*instruments[6]); }
 WaveModule& Chain::wave() const noexcept       { return static_cast<WaveModule&> (*instruments[7]); }
+PlayerModule& Chain::player() const noexcept   { return static_cast<PlayerModule&> (*instruments[8]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 void Chain::use (Module& m)
@@ -191,6 +195,22 @@ void Chain::prepare (double sampleRate, int maxBlock)
     playingInstrument = current;
 }
 
+bool Chain::isSettled() const noexcept
+{
+    return order.load() == playingOrder && current.load() == playingInstrument && ! duck.isSmoothing()
+           && instruments[(size_t) playingInstrument]->info.id != "vocoder"; // which goes on listening, and shows it
+}
+
+juce::uint64 Chain::stamp() const noexcept
+{
+    // Only looks at what is playing. Anything else may be taken by the message thread.
+    juce::uint64 sum = 0, switches = 0;
+    const auto add = [&] (const Module& m) { sum += m.changeCount(); switches = switches * 2 + (m.enabled.load() ? 1 : 0); };
+    add (*instruments[(size_t) playingInstrument]);
+    for (int i = 0; i < count (playingOrder); ++i) add (*effects[(size_t) slot (playingOrder, i)]);
+    return (sum << 12) + switches;
+}
+
 void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { render (buffer, midi, {}); }
 
 void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const VoiceFeed& voices, float* dry)
@@ -239,7 +259,13 @@ std::unique_ptr<juce::XmlElement> Chain::saveState() const
     return xml;
 }
 
-void Chain::loadState (const juce::XmlElement& xml)
+void Chain::forgetLearned()
+{
+    for (auto& m : instruments) m->forgetLearned();
+    for (auto& m : effects) if (m != nullptr) m->forgetLearned();
+}
+
+void Chain::loadState (const juce::XmlElement& xml, bool keepsLearned)
 {
     // Where an effect of the same kind is in use already it stays and takes the new settings, so
     // that its echoes ring on
@@ -249,7 +275,7 @@ void Chain::loadState (const juce::XmlElement& xml)
     {
         const auto id = e->getStringAttribute ("id");
         for (auto& m : instruments)
-            if (m->info.id == id) { m->loadState (*e); use (*m); }
+            if (m->info.id == id) { m->loadState (*e, keepsLearned); use (*m); }
 
         if ((int) after.size() >= maxEffects) continue;
         auto place = -1;
@@ -259,7 +285,7 @@ void Chain::loadState (const juce::XmlElement& xml)
         if (isNew) place = provide (id, after);
         if (place < 0) continue; // an instrument, or from a later version
         auto& m = *effects[(size_t) place];
-        m.loadState (*e);
+        m.loadState (*e, keepsLearned);
         if (isNew && rate > 0.0) m.prepare (rate, block);
         after.push_back (place);
     }

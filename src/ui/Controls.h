@@ -23,11 +23,32 @@ private:
     std::function<void()> changed;
 };
 
-/** Drag up and down or use the wheel; double-click resets. The name gives way to the value
-    while the control is being touched. */
-class Knob final : public juce::Slider
+/** Anything on screen that sets one parameter, so that it can be connected to a controller. */
+struct ParamControl
+{
+    virtual ~ParamControl() = default;
+    virtual Param& controlled() = 0;
+};
+
+/** Leaves the right mouse button for the menu. */
+class ParamSlider : public juce::Slider
 {
 public:
+    using Slider::Slider;
+    void mouseDown (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) Slider::mouseDown (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) Slider::mouseDrag (e); }
+    void mouseUp (const juce::MouseEvent& e) override   { if (! e.mods.isPopupMenu()) Slider::mouseUp (e); }
+};
+
+/** Where the controller is while that isn't where the parameter is. Negative if there is nothing to show. */
+inline float strayController (const Param& p) { return p.learned.code >= 0 && ! p.learned.isCaught ? p.learned.at : -1.0f; }
+
+/** Drag up and down or use the wheel; double-click resets. The name gives way to the value
+    while the control is being touched. */
+class Knob final : public ParamSlider, public ParamControl
+{
+public:
+    Param& controlled() override { return param; }
     Knob (Param&, juce::String name, juce::Colour accent);
     void paint (juce::Graphics&) override;
     void mouseEnter (const juce::MouseEvent&) override { repaint(); }
@@ -45,9 +66,12 @@ private:
 };
 
 /** Lit switch. With three positions it steps through off, on and inverted. */
-class Switch final : public juce::Button
+class Switch final : public juce::Button, public ParamControl
 {
 public:
+    Param& controlled() override { return param; }
+    void mouseDown (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) Button::mouseDown (e); }
+    void mouseUp (const juce::MouseEvent& e) override   { if (! e.mods.isPopupMenu()) Button::mouseUp (e); }
     Switch (Param&, juce::String name, juce::Colour accent);
     int idealWidth() const;
 
@@ -61,9 +85,10 @@ private:
 };
 
 /** One of several named options: side by side when there are few, otherwise a menu. */
-class Selector final : public juce::Component
+class Selector final : public juce::Component, public ParamControl
 {
 public:
+    Param& controlled() override { return param; }
     Selector (Param&, juce::String name, juce::Colour accent);
     int idealWidth() const;
     void paint (juce::Graphics&) override;
@@ -83,11 +108,12 @@ private:
 };
 
 /** Level fader with its meter inside its track. */
-class Fader final : public juce::Slider
+class Fader final : public ParamSlider, public ParamControl
 {
 public:
+    Param& controlled() override { return param; }
     Fader (Param& p, juce::Colour c)
-        : Slider (LinearVertical, NoTextBox), param (p), accent (c),
+        : ParamSlider (LinearVertical, NoTextBox), param (p), accent (c),
           watcher ({ &p }, [this] { setValue (param.get(), juce::dontSendNotification); repaint(); })
     {
         setRange (0.0, 1.0);
@@ -118,6 +144,11 @@ public:
         g.setColour (accent);
         g.fillRoundedRectangle (track.withTop (track.getBottom() - track.getHeight() * juce::jmin (1.0f, level)), 4.0f);
 
+        if (const auto at = strayController (param); at >= 0.0f)
+        {
+            g.setColour (theme::amber);
+            g.fillRect (track.getCentreX() - 14.0f, juce::jlimit (track.getY(), track.getBottom(), (float) getPositionOfValue (at)) - 1.0f, 28.0f, 2.0f);
+        }
         const auto y = (float) getPositionOfValue (getValue());
         const auto grip = juce::Rectangle<float> (juce::jmin (34.0f, r.getWidth() - 6.0f), 16.0f).withCentre ({ track.getCentreX(), juce::jlimit (track.getY(), track.getBottom(), y) });
         g.setColour (theme::line.brighter (isMouseOverOrDragging() ? 0.3f : 0.15f));
@@ -134,9 +165,17 @@ private:
 };
 
 /** A level on one line, for bars. Its name gives way to the value while it is being moved. */
-class LevelSlider final : public juce::Component
+class LevelSlider final : public juce::Component, public ParamControl
 {
 public:
+    Param& controlled() override { return param; }
+    void paintOverChildren (juce::Graphics& g) override
+    {
+        const auto at = strayController (param);
+        if (at < 0.0f) return;
+        g.setColour (theme::amber);
+        g.fillRect ((float) slider.getX() + slider.getPositionOfValue (at) - 1.0f, (float) getHeight() * 0.5f - 8.0f, 2.0f, 16.0f);
+    }
     LevelSlider (Param& p, juce::String n, juce::Colour accent)
         : param (p), name (std::move (n)),
           watcher ({ &p }, [this] { slider.setValue (param.get(), juce::dontSendNotification); repaint(); })
@@ -167,7 +206,7 @@ public:
 private:
     Param& param;
     juce::String name;
-    juce::Slider slider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
+    ParamSlider slider { juce::Slider::LinearHorizontal, juce::Slider::NoTextBox };
     ParamWatcher watcher;
 };
 

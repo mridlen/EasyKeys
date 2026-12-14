@@ -6,7 +6,8 @@
 namespace ek
 {
 
-/** Where each part lies on the keyboard, drawn in line with the keys below, and the mixer. */
+/** Where each part lies on the keyboard, drawn in line with the keys below, and above that the
+    settings of the selected one. */
 class SplitView final : public juce::Component, private juce::Timer
 {
 public:
@@ -23,23 +24,23 @@ public:
     std::function<void (Part&)> onSelect, onEdit, onRemove;
 
     void update (Part* selected); // after parts were added, removed or renamed
-    void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
-    class Lane;
-    class Strip;
+    class Map;
+    class Details;
     void timerCallback() override;
-    void learn (Part*);
+    void learn (bool);
 
     Song& song;
     AudioHost& host;
     KeyMap keys;
     Part* selected = nullptr;
-    Part* learning = nullptr;
+    bool isLearning = false;
     int learnedFirst = -1;
-    std::vector<std::unique_ptr<Lane>> lanes;
-    std::vector<std::unique_ptr<Strip>> strips;
+    std::unique_ptr<Map> map;
+    juce::Viewport view;
+    std::unique_ptr<Details> details;
 };
 
 } // namespace ek

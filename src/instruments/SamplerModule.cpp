@@ -6,12 +6,8 @@ namespace ek
 
 struct SamplerModule::Engine
 {
-    struct Voice
+    struct Voice : SampleVoice
     {
-        const SampleZone* zone = nullptr; // null when free
-        SampleStream* stream = nullptr;
-        double pos = 0.0, step = 1.0;
-        float gain = 0.0f, rise = 1.0f, riseBy = 1.0f, fall = 1.0f, fallBy = 1.0f;
         int note = 0, channel = 0, velocity = 0;
         bool held = false, pedalled = false;
         juce::uint32 age = 0;
@@ -30,9 +26,9 @@ struct SamplerModule::Engine
     juce::SmoothedValue<float> low, high, side, level, sway;
 
     /** Multiplier per sample that falls by 60 dB in this time. */
-    float falling (float seconds) const { return (float) std::exp (-6.9078 / (juce::jmax (0.001f, seconds) * rate)); }
+    float falling (float seconds) const { return SampleVoice::falling (seconds, rate); }
 
-    void free (Voice& v) { if (v.stream != nullptr) v.stream->release(); v.stream = nullptr; v.zone = nullptr; }
+    void free (Voice& v) { v.free(); }
     void fade (Voice& v, float seconds) { v.fallBy = juce::jmin (v.fallBy, falling (seconds)); v.held = v.pedalled = false; }
     static bool leaving (const Voice& v) { return ! v.held && ! v.pedalled; }
 
@@ -53,8 +49,7 @@ struct SamplerModule::Engine
 
         auto& v = *spare;
         v = {};
-        v.zone = &z;
-        v.stream = z.length > z.loaded() ? store->stream (z) : nullptr;
+        v.begin (*store, z);
         v.step = z.rate / rate * std::exp2 (((note - z.root) * 100.0 + z.tune + cents) / 1200.0);
         v.gain = juce::Decibels::decibelsToGain (z.gain + db);
         v.riseBy = attackSeconds > 0.002f ? 1.0f / (float) (attackSeconds * rate) : 1.0f;
@@ -65,52 +60,7 @@ struct SamplerModule::Engine
 
     float stealFall = 0.0f;
 
-    void render (Voice& v, float* l, float* r, int n)
-    {
-        const auto& z = *v.zone;
-        const auto step = v.step * std::exp2 (bend * 2.0 / 12.0);
-        const auto loaded = z.loaded();
-        const auto last = v.pos + step * n + 3.0;
-
-        auto end = (juce::int64) (v.stream != nullptr ? v.stream->available() : loaded);
-        if (SampleStore::patient && v.stream != nullptr)
-            while ((end = v.stream->available()) < z.length && (double) end <= last) juce::Thread::sleep (1);
-
-        // Short of data, whether at the end of the recording or because the disk is late,
-        // a voice fades over what it has rather than stopping dead.
-        const bool runsOut = last >= (double) end;
-        const auto fadeFrames = runsOut ? (float) juce::jmax (1.0, juce::jmin ((double) n, ((double) end - 3.0 - v.pos) / step)) : 1.0f;
-
-        const auto at = [&] (juce::int64 i) -> const juce::int16*
-        {
-            if (i < loaded) return z.start.data() + 2 * (size_t) juce::jmax<juce::int64> (0, i);
-            return v.stream->frame (i);
-        };
-
-        constexpr auto scale = 1.0f / 32768.0f;
-        for (int i = 0; i < n; ++i)
-        {
-            const auto whole = (juce::int64) v.pos;
-            if (whole + 2 >= end) break;
-            const auto t = (float) (v.pos - (double) whole);
-            const auto *a = at (whole - 1), *b = at (whole), *c = at (whole + 1), *d = at (whole + 2);
-            const auto between = [t] (float y0, float y1, float y2, float y3) // cubic Hermite
-            {
-                const auto c1 = 0.5f * (y2 - y0), c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3, c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
-                return ((c3 * t + c2) * t + c1) * t + y1;
-            };
-            auto g = v.gain * v.rise * v.fall * scale;
-            if (runsOut) g *= juce::jmax (0.0f, 1.0f - (float) i / fadeFrames);
-            l[i] += g * between (a[0], b[0], c[0], d[0]);
-            r[i] += g * between (a[1], b[1], c[1], d[1]);
-            v.rise = juce::jmin (1.0f, v.rise + v.riseBy);
-            v.fall *= v.fallBy;
-            v.pos += step;
-        }
-
-        if (runsOut || v.fall < 1.0e-4f) free (v);
-        else if (v.stream != nullptr)    v.stream->consumed (juce::jmax<juce::int64> (loaded, (juce::int64) v.pos - 2));
-    }
+    void render (Voice& v, float* l, float* r, int n) { v.render (l, r, n, std::exp2 (bend * 2.0 / 12.0), 1.0f, 1.0f, 1.0f, 1.0f); }
 };
 
 //==============================================================================
@@ -145,6 +95,12 @@ juce::String SamplerModule::status() const
     const auto* b = wanted.load();
     if (b == nullptr || b->state() == SampleBank::State::ready) return {};
     return b->state() == SampleBank::State::loading ? "Loading..." : "The recordings for this sound aren't installed";
+}
+
+Module::Remedy SamplerModule::remedy() const
+{
+    const auto* b = wanted.load();
+    return b != nullptr && b->state() == SampleBank::State::missing ? Remedy::getSamples : Remedy::none;
 }
 
 juce::String SamplerModule::madeBy() const

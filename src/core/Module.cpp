@@ -16,6 +16,7 @@ Param& Module::add (Param::Spec spec)
 {
     auto* p = new Param (std::move (spec));
     addParameter (p); // takes ownership
+    p->changes = &changes;
     paramList.push_back (p);
     paramMap[p->spec.id] = p;
     return *p;
@@ -107,18 +108,22 @@ std::unique_ptr<juce::XmlElement> Module::saveState() const
         auto* e = xml->createNewChildElement ("Param");
         e->setAttribute ("id", p->spec.id);
         e->setAttribute ("value", p->get());
+        p->saveLearned (*e, "cc");
     }
     saveExtra (*xml);
     return xml;
 }
 
-void Module::loadState (const juce::XmlElement& xml)
+void Module::loadState (const juce::XmlElement& xml, bool keepsLearned)
 {
     // Start from defaults so that a parameter added in a later version, and therefore
     // missing from the file, does not keep the previous sound's value.
     std::unordered_map<juce::String, float> values;
     for (auto* e : xml.getChildWithTagNameIterator ("Param"))
+    {
         values[e->getStringAttribute ("id")] = (float) e->getDoubleAttribute ("value");
+        keepsLearned = keepsLearned && ! e->hasAttribute ("cc");
+    }
 
     for (auto* p : paramList)
     {
@@ -126,8 +131,16 @@ void Module::loadState (const juce::XmlElement& xml)
         p->set (it != values.end() && std::isfinite (it->second) ? it->second : p->spec.defaultValue);
     }
 
+    if (! keepsLearned)
+    {
+        forgetLearned();
+        for (auto* e : xml.getChildWithTagNameIterator ("Param"))
+            if (auto* p = findParam (e->getStringAttribute ("id"))) p->loadLearned (*e, "cc");
+    }
+
     enabled = xml.getBoolAttribute ("enabled", true);
     loadExtra (xml);
+    ++changes;
 }
 
 void Module::getStateInformation (juce::MemoryBlock& block)

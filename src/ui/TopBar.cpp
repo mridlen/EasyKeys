@@ -3,7 +3,7 @@
 namespace ek
 {
 
-TopBar::TopBar (AudioHost& h, Param& song) : host (h), songVolume (song, "Song", theme::dim)
+TopBar::TopBar (AudioHost& h, Param& song) : host (h), volume (h.mainVolume, "Main", theme::dim), songVolume (song, "Song", theme::dim)
 {
     previous.onClick = [this] { if (onStep) onStep (-1); };
     next.onClick = [this] { if (onStep) onStep (1); };
@@ -17,17 +17,12 @@ TopBar::TopBar (AudioHost& h, Param& song) : host (h), songVolume (song, "Song",
     panic.setTooltip ("Silence every note");
     panic.setColour (juce::TextButton::textColourOffId, theme::danger);
 
-    volume.setRange (0.0, 1.0);
-    volume.setSkewFactor (0.6);
-    volume.setDoubleClickReturnValue (true, 0.8);
-    volume.setTitle ("Master volume");
-    volume.setColour (juce::Slider::trackColourId, theme::dim);
-    volume.setColour (juce::Slider::backgroundColourId, theme::raised);
-    volume.setColour (juce::Slider::thumbColourId, theme::text);
-    volume.onValueChange = [this] { host.masterGain = (float) volume.getValue(); if (onVolume) onVolume(); };
-    showVolume();
+    learn.onClick = [this] { if (onLearn) onLearn(); };
+    learn.setColour (juce::TextButton::buttonOnColourId, theme::amber);
+    learn.setColour (juce::TextButton::textColourOnId, theme::background);
+    learn.setTooltip ("Connect what is on screen to the sliders, knobs and buttons of your keyboard");
 
-    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &inputs, &save, &audio, &panic, &credits, &volume, &songVolume })
+    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &learn, &inputs, &save, &audio, &panic, &credits, &volume, &songVolume })
     {
         c->setWantsKeyboardFocus (false);
         addAndMakeVisible (c);
@@ -91,6 +86,8 @@ void TopBar::resized()
     next.setBounds (r.removeFromLeft (44).withSizeKeepingCentre (44, 44));
     r.removeFromLeft (16);
     save.setBounds (r.removeFromRight (64).withSizeKeepingCentre (64, 36));
+    r.removeFromRight (6);
+    learn.setBounds (r.removeFromRight (88).withSizeKeepingCentre (88, 36));
     if (inputs.isVisible())
     {
         r.removeFromRight (6);
@@ -106,9 +103,7 @@ void TopBar::resized()
     audio.setBounds (right.removeFromRight (66).withSizeKeepingCentre (66, 36));
     right.removeFromRight (12);
     auto master = right.withSizeKeepingCentre (right.getWidth(), 58);
-    auto line = master.removeFromTop (22);
-    mainLabel = line.removeFromLeft (LevelSlider::labelWidth);
-    volume.setBounds (line);
+    volume.setBounds (master.removeFromTop (22));
     songVolume.setBounds (master.removeFromTop (22));
     master.removeFromLeft (LevelSlider::labelWidth);
     meterArea = master.reduced (8, 2);
@@ -145,9 +140,6 @@ void TopBar::paint (juce::Graphics& g)
     g.setColour (theme::dim);
     g.setFont (theme::body (14.5f));
     g.drawText (category + (edited ? (category.isEmpty() ? "Edited" : ", edited") : ""), n, juce::Justification::centredLeft);
-
-    g.setFont (theme::label (14.5f));
-    g.drawText ("Main", mainLabel, juce::Justification::centredLeft);
 
     for (int i = 0; i < 2; ++i)
     {

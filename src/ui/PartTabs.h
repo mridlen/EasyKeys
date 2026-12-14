@@ -6,30 +6,33 @@
 namespace ek
 {
 
-/** The parts of the keysplit: pick the one to work on, add another, or open the keysplit
-    itself. */
+/** The parts of the keysplit: pick the one to work on, add another, or open the keysplit or
+    its mixer. They scroll when there are too many to fit. */
 class PartTabs final : public juce::Component
 {
 public:
     enum class NewPart { layer, left, right };
 
     explicit PartTabs (Song&);
+    ~PartTabs() override;
 
     std::function<void (Part&)> onSelect;
     std::function<void (NewPart)> onAdd;
-    std::function<void()> onToggleSplit;
+    std::function<void (int pieces)> onDivide;
+    std::function<void()> onToggleSplit, onToggleMixer;
 
-    void update (Part* selected, bool splitShown); // after anything here has changed
-    void paint (juce::Graphics&) override;
+    enum class Open { neither, keysplit, mixer };
+    void update (Part* selected, Open); // after anything here has changed
     void resized() override;
-    void mouseDown (const juce::MouseEvent&) override;
 
 private:
-    juce::Rectangle<int> tab (int i) const;
+    class Row;
 
     Song& song;
     Part* selected = nullptr;
-    juce::TextButton add { "+ Add sound" }, split { "Keysplit" };
+    std::unique_ptr<Row> row;
+    juce::Viewport view;
+    juce::TextButton add { "+ Add sound" }, split { "Keysplit" }, mixer { "Mixer" };
 };
 
 } // namespace ek

@@ -108,4 +108,87 @@ Param::Spec Param::balance (juce::String id, juce::String name)
              } };
 }
 
+//==============================================================================
+int Param::codeOf (const juce::MidiMessage& m, float& value)
+{
+    if (m.isController())
+    {
+        // Not the sustain pedal, which is needed for what it is, nor what belongs to messages of several parts
+        const auto c = m.getControllerNumber();
+        if (c == 64 || c >= 120 || (c >= 98 && c <= 101)) return -1;
+        value = (float) m.getControllerValue() / 127.0f;
+        return codeOf (m.getChannel(), c);
+    }
+    if (m.isSysEx() && m.getSysExDataSize() == 6)
+    {
+        const auto* d = m.getSysExData();
+        if (d[0] != 0x7f || d[2] != 4 || d[3] != 1) return -1;
+        value = (float) ((d[5] & 127) * 128 + (d[4] & 127)) / 16383.0f;
+        if (d[4] == 0) value = (float) (d[5] & 127) / 127.0f; // most send only the coarse half
+        return codeOf (1, masterVolume);
+    }
+    return -1;
+}
+
+juce::String Param::nameOfController (int code)
+{
+    const auto c = code % 256, channel = code / 256;
+    if (c == masterVolume) return "Master volume";
+    const juce::String number = "CC " + juce::String (c), where = channel == 1 ? juce::String() : ", channel " + juce::String (channel);
+    const auto* name = c == 1 ? "Mod wheel" : c == 7 ? "Volume" : c == 10 ? "Pan" : c == 11 ? "Expression" : nullptr;
+    return name != nullptr ? name + (" (" + number + where + ")") : where.isEmpty() ? number : number + " (" + where.substring (2) + ")";
+}
+
+void Param::learn (int code)
+{
+    learned = {};
+    learned.code = code;
+    sendValueChangedMessageToListeners (get()); // so that it is drawn
+}
+
+void Param::follow (float v)
+{
+    auto& l = learned;
+    const auto before = l.at;
+    l.at = v;
+    const auto last = (float) juce::jmax (1, spec.steps - 1);
+    if (spec.kind == Kind::toggle)
+    {
+        if (l.isLatching)
+        {
+            if (const auto to = (float) juce::roundToInt (v * last) / last; to != get()) set (to);
+        }
+        else if (v >= 0.5f && before < 0.5f)
+            set ((float) ((juce::roundToInt (get() * last) + 1) % ((int) last + 1)) / last);
+        return;
+    }
+
+    // Something else may have moved it since: another sound, another layout or the mouse. Then it
+    // stays where it is until the controller gets there, because a jump would be heard.
+    const auto now = get();
+    if (std::abs (now - l.given) > 1.0e-4f) l.isCaught = false;
+    if (! l.isCaught)
+    {
+        const auto near = spec.steps > 1 ? juce::jmax (0.02f, 0.5f / last) : 0.02f;
+        l.isCaught = std::abs (v - now) <= near || (before >= 0.0f && (before - now) * (v - now) <= 0.0f);
+    }
+    if (! l.isCaught) return sendValueChangedMessageToListeners (now); // to draw where the controller is
+    const auto to = spec.steps > 1 ? (float) juce::roundToInt (v * last) / last : v;
+    if (to != now) set (to);
+    l.given = get();
+}
+
+void Param::saveLearned (juce::XmlElement& xml, const juce::String& attribute) const
+{
+    if (learned.code >= 0) xml.setAttribute (attribute, learned.code + (learned.isLatching ? 65536 : 0));
+}
+
+void Param::loadLearned (const juce::XmlElement& xml, const juce::String& attribute)
+{
+    const auto n = xml.getIntAttribute (attribute, -1), code = n % 65536;
+    const auto isGood = n >= 0 && code / 256 >= 1 && code / 256 <= 16 && code % 256 <= masterVolume;
+    if (isGood) { learn (code); learned.isLatching = n >= 65536; }
+    else        forget();
+}
+
 } // namespace ek

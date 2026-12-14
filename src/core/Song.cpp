@@ -1,4 +1,5 @@
 #include "Song.h"
+#include "../instruments/PlayerModule.h"
 
 namespace ek
 {
@@ -65,6 +66,18 @@ void Song::freeRetired()
     }
 }
 
+int Song::room() const
+{
+    auto n = maxSounds;
+    for (auto* l : order) n -= (int) l->keysplit.parts().size();
+    return n;
+}
+
+int Song::numLoaded() const
+{
+    return (int) std::count_if (owned.begin(), owned.end(), [] (auto& l) { return l != nullptr; });
+}
+
 bool Song::sync()
 {
     freeRetired();
@@ -83,7 +96,7 @@ void Song::select (Layout& l)
 
 Layout* Song::addLayout (const Layout* toCopy)
 {
-    if ((int) order.size() >= maxLayouts) return nullptr;
+    if ((int) order.size() >= maxLayouts || room() < (toCopy != nullptr ? (int) toCopy->keysplit.parts().size() : 1)) return nullptr;
     const auto state = toCopy != nullptr ? toCopy->keysplit.saveState() : nullptr;
     auto made = make (state.get());
     if (made == nullptr) return nullptr;
@@ -108,6 +121,7 @@ void Song::removeLayout (Layout& l)
         if (active == &l) active = neighbour;
     }
     if (shown == &l) shown = active;
+    l.keysplit.endLoops();
     l.retiring = true;
 }
 
@@ -132,7 +146,31 @@ void Song::replaceAll (std::vector<std::unique_ptr<Layout>> made, int toSelect)
         active = chosen;
     }
     shown = chosen;
-    for (auto* old : fresh) old->retiring = true;
+    for (auto* old : fresh) { old->keysplit.endLoops(); old->retiring = true; }
+}
+
+void Song::forEachControl (const std::function<void (Param&)>& f) const
+{
+    const auto all = [&] (const Module& m) { for (auto* p : m.params()) f (*p); };
+    const auto chain = [&] (const Chain& c)
+    {
+        all (c.instrument());
+        for (int i = 0; i < c.numEffects(); ++i) all (c.effectAt (i));
+    };
+    auto& s = const_cast<Song&> (*this);
+    f (s.level);
+    f (s.keysLevel);
+    f (s.track.level);
+    for (auto* l : order) f (l->level);
+    for (auto* p : shown->keysplit.parts())
+    {
+        all (*p);
+        chain (p->chain);
+        if (p->chain.instrument().info.id == "player")
+            for (int n = 0; n < 128; ++n)
+                if (auto* k = p->chain.player().key (n); k != nullptr && k->file.isNotEmpty()) for (auto* x : k->params()) f (*x);
+    }
+    for (auto* in : liveInputs) { all (*in); chain (in->chain); }
 }
 
 void Song::clear()
@@ -147,6 +185,7 @@ void Song::clear()
     track.close();
     track.loop = false;
     track.level.reset();
+    for (auto* p : { &level, &keysLevel, &track.level }) p->forget();
     name = {};
 }
 
@@ -225,6 +264,7 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
     const auto saveLevel = [] (juce::XmlElement& e, const char* id, const Param& p)
     {
         if (p.get() != p.spec.defaultValue) e.setAttribute (id, p.get());
+        p.saveLearned (e, juce::String (id) + "Cc");
     };
     saveLevel (*xml, "level", level);
     saveLevel (*xml, "keysLevel", keysLevel);
@@ -258,6 +298,7 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
             if (l == nullptr) return false;
             l->name = e->getStringAttribute ("name");
             l->level.set (levelIn (*e, "level", l->level));
+            l->level.loadLearned (*e, "levelCc");
             made.push_back (std::move (l));
         }
     }
@@ -279,6 +320,8 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
         if (auto* in = i < liveInputs.size() ? liveInputs[i] : reserveInput()) in->loadState (*saved[i]);
     level.set (levelIn (xml, "level", level));
     keysLevel.set (levelIn (xml, "keysLevel", keysLevel));
+    level.loadLearned (xml, "levelCc");
+    keysLevel.loadLearned (xml, "keysLevelCc");
     track.load (xml);
     name = xml.hasTagName ("Song") ? xml.getStringAttribute ("name") : juce::String();
     return true;

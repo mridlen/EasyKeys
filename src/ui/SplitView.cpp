@@ -13,11 +13,15 @@ public:
         setTitle (p.spec.name);
     }
 
+    std::function<void (int)> onStep; // instead of simply changing it
+
     void mouseDown (const juce::MouseEvent& e) override
     {
         if (e.getNumberOfClicks() == 2 && std::abs (e.x - getWidth() / 2) < getWidth() / 6) return param.reset();
         const auto direction = e.x < getWidth() / 3 ? -1 : e.x > getWidth() * 2 / 3 ? 1 : 0;
-        param.set (param.get() + (float) direction / (float) (param.spec.steps - 1));
+        if (direction == 0) return;
+        if (onStep) onStep (direction);
+        else        param.set (param.get() + (float) direction / (float) (param.spec.steps - 1));
     }
 
     void paint (juce::Graphics& g) override
@@ -44,254 +48,323 @@ private:
 } // namespace
 
 //==============================================================================
-class SplitView::Lane final : public juce::Component
+/** The settings of one part. */
+class SplitView::Details final : public juce::Component
 {
 public:
-    Lane (SplitView& v, Part& p, juce::Colour c)
-        : part (p), view (v), colour (c),
-          watcher ({ &p.param ("low"), &p.param ("high"), &p.param ("mute") }, [this] { repaint(); })
+    static constexpr int height = 66;
+
+    Details (SplitView& v, Part& p, juce::Colour c)
+        : part (p), colour (c), low (p.param ("low"), "Lowest key"), high (p.param ("high"), "Highest key"),
+          octave (p.param ("octave"), "Octave"), semitones (p.param ("semitones"), "Semitones"), pedal (p.param ("pedal"), "Pedal", c)
     {
-        setRepaintsOnMouseActivity (true);
-        setTitle (p.soundName + " key range");
+        for (auto* x : std::initializer_list<juce::Component*> { &low, &high, &keys, &octave, &semitones, &pedal, &edit, &remove }) addAndMakeVisible (x);
+        for (auto* b : { &keys, &edit, &remove }) b->setWantsKeyboardFocus (false);
+        low.onStep = [&p] (int by) { p.setRange (juce::jmin (p.lowKey() + by, p.highKey()), p.highKey()); };
+        high.onStep = [&p] (int by) { p.setRange (p.lowKey(), juce::jmax (p.highKey() + by, p.lowKey())); };
+        keys.onClick = [&v] { v.learn (! v.isLearning); };
+        edit.onClick = [&v, &p] { if (v.onEdit) v.onEdit (p); };
+        remove.onClick = [&v, &p] { if (v.onRemove) v.onRemove (p); };
     }
 
     Part& part;
 
+    void showLearning (int step) // 0 idle, 1 wants the lowest key, 2 the highest
+    {
+        keys.setButtonText (step == 0 ? "Set by playing" : step == 1 ? "Play lowest" : "Play highest");
+        keys.setColour (juce::TextButton::textColourOffId, step == 0 ? theme::text : colour);
+    }
+    void allowRemoving (bool b) { remove.setEnabled (b); }
+
     void paint (juce::Graphics& g) override
     {
-        g.setColour (theme::dim);
-        g.setFont (theme::body (14.5f, view.selected == &part));
-        g.drawText (part.soundName, 10, 0, (int) view.keys.span (21, 21).getStart() - 18, getHeight(), juce::Justification::centredLeft);
+        auto r = getLocalBounds().toFloat();
+        g.setColour (theme::panel);
+        g.fillRoundedRectangle (r, theme::corner);
+        g.setColour (colour);
+        g.fillRoundedRectangle (r.removeFromLeft (5.0f), 2.0f);
+        g.setColour (theme::text);
+        g.setFont (theme::body (18.0f, true));
+        g.drawText (part.soundName, 18, 0, low.getX() - 28, getHeight(), juce::Justification::centredLeft);
+    }
 
-        const auto r = bar();
-        g.setColour (colour.withAlpha (part.param ("mute").isOn() ? 0.25f : isMouseOver() ? 0.95f : 0.8f));
-        g.fillRoundedRectangle (r, 5.0f);
-        g.setColour (theme::background.withAlpha (0.45f));
-        for (auto x : { r.getX() + 5.0f, r.getRight() - 7.0f })
-            g.fillRoundedRectangle (x, r.getCentreY() - r.getHeight() * 0.28f, 2.0f, r.getHeight() * 0.56f, 1.0f);
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10);
+        const auto button = [&] (juce::Component& c, int w) { c.setBounds (r.removeFromRight (w).removeFromBottom (30)); r.removeFromRight (8); };
+        const auto stepper = [&] (juce::Component& c, int w) { c.setBounds (r.removeFromRight (w)); r.removeFromRight (8); };
+        button (remove, 82);
+        button (edit, 82);
+        r.removeFromRight (10);
+        button (pedal, 84);
+        stepper (semitones, 112);
+        stepper (octave, 112);
+        r.removeFromRight (10);
+        button (keys, 124);
+        stepper (high, 142);
+        stepper (low, 142);
+    }
 
-        g.setColour (theme::background);
-        g.setFont (theme::label (14.5f, true));
-        const auto text = r.reduced (12.0f, 0.0f);
-        if (r.getWidth() > 70.0f)
+private:
+    juce::Colour colour;
+    Stepper low, high, octave, semitones;
+    Switch pedal;
+    juce::TextButton keys { "Set by playing" }, edit { "Sound" }, remove { "Remove" };
+};
+
+//==============================================================================
+/** A bar for every part. The first row is the one next to the keys. */
+class SplitView::Map final : public juce::Component
+{
+public:
+    explicit Map (SplitView& v) : view (v)
+    {
+        setComponentID ("key map");
+        setTitle ("Key ranges");
+    }
+
+    bool shows (const std::vector<Part*>& p) const { return p == parts; }
+
+    void show (const std::vector<Part*>& p)
+    {
+        parts = p;
+        held = nullptr;
+        std::vector<Param*> watched;
+        for (auto* x : parts) for (auto* id : { "low", "high", "mute" }) watched.push_back (&x->param (id));
+        watcher = std::make_unique<ParamWatcher> (std::move (watched), [this] { if (held == nullptr) arrange(); repaint(); });
+        arrange();
+    }
+
+    void arrange()
+    {
+        rows = view.song.current().keysplit.rows();
+        if (rows.size() != parts.size()) return; // about to be told of other parts
+        numRows = rows.empty() ? 1 : 1 + *std::max_element (rows.begin(), rows.end());
+        const auto space = view.view.getHeight();
+        if (space <= 0) return;
+        rowHeight = juce::jlimit (26, 44, space / numRows);
+        const auto wasAtKeys = view.view.getViewPositionY() >= getHeight() - space;
+        setSize (view.getWidth(), juce::jmax (space, numRows * rowHeight));
+        if (wasAtKeys) view.view.setViewPosition (0, getHeight() - space);
+        repaint();
+    }
+
+    void bringIntoView (const Part* p)
+    {
+        for (size_t i = 0; i < parts.size(); ++i)
         {
-            g.drawText (part.param ("low").text(), text, juce::Justification::centredLeft);
-            g.drawText (part.param ("high").text(), text, juce::Justification::centredRight);
+            if (parts[i] != p) continue;
+            const auto r = bar (i).getSmallestIntegerContainer();
+            const auto from = view.view.getViewPositionY(), space = view.view.getViewHeight();
+            if (r.getY() < from)                    view.view.setViewPosition (0, r.getY());
+            else if (r.getBottom() > from + space)  view.view.setViewPosition (0, r.getBottom() - space);
+        }
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (theme::panel);
+        const auto all = view.keys.span (21, 108);
+        g.fillRoundedRectangle ({ all.getStart(), 0.0f, all.getLength(), (float) getHeight() }, theme::corner);
+        g.setColour (theme::line.withAlpha (0.6f));
+        for (int c = 24; c <= 108; c += 12) g.drawVerticalLine ((int) view.keys.span (c, c).getStart(), 0.0f, (float) getHeight());
+
+        if (const auto deep = view.song.current().keysplit.deepestLayer(); deep > 16)
+        {
+            g.setColour (theme::danger);
+            g.setFont (theme::label (15.0f, true));
+            g.drawText ("One key plays " + juce::String (deep) + " sounds at once, which may be too much for this computer",
+                        (int) all.getStart() + 12, view.view.getViewPositionY() + 6, (int) all.getLength() - 24, 20, juce::Justification::topRight);
+        }
+
+        std::vector<int> inRow ((size_t) numRows);
+        for (auto r : rows) ++inRow[(size_t) r];
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            const auto& p = *parts[i];
+            const auto r = bar (i);
+            if (! g.getClipBounds().toFloat().intersects (r.withX (0.0f).withWidth ((float) getWidth()))) continue;
+            const auto chosen = view.selected == &p, over = hovered == (int) i;
+            const auto isAlone = inRow[(size_t) rows[i]] == 1;
+            if (isAlone)
+            {
+                g.setColour (chosen ? theme::text : theme::dim);
+                g.setFont (theme::body (14.5f, chosen));
+                g.drawText (p.soundName, 10, (int) r.getY(), (int) all.getStart() - 18, (int) r.getHeight(), juce::Justification::centredLeft);
+            }
+
+            g.setColour (theme::part ((int) i).withAlpha (p.param ("mute").isOn() ? 0.25f : chosen || over ? 0.95f : 0.75f));
+            g.fillRoundedRectangle (r, 5.0f);
+            if (chosen)
+            {
+                g.setColour (theme::text);
+                g.drawRoundedRectangle (r.reduced (1.0f), 4.5f, 2.0f);
+            }
+            if (r.getWidth() < 30.0f) continue;
+            g.setColour (theme::background.withAlpha (0.45f));
+            for (auto x : { r.getX() + 5.0f, r.getRight() - 7.0f })
+                g.fillRoundedRectangle (x, r.getCentreY() - r.getHeight() * 0.28f, 2.0f, r.getHeight() * 0.56f, 1.0f);
+
+            g.setColour (theme::background);
+            g.setFont (theme::label (14.5f, true));
+            auto text = r.reduced (12.0f, 0.0f);
+            if (text.getWidth() > 60.0f)
+            {
+                g.drawText (p.param ("low").text(), text.removeFromLeft (46.0f), juce::Justification::centredLeft);
+                if (text.getWidth() > 40.0f) g.drawText (p.param ("high").text(), text.removeFromRight (46.0f), juce::Justification::centredRight);
+            }
+            if (! isAlone && text.getWidth() > 50.0f) g.drawText (p.soundName, text, juce::Justification::centred);
         }
     }
 
     void mouseMove (const juce::MouseEvent& e) override
     {
-        setMouseCursor (gripAt (e.position.x) == Grip::middle ? juce::MouseCursor::DraggingHandCursor
-                                                             : juce::MouseCursor::LeftRightResizeCursor);
+        const auto [i, grip] = find (e.position);
+        if (hovered != i) { hovered = i; repaint(); }
+        setMouseCursor (i < 0 ? juce::MouseCursor::NormalCursor : grip == Grip::middle ? juce::MouseCursor::DraggingHandCursor : juce::MouseCursor::LeftRightResizeCursor);
     }
+    void mouseExit (const juce::MouseEvent&) override { hovered = -1; repaint(); }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
-        if (view.onSelect) view.onSelect (part);
-        grip = gripAt (e.position.x);
-        startLow = part.lowKey();
-        startHigh = part.highKey();
+        const auto [i, g] = find (e.position);
+        setViewportIgnoreDragFlag (i >= 0); // a finger beside the bars scrolls
+        if (i < 0) return;
+        auto* p = parts[(size_t) i];
+        if (view.onSelect) view.onSelect (*p);
+        held = p;
+        grip = g;
+        startLow = p->lowKey();
+        startHigh = p->highKey();
         startKey = view.keys.keyAt (e.position.x);
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        if (held == nullptr) return;
         const auto key = view.keys.keyAt (e.position.x);
         // The outermost keys stand for everything beyond them, as some controllers go further
         const auto open = [] (int k) { return k <= 21 ? 0 : k >= 108 ? 127 : k; };
-        if (grip == Grip::low)       part.setRange (juce::jmin (open (key), startHigh), startHigh);
-        else if (grip == Grip::high) part.setRange (startLow, juce::jmax (open (key), startLow));
-        else if (grip == Grip::middle)
+        if (grip == Grip::low)       held->setRange (juce::jmin (open (key), startHigh), startHigh);
+        else if (grip == Grip::high) held->setRange (startLow, juce::jmax (open (key), startLow));
+        else
         {
             const auto by = juce::jlimit (-startLow, 127 - startHigh, key - startKey);
-            part.setRange (startLow + by, startHigh + by);
+            held->setRange (startLow + by, startHigh + by);
         }
     }
 
-private:
-    enum class Grip { none, low, high, middle };
-
-    juce::Rectangle<float> bar() const
+    void mouseUp (const juce::MouseEvent&) override
     {
-        const auto s = view.keys.span (part.lowKey(), part.highKey());
-        return { s.getStart(), 2.0f, juce::jmax (6.0f, s.getLength()), (float) getHeight() - 4.0f };
+        if (held == nullptr) return;
+        const auto* p = held;
+        held = nullptr; // only now may it move to another row
+        arrange();
+        bringIntoView (p);
     }
 
-    Grip gripAt (float x) const
+private:
+    enum class Grip { low, high, middle };
+
+    juce::Rectangle<float> bar (size_t i) const
     {
-        const auto r = bar();
-        if (x < r.getX() - 16.0f || x > r.getRight() + 16.0f) return Grip::none;
+        const auto s = view.keys.span (parts[i]->lowKey(), parts[i]->highKey());
+        return { s.getStart() + 0.5f, (float) (getHeight() - (rows[i] + 1) * rowHeight) + 2.0f, juce::jmax (6.0f, s.getLength() - 1.0f), (float) rowHeight - 4.0f };
+    }
+
+    /** The bar there, or the nearest within a finger's reach, and what part of it. */
+    std::pair<int, Grip> find (juce::Point<float> at) const
+    {
+        int best = -1;
+        auto nearest = 16.0f;
+        for (size_t i = 0; i < parts.size(); ++i)
+        {
+            const auto r = bar (i);
+            if (at.y < r.getY() - 2.0f || at.y >= r.getBottom() + 2.0f) continue;
+            const auto away = juce::jmax (r.getX() - at.x, at.x - r.getRight(), 0.0f);
+            if (away < nearest || (away == nearest && parts[i] == view.selected)) { best = (int) i; nearest = away; }
+        }
+        if (best < 0) return { -1, Grip::middle };
+        const auto r = bar ((size_t) best);
         const auto reach = juce::jmin (22.0f, r.getWidth() * 0.3f); // wide enough for a finger
-        return x < r.getX() + reach ? Grip::low : x > r.getRight() - reach ? Grip::high : Grip::middle;
+        return { best, at.x < r.getX() + reach ? Grip::low : at.x > r.getRight() - reach ? Grip::high : Grip::middle };
     }
 
     SplitView& view;
-    juce::Colour colour;
-    ParamWatcher watcher;
-    Grip grip = Grip::none;
+    std::vector<Part*> parts;
+    std::vector<int> rows;
+    int numRows = 1, rowHeight = 40, hovered = -1;
+    std::unique_ptr<ParamWatcher> watcher;
+    Part* held = nullptr;
+    Grip grip = Grip::middle;
     int startLow = 0, startHigh = 127, startKey = 60;
 };
 
 //==============================================================================
-class SplitView::Strip final : public juce::Component
+SplitView::SplitView (Song& k, AudioHost& h, KeyMap m) : song (k), host (h), keys (std::move (m)), map (std::make_unique<Map> (*this))
 {
-public:
-    Strip (SplitView& v, Part& p, juce::Colour c)
-        : part (p), view (v), colour (c), fader (p.param ("level"), c), pan (p.param ("pan"), "Pan", c),
-          octave (p.param ("octave"), "Octave"), semitones (p.param ("semitones"), "Semitones"),
-          mute (p.param ("mute"), "Mute", theme::danger), solo (p.param ("solo"), "Solo", c),
-          pedal (p.param ("pedal"), "Pedal", c)
-    {
-        for (auto* x : std::initializer_list<juce::Component*> { &fader, &pan, &octave, &semitones, &mute, &solo, &pedal, &keys, &edit, &remove })
-            addAndMakeVisible (x);
-        for (auto* b : { &keys, &edit, &remove }) b->setWantsKeyboardFocus (false);
-        keys.onClick = [this] { view.learn (view.learning == &part ? nullptr : &part); };
-        edit.onClick = [this] { if (view.onEdit) view.onEdit (part); };
-        remove.onClick = [this] { if (view.onRemove) view.onRemove (part); };
-        remove.setTitle ("Remove " + p.soundName);
-        remove.setVisible (v.song.current().keysplit.parts().size() > 1);
-    }
-
-    Part& part;
-    Fader& levelFader() { return fader; }
-
-    void showLearning (int step) // 0 idle, 1 wants the lowest key, 2 the highest
-    {
-        keys.setButtonText (step == 0 ? "Set keys" : step == 1 ? "Play lowest" : "Play highest");
-        keys.setColour (juce::TextButton::textColourOffId, step == 0 ? theme::text : colour);
-    }
-
-    void mouseDown (const juce::MouseEvent&) override { if (view.onSelect) view.onSelect (part); }
-
-    void paint (juce::Graphics& g) override
-    {
-        const auto r = getLocalBounds().toFloat();
-        g.setColour (theme::panel);
-        g.fillRoundedRectangle (r, theme::corner);
-        g.setColour (colour);
-        g.fillRoundedRectangle (r.withHeight (4.0f), 2.0f);
-        if (view.selected == &part) g.drawRoundedRectangle (r.reduced (1.0f), theme::corner, 1.6f);
-        g.setColour (theme::text);
-        g.setFont (theme::body (15.0f, true));
-        g.drawText (part.soundName, 10, 8, getWidth() - (remove.isVisible() ? 42 : 18), 26, juce::Justification::centredLeft);
-    }
-
-    void resized() override
-    {
-        auto r = getLocalBounds().reduced (8);
-        auto top = r.removeFromTop (26);
-        remove.setBounds (top.removeFromRight (26));
-        r.removeFromTop (4);
-        auto row = r.removeFromBottom (30);
-        edit.setBounds (row.removeFromLeft (row.getWidth() / 2 - 2));
-        keys.setBounds (row.withTrimmedLeft (4));
-        r.removeFromBottom (5);
-        row = r.removeFromBottom (30);
-        const auto w = row.getWidth() / 3;
-        mute.setBounds (row.removeFromLeft (w).withTrimmedRight (3));
-        solo.setBounds (row.removeFromLeft (w).withTrimmedRight (3));
-        pedal.setBounds (row);
-        r.removeFromBottom (6);
-        fader.setBounds (r.removeFromLeft (juce::jmin (64, r.getWidth() * 2 / 5)));
-        r.removeFromLeft (4);
-        r = r.withSizeKeepingCentre (r.getWidth(), juce::jmin (r.getHeight(), 176));
-        pan.setBounds (r.removeFromTop (Knob::height));
-        r.removeFromTop (4);
-        octave.setBounds (r.removeFromTop (44));
-        r.removeFromTop (6);
-        semitones.setBounds (r.removeFromTop (44));
-    }
-
-private:
-    SplitView& view;
-    juce::Colour colour;
-    Fader fader;
-    Knob pan;
-    Stepper octave, semitones;
-    Switch mute, solo, pedal;
-    juce::TextButton keys { "Set keys" }, edit { "Sound" }, remove { "x" };
-};
-
-//==============================================================================
-SplitView::SplitView (Song& k, AudioHost& h, KeyMap m) : song (k), host (h), keys (std::move (m)) { startTimerHz (30); }
+    view.setViewedComponent (map.get(), false);
+    view.setScrollBarsShown (true, false);
+    view.setScrollBarThickness (8);
+    view.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::nonHover);
+    view.setWantsKeyboardFocus (false);
+    addAndMakeVisible (view);
+    startTimerHz (30);
+}
 SplitView::~SplitView() = default;
 
 void SplitView::update (Part* s)
 {
     const auto& parts = song.current().keysplit.parts();
-    auto same = strips.size() == parts.size();
-    for (size_t i = 0; same && i < parts.size(); ++i) same = &strips[i]->part == parts[i];
-
+    const auto isOther = selected != s || ! map->shows (parts);
     selected = s;
-    if (! same)
+    if (! map->shows (parts)) map->show (parts);
+    if (isOther)
     {
-        learn (nullptr);
-        lanes.clear();
-        strips.clear();
+        details.reset();
         for (size_t i = 0; i < parts.size(); ++i)
-        {
-            lanes.push_back (std::make_unique<Lane> (*this, *parts[i], theme::part ((int) i)));
-            strips.push_back (std::make_unique<Strip> (*this, *parts[i], theme::part ((int) i)));
-            addAndMakeVisible (*lanes.back());
-            addAndMakeVisible (*strips.back());
-        }
+            if (parts[i] == s) details = std::make_unique<Details> (*this, *s, theme::part ((int) i));
+        if (details != nullptr) addAndMakeVisible (*details);
+        learn (false);
         resized();
+        map->bringIntoView (s);
     }
-    for (auto& l : lanes) l->repaint();
-    for (auto& x : strips) x->repaint();
+    if (details != nullptr) { details->allowRemoving (parts.size() > 1); details->repaint(); }
+    map->repaint();
 }
 
-void SplitView::learn (Part* p)
+void SplitView::learn (bool b)
 {
-    learning = p;
+    isLearning = b;
     learnedFirst = -1;
-    host.lastNote = -1;
-    for (auto& s : strips) s->showLearning (&s->part == p ? 1 : 0);
+    if (b) host.lastNote = -1;
+    if (details != nullptr) details->showLearning (b ? 1 : 0);
 }
 
 void SplitView::timerCallback()
 {
-    for (auto& s : strips) s->levelFader().showLevel (s->part.takePeak());
-
-    if (learning == nullptr) return;
+    if (isLearning && ! isVisible()) learn (false);
+    if (! isLearning || details == nullptr) return;
     const auto note = host.lastNote.exchange (-1);
     if (note < 0) return;
     if (learnedFirst < 0)
     {
         learnedFirst = note;
-        for (auto& s : strips) if (&s->part == learning) s->showLearning (2);
+        details->showLearning (2);
         return;
     }
-    learning->setRange (learnedFirst, note);
-    learn (nullptr);
+    details->part.setRange (learnedFirst, note);
+    learn (false);
 }
 
 void SplitView::resized()
 {
-    if (lanes.empty()) return;
     auto r = getLocalBounds();
-    const auto n = (int) lanes.size();
-    const auto laneHeight = juce::jlimit (22, 40, 200 / n);
-    auto area = r.removeFromBottom (laneHeight * n);
-    for (auto& l : lanes) l->setBounds (area.removeFromTop (laneHeight));
-    r.removeFromBottom (10);
-
-    r = r.withTop (juce::jmax (r.getY(), r.getBottom() - 400));
-    const auto w = juce::jmin (190, r.getWidth() / n);
-    for (auto& s : strips) s->setBounds (r.removeFromLeft (w).withTrimmedRight (8));
-}
-
-void SplitView::paint (juce::Graphics& g)
-{
-    if (lanes.empty()) return;
-    const auto top = (float) lanes.front()->getY(), bottom = (float) getHeight();
-    g.setColour (theme::panel);
-    const auto all = keys.span (21, 108);
-    g.fillRoundedRectangle ({ all.getStart(), top, all.getLength(), bottom - top }, theme::corner);
-    g.setColour (theme::line.withAlpha (0.6f));
-    for (int c = 24; c <= 108; c += 12)
-        g.drawVerticalLine ((int) keys.span (c, c).getStart(), top, bottom);
+    const auto top = r.removeFromTop (Details::height);
+    if (details != nullptr) details->setBounds (top);
+    r.removeFromTop (8);
+    view.setBounds (r);
+    map->arrange();
 }
 
 } // namespace ek

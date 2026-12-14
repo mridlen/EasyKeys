@@ -5,9 +5,13 @@
 #include "InputPanel.h"
 #include "KeyboardBar.h"
 #include "LayoutBar.h"
+#include "LearnView.h"
 #include "ModulePanel.h"
+#include "PlayerPanel.h"
+#include "PartMixer.h"
 #include "PartTabs.h"
 #include "PatchBrowser.h"
+#include "SamplePacksView.h"
 #include "SongMixer.h"
 #include "SplitView.h"
 #include "TopBar.h"
@@ -35,25 +39,27 @@ public:
     void playInstrument (const juce::String& name); // with the sound it last had
     void show (Module&, int page = 0);
     void select (Part&);
-    enum class Screen { sound, keysplit, mixer };
+    enum class Screen { sound, keysplit, parts, mixer }; // the mixer is the whole song's, and parts that of the layout
     void showScreen (Screen);
     void showSplit (bool b) { showScreen (b ? Screen::keysplit : Screen::sound); }
     AudioInput* addInput (AudioInput::Kind);
     void edit (AudioInput&); // shows its effects
     void removeInput (AudioInput&);
     Part* addPart (PartTabs::NewPart);
+    void dividePart (int pieces);
     void setTrack (const juce::File&); // none to remove it
     void selectLayout (int index);
     Layout* addLayout (bool copyCurrent);
     Part& selectedPart() const { return *part; }
     void setAudioProblem (juce::String p) { topBar.setProblem (std::move (p)); }
     void saveSession();
+    LearnView& learning() { return learnView; }
 
 private:
     void timerCallback() override; // for saving
-    struct Follower final : juce::Timer // for layouts switched from the keyboard
+    struct Follower final : juce::Timer // for what is done on the keyboard
     {
-        explicit Follower (std::function<void()> f) : call (std::move (f)) { startTimerHz (30); }
+        explicit Follower (std::function<void()> f, int hz = 30) : call (std::move (f)) { startTimerHz (hz); }
         void timerCallback() override { call(); }
         std::function<void()> call;
     };
@@ -79,10 +85,20 @@ private:
     void later (std::function<void (MainView&)>); // for buttons that delete themselves by what they do
     void showAudioSettings();
     void showCredits();
+    void showSamplePacks();
+    void samplePacksChanged();
     void importCartridges();
     void chooseTrack();
     void trackChanged();
     void restoreSession();
+    void followControllers();
+    void offerToLearn (juce::Component&);
+    struct RightClicks final : juce::MouseListener
+    {
+        explicit RightClicks (MainView& v) : view (v) {}
+        void mouseDown (const juce::MouseEvent&) override;
+        MainView& view;
+    };
 
     LookAndFeel look;
     Song& song;
@@ -98,9 +114,10 @@ private:
     LayoutBar layouts;
     PartTabs tabs;
     std::unique_ptr<ChainStrip> strip;
-    std::unique_ptr<ModulePanel> panel;
+    std::unique_ptr<juce::Component> panel;
     KeyboardBar keyboard;
     SplitView splitView;
+    PartMixer partMixer;
     SongMixer mixer;
     TrackBar trackBar;
     std::unique_ptr<InputPanel> inputPanel;
@@ -112,8 +129,11 @@ private:
     juce::StringArray menuSongs;
     std::unique_ptr<juce::AlertWindow> dialog;
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Component::SafePointer<juce::DialogWindow> audioDialog, creditsDialog;
-    std::unique_ptr<Follower> follower;
+    SampleDownloads downloads; // they go on when the window is closed
+    juce::Component::SafePointer<juce::DialogWindow> audioDialog, creditsDialog, packsDialog;
+    LearnView learnView;
+    RightClicks rightClicks { *this };
+    std::unique_ptr<Follower> follower, controllers;
 };
 
 } // namespace ek

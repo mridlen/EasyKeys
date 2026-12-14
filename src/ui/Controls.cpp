@@ -21,7 +21,7 @@ static int textWidth (const juce::Font& f, const juce::String& s)
 
 //==============================================================================
 Knob::Knob (Param& p, juce::String n, juce::Colour c)
-    : Slider (RotaryVerticalDrag, NoTextBox), param (p), name (std::move (n)), accent (c),
+    : ParamSlider (RotaryVerticalDrag, NoTextBox), param (p), name (std::move (n)), accent (c),
       watcher ({ &p }, [this] { setValue (param.get(), juce::dontSendNotification); repaint(); })
 {
     const auto steps = p.spec.steps;
@@ -60,6 +60,12 @@ void Knob::paint (juce::Graphics& g)
     arc (from, to, theme::background);
     if (std::abs (angle - origin) > 0.02f)
         arc (origin, angle, accent);
+
+    if (const auto at = strayController (param); at >= 0.0f)
+    {
+        g.setColour (theme::amber);
+        g.fillEllipse (juce::Rectangle<float> (6.0f, 6.0f).withCentre (centre.getPointOnCircumference (radius - 2.0f, from + at * (to - from))));
+    }
 
     const auto cap = dial.reduced (7.5f);
     g.setGradientFill ({ theme::line.brighter (touched ? 0.22f : 0.08f), cap.getCentreX(), cap.getY(),
@@ -165,7 +171,7 @@ void Selector::resized() { if (menu) menu->setBounds (optionArea()); }
 void Selector::mouseDown (const juce::MouseEvent& e)
 {
     const auto area = optionArea();
-    if (! menu && area.contains (e.getPosition()))
+    if (! menu && ! e.mods.isPopupMenu() && area.contains (e.getPosition()))
         param.set (valueAt (juce::jlimit (0, param.spec.steps - 1, (e.x - area.getX()) * param.spec.steps / area.getWidth())));
 }
 

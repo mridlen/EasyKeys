@@ -128,24 +128,35 @@ void KeyboardBar::updateParts()
 {
     std::vector<Param*> ranges;
     for (auto* p : song.current().keysplit.parts()) { ranges.push_back (&p->param ("low")); ranges.push_back (&p->param ("high")); }
-    watcher = std::make_unique<ParamWatcher> (std::move (ranges), [this] { repaint(); });
+    watcher = std::make_unique<ParamWatcher> (std::move (ranges), [this] { resized(); repaint(); });
     resized();
     repaint();
 }
 
 juce::Range<float> KeyboardBar::keySpan (int lowKey, int highKey) const
 {
+    // As at the height of the black keys, where every key has a place of its own
     const auto x = (float) keys->getX();
-    return { x + keys->getRectangleForKey (juce::jlimit (21, 108, lowKey)).getX(),
-             x + keys->getRectangleForKey (juce::jlimit (21, 108, highKey)).getRight() };
+    lowKey = juce::jlimit (21, 108, lowKey);
+    highKey = juce::jlimit (21, 108, highKey);
+    const auto isBlack = [] (int k) { return k >= 21 && k <= 108 && juce::MidiMessage::isMidiNoteBlack (k); };
+    return { x + (! isBlack (lowKey) && isBlack (lowKey - 1) ? keys->getRectangleForKey (lowKey - 1).getRight() : keys->getRectangleForKey (lowKey).getX()),
+             x + (! isBlack (highKey) && isBlack (highKey + 1) ? keys->getRectangleForKey (highKey + 1).getX() : keys->getRectangleForKey (highKey).getRight()) };
 }
 
 int KeyboardBar::keyAt (float x) const
 {
-    // At the height of the black keys, so that those can be reached too
+    // As at the height of the black keys, so that those can be reached too
     const auto inside = juce::jlimit (0.5f, (float) keys->getWidth() - 0.5f, x - (float) keys->getX());
-    const auto note = keys->getNoteAndVelocityAtPosition ({ inside, 4.0f }).note;
-    return note >= 0 ? note : 60;
+    auto found = 60;
+    for (int note = 21; note <= 108; ++note)
+    {
+        const auto r = keys->getRectangleForKey (note);
+        if (inside < r.getX() || inside >= r.getRight()) continue;
+        found = note;
+        if (juce::MidiMessage::isMidiNoteBlack (note)) break;
+    }
+    return found;
 }
 
 KeyboardBar::~KeyboardBar() = default;
@@ -167,9 +178,11 @@ void KeyboardBar::resized()
     pedal = r.removeFromLeft (52);
     r.removeFromLeft (6);
 
-    // With several parts, a stripe for each one shows its keys
-    const auto n = (int) song.current().keysplit.parts().size();
-    zones = r.removeFromTop (n > 1 ? n * (n > 4 ? 4 : 6) + 2 : 0);
+    // With several parts, a stripe for each one shows its keys. Of a great many layers only the
+    // first few, or there would be no room for the keys themselves.
+    rows = song.current().keysplit.rows();
+    numRows = rows.size() < 2 ? 0 : juce::jmin (8, 1 + *std::max_element (rows.begin(), rows.end()));
+    zones = r.removeFromTop (numRows == 0 ? 0 : numRows * (numRows > 4 ? 4 : 6) + 2);
     keys->setBounds (r);
 }
 
@@ -179,12 +192,13 @@ void KeyboardBar::paint (juce::Graphics& g)
     g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::corner);
 
     const auto& parts = song.current().keysplit.parts();
-    for (size_t i = 0; ! zones.isEmpty() && i < parts.size(); ++i)
+    for (size_t i = 0; numRows > 0 && i < juce::jmin (rows.size(), parts.size()); ++i)
     {
-        const auto h = (float) (zones.getHeight() - 2) / (float) parts.size();
+        if (rows[i] >= numRows) continue;
+        const auto h = (float) (zones.getHeight() - 2) / (float) numRows;
         const auto s = keySpan (parts[i]->lowKey(), parts[i]->highKey());
         g.setColour (theme::part ((int) i));
-        g.fillRoundedRectangle (s.getStart() + 1.0f, (float) zones.getY() + h * (float) i, s.getLength() - 2.0f, h - 1.5f, 1.5f);
+        g.fillRoundedRectangle (s.getStart() + 1.0f, (float) zones.getY() + h * (float) (numRows - 1 - rows[i]), s.getLength() - 2.0f, h - 1.5f, 1.5f);
     }
 
     auto p = pedal;

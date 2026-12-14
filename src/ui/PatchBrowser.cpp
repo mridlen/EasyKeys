@@ -1,4 +1,5 @@
 #include "PatchBrowser.h"
+#include "../library/SamplePacks.h"
 
 namespace ek
 {
@@ -81,6 +82,9 @@ PatchBrowser::PatchBrowser (PatchLibrary& l) : library (l)
     list.getViewport()->setScrollBarThickness (9);
     list.getViewport()->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::nonHover);
     addAndMakeVisible (list);
+    download.setWantsKeyboardFocus (false);
+    download.onClick = [this] { if (onDownload) onDownload(); };
+    addChildComponent (download);
     refresh();
 }
 
@@ -93,6 +97,13 @@ void PatchBrowser::refresh()
     instruments.addItemList (library.instruments(), 2);
     const auto i = library.instruments().indexOf (chosen);
     instruments.addSeparator();
+    auto id = downloadId;
+    auto anyMissing = false;
+    for (const auto& p : SamplePack::all())
+        if (! p.isInstalled()) { instruments.addItem (p.name + " (download)", ++id); anyMissing = true; }
+    instruments.addItem ("Downloaded instruments...", downloadId);
+    download.setVisible (anyMissing);
+    resized();
     instruments.addItem ("Import DX7 sounds...", importId);
     chosenId = i >= 0 ? i + 2 : 1;
     instruments.setSelectedId (chosenId, juce::dontSendNotification);
@@ -106,10 +117,10 @@ bool PatchBrowser::lists (int entry) const
 
 void PatchBrowser::chooseInstrument()
 {
-    if (instruments.getSelectedId() == importId) // an action, not a choice
+    if (const auto id = instruments.getSelectedId(); id >= importId) // an action, not a choice
     {
         instruments.setSelectedId (chosenId, juce::dontSendNotification);
-        if (onImport) onImport();
+        if (auto& act = id == importId ? onImport : onDownload) act();
         return;
     }
     chosenId = instruments.getSelectedId();
@@ -243,6 +254,11 @@ void PatchBrowser::resized()
     r.removeFromTop (6);
     search.setBounds (r.removeFromTop (34));
     r.removeFromTop (6);
+    if (download.isVisible())
+    {
+        download.setBounds (r.removeFromBottom (34));
+        r.removeFromBottom (6);
+    }
     list.setBounds (r);
     scrollToCurrent();
 }

@@ -41,6 +41,7 @@ class Song final
 {
 public:
     static constexpr int maxLayouts = 16, maxInputs = 4;
+    int maxSounds = 256; // in all of them together, at nearly 4 MB each. Tests make do with fewer.
 
     Song();
 
@@ -52,6 +53,8 @@ public:
         is only seen here after sync(), so this never changes in the middle of something. */
     Layout& current() const noexcept { return *shown; }
     int indexOf (const Layout&) const;
+    int room() const; // how many more sounds fit
+    int numLoaded() const; // layouts in memory, with those that are still ringing out
     bool sync(); // true if the keyboard has switched. Call often; also frees what has faded out.
 
     void select (Layout&);
@@ -76,6 +79,10 @@ public:
 
     Param keysLevel { Param::fader ("keys", "Keys") }; // every layout
     float takeKeysPeak() { return keysPeak.exchange (0.0f); }
+
+    /** Everything that a controller on the player's keyboard may move at this moment: the mixer, the
+        inputs, and the sounds of the current layout but not of the others. Message thread. */
+    void forEachControl (const std::function<void (Param&)>&) const;
 
     /** Clears the buffer and fills it with the mix. MIDI program changes pick a layout by its
         position. Audio thread. */

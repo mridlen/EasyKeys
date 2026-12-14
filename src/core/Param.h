@@ -50,13 +50,42 @@ public:
     void reset()                       { set (spec.defaultValue); }
 
     float getValue() const override                         { return get(); }
-    void setValue (float v) override                        { value.store (v, std::memory_order_relaxed); }
+    void setValue (float v) override
+    {
+        value.store (v, std::memory_order_relaxed);
+        if (changes != nullptr) changes->fetch_add (1, std::memory_order_release);
+    }
     float getDefaultValue() const override                  { return spec.defaultValue; }
     juce::String getText (float v, int) const override      { return spec.toText (v); }
     float getValueForText (const juce::String&) const override;
     int getNumSteps() const override;
     bool isDiscrete() const override                        { return spec.kind != Kind::continuous; }
     bool isBoolean() const override                         { return spec.kind == Kind::toggle && spec.steps == 2; }
+
+    /** What moves it on the player's keyboard. Message thread, like everything to do with it. */
+    struct Learned
+    {
+        int code = -1;           // see codeOf(), -1 for nothing
+        bool isLatching = false; // a button that says itself whether it is on, rather than one for each press
+        float at = -1.0f;        // where the controller is, if that is known
+        float given = -1.0f;     // what it was last set to by it
+        bool isCaught = false;   // it has passed the value, and so can move it without a jump
+    };
+    Learned learned;
+
+    static constexpr int masterVolume = 128; // not a controller, but some volume sliders send it
+    static int codeOf (int channel, int controller) { return channel * 256 + controller; }
+    static int codeOf (const juce::MidiMessage&, float& value); // -1 if it isn't from a slider, knob or button
+    static juce::String nameOfController (int code);
+
+    void learn (int code);
+    void forget() { if (learned.code >= 0) learn (-1); }
+    void follow (float controller); // 0 to 1
+
+    void saveLearned (juce::XmlElement&, const juce::String& attribute) const; // only if there is something
+    void loadLearned (const juce::XmlElement&, const juce::String& attribute);
+
+    std::atomic<juce::uint32>* changes = nullptr; // counted there, if anywhere. Set before it is used.
 
 private:
     std::atomic<float> value;

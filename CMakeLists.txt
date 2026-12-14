@@ -37,23 +37,23 @@ add_custom_command(OUTPUT ${PATCH_ZIP}
 juce_add_binary_data(easykeys_resources NAMESPACE Resources HEADER_NAME Resources.h SOURCES
     resources/fonts/Barlow-Medium.ttf resources/fonts/Barlow-SemiBold.ttf
     resources/fonts/BarlowCondensed-Medium.ttf resources/fonts/BarlowCondensed-SemiBold.ttf
-    ${PATCH_ZIP} CREDITS.md)
+    ${PATCH_ZIP} CREDITS.md resources/sample-packs.txt)
 set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---- Everything except main() ----------------------------------------------
 add_library(easykeys_core STATIC
     src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp
     src/core/AudioInput.cpp src/core/BackingTrack.cpp src/core/Song.cpp src/core/Crew.cpp src/core/Urgency.cpp
-    src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/Samples.cpp
+    src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
     src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/Wavetables.cpp
     src/effects/Effects.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp
-    src/library/PatchLibrary.cpp src/library/SongLibrary.cpp
+    src/library/PatchLibrary.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp
     src/app/AudioHost.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
-    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/PartTabs.cpp src/ui/SplitView.cpp
+    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp
     src/ui/SongMixer.cpp src/ui/InputPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp
     third_party/mts-esp/libMTSClient.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc
@@ -64,7 +64,7 @@ add_library(easykeys_core STATIC
 # and only include paths and definitions are passed on to the executables.
 target_link_libraries(easykeys_core
     PRIVATE easykeys_resources
-        juce::juce_audio_utils juce::juce_dsp juce::juce_gui_extra
+        juce::juce_audio_utils juce::juce_cryptography juce::juce_dsp juce::juce_gui_extra
     PUBLIC juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
 target_compile_definitions(easykeys_core PUBLIC
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1

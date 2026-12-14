@@ -3,7 +3,15 @@
 namespace ek
 {
 
-AudioHost::AudioHost (Song& s) : song (s)
+static Param::Spec mainVolumeSpec()
+{
+    auto s = Param::percent ("main", "Main volume", AudioHost::positionOf (0.8f));
+    s.toNatural = [] (float n) { return std::pow (n, 1.0f / 0.6f); };
+    s.toText = [f = s.toNatural] (float n) { return n <= 0.0f ? juce::String ("Silent") : juce::String (juce::Decibels::gainToDecibels (f (n)), 1) + " dB"; };
+    return s;
+}
+
+AudioHost::AudioHost (Song& s) : mainVolume (mainVolumeSpec()), song (s)
 {
     collector.reset (44100.0); // valid before the first device starts
     devices.addMidiInputDeviceCallback ({}, this);
@@ -90,7 +98,25 @@ void AudioHost::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMes
 {
     if (m.isActiveSense() || m.isMidiClock()) return;
     ++midiCount;
+    noteMoved (m);
     collector.addMessageToQueue (m);
+}
+
+void AudioHost::noteMoved (const juce::MidiMessage& m)
+{
+    auto value = 0.0f;
+    const auto code = Param::codeOf (m, value);
+    if (code < 0) return;
+    const juce::ScopedLock l (movedLock);
+    if (moved.size() < 4096) moved.push_back ({ code, value }); // more only if nobody has looked for a long time
+}
+
+std::vector<AudioHost::Moved> AudioHost::takeMoved()
+{
+    std::vector<Moved> v;
+    const juce::ScopedLock l (movedLock);
+    v.swap (moved);
+    return v;
 }
 
 void AudioHost::send (juce::MidiMessage m)
@@ -136,7 +162,7 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
     crew.start (Crew::sensibleSize(), sr, block);
     song.crew = &crew;
     gain.reset (sr, 0.05);
-    gain.setCurrentAndTargetValue (masterGain);
+    gain.setCurrentAndTargetValue (mainVolume.natural());
     limiterGain = 1.0f;
     limiterRelease = 1.0f - std::exp (-1.0f / (0.15f * (float) sr));
 }
@@ -179,7 +205,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int nu
 
     for (const auto e : midi) track (e.getMessage());
 
-    gain.setTargetValue (masterGain.load (std::memory_order_relaxed));
+    gain.setTargetValue (mainVolume.natural());
 
     // A device may deliver more than it announced, so work in pieces that fit.
     for (int done = 0; done < numSamples;)

@@ -30,12 +30,20 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   words. It plays its own synth, with eight sounds to start from, and offers to add a microphone if
   the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
   heard: the vocoder listens to muted inputs too
+- **Sample Player**: your own recordings, one on each key. Drop WAV, AIFF, FLAC, Ogg or MP3 files, or a whole
+  folder, on a key. Each has its own level, pan, tuning and fade, and plays to the end, while held, or in a
+  loop; groups let one sound cut off another, as with hi-hats. Drag a recording to move it to another key. EasyKeys keeps its own copies, in
+  `My recordings` next to its `samples` folder, so a song still plays when you move the originals
 - A menu above the sound list picks the instrument, which comes back with the sound it last had
 - Compressor, wah, drive, EQ, phaser, chorus, rotary speaker, tremolo, delay and reverb: up to ten in each
   sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
   to add, swap, copy or remove
+- MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
+  One slider can move several things, and something else in each layout. It takes over when it passes where
+  the control is, so that nothing jumps. Saved with the song; right-clicking a control works too
 - Opens every connected MIDI keyboard by itself, including ones plugged in later
-- Keysplits: up to eight sounds, split across the keyboard or layered, each with its own level,
+- Keysplits: up to 64 sounds, split across the keyboard or layered, or one for each key, with a page that shows where each of
+  them lies and another to mix them. Each has its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch
 - Uses several processor cores: the sounds of a split or a layer are made side by side
 - Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
@@ -64,12 +72,16 @@ changing or pulling code; `./install.sh --remove` uninstalls it.
 ## Recordings
 
 The recordings (about 230 MB) are not in this repository but in its
-[samples release](https://github.com/mridlen/EasyKeys/releases/tag/samples-1). `install.sh` downloads them; without it, run
+[samples release](https://github.com/mridlen/EasyKeys/releases/tag/samples-1). **Download instruments...** below
+the list of sounds gets them while you go on playing, and *Downloaded instruments...* in the menu above it
+shows and removes them. This uses `curl`, which comes with Windows, macOS and nearly every Linux.
+`install.sh` downloads them too, and so does
 
     tools/get-samples.sh
 
-or unpack the four zip files by hand: on Linux into `~/.local/share/EasyKeys/samples`, on macOS into `~/Library/Application Support/EasyKeys/samples`, on Windows into `%APPDATA%\EasyKeys\samples`, or a
-`samples` folder next to the program. Without them EasyKeys works but doesn't list those sounds.
+They go to `~/.local/share/EasyKeys/samples` on Linux, `~/Library/Application Support/EasyKeys/samples` on macOS
+and `%APPDATA%\EasyKeys\samples` on Windows. A `samples` folder next to the program works as well.
+`resources/sample-packs.txt` lists the packs and their checksums.
 A pack is a folder of FLAC files and a `bank.xml`; `tools/make-samples.py`, which prepared these
 from the originals, shows the format.
 

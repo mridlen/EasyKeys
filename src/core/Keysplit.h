@@ -29,6 +29,7 @@ public:
     void setRange (int a, int b);
 
     float takePeak() { return peak.exchange (0.0f); }
+    bool isAsleep() const { return asleep; } // audio thread, or while there is none
 
     std::vector<Page> panel() override { return {}; }
     void prepareToPlay (double, int) override;
@@ -53,14 +54,28 @@ private:
         the same time. Returns false if the part has gone, and may not be touched any more. */
     bool make (int samples, const juce::MidiBuffer&, const VoiceFeed&, bool soloElsewhere);
     float mixInto (juce::AudioBuffer<float>& out) const; // what it made. Returns the peak.
-    bool isKeyHeld() const;
+    bool isKeyHeld() const { return numHeld > 0 || (! asleep && chain.isBusy()); } // or as good as
     void route (const juce::MidiBuffer&);
+    void forgetKeys();
+    bool staysAsleep (juce::uint64 stamp);
+    void rest(); // falls asleep at once
+
+    // Most sounds of a large keysplit are silent most of the time. They sleep then, which costs
+    // next to nothing, until one of their keys is struck or a setting is changed.
+    struct Moved { juce::int8 channel = 0; int value = 0; }; // channel 0 if it hasn't
+    std::array<Moved, 120> movedControls; // while asleep, to be caught up with
+    Moved movedBend;
+    juce::MidiBuffer caughtUp;
+    bool asleep = false, wasHeard = false, pedalDown = false;
+    juce::uint64 seen = 0;
+    int quietFor = 0;
 
     Param *low, *high, *octave, *semitones, *level, *pan, *mute, *solo, *pedal;
 
     // For each key that is down, the note it started, so that the same note is ended even
     // if the range or the transposition has been changed in between. -1 when up.
     std::array<std::array<juce::int8, 128>, 16> sounding;
+    int numHeld = 0;
     bool pedalWasOn = true;
 
     juce::AudioBuffer<float> buffer;
@@ -85,7 +100,7 @@ struct PartJob
 class Keysplit
 {
 public:
-    static constexpr int maxParts = 8, maxJobs = maxParts * 2;
+    static constexpr int maxParts = 64, maxJobs = maxParts * 2;
 
     Keysplit();
 
@@ -93,12 +108,23 @@ public:
 
     const std::vector<Part*>& parts() const noexcept { return playing; }
 
+    /** To draw them by: parts that don't overlap share a row. Gives the row of each, from 0. */
+    std::vector<int> rows() const;
+    static std::vector<int> rowsFor (const std::vector<juce::Range<int>>& keys); // the end is the first key beyond
+
     /** Returns null when there are already as many parts as fit. */
     Part* addPart();
     void removePart (Part&); // the last one stays
 
     /** Divides a part's range in two. The new part gets the named side. */
     Part* split (Part&, bool newPartOnLeft);
+
+    /** Shares out a part's keys among this many copies of it, itself included. False if it has
+        too few keys or there is no room. */
+    bool divide (Part&, int pieces);
+
+    /** The most sounds that any one key plays. */
+    int deepestLayer() const;
 
     /** Clears the buffer and fills it with the mix. Audio thread. */
     void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&);
@@ -110,7 +136,8 @@ public:
         thread, then mix. */
     int gather (PartJob* to, int samples, const juce::MidiBuffer&, const VoiceFeed&); // at most maxJobs; returns how many
     static float mix (const PartJob*, int count, juce::AudioBuffer<float>&);
-    bool isKeyHeld() const; // audio thread
+    bool isKeyHeld() const; // or a sound goes on by itself. Audio thread.
+    void endLoops(); // because they can no longer be stopped by hand
 
     /** Runs silently for a moment, so that every fade and glide has arrived by the first
         note. Only while the audio thread can't see this. */

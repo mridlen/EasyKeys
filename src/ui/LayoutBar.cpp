@@ -11,7 +11,7 @@ LayoutBar::LayoutBar (Song& s) : song (s)
     add.onClick = [this]
     {
         juce::PopupMenu m;
-        m.addItem (1, "Copy of " + song.current().name);
+        m.addItem (1, "Copy of " + song.current().name, song.room() >= (int) song.current().keysplit.parts().size());
         m.addItem (2, "Start from one sound");
         juce::Component::SafePointer<LayoutBar> self (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [self] (int r)
@@ -43,7 +43,7 @@ LayoutBar::LayoutBar (Song& s) : song (s)
 void LayoutBar::update()
 {
     songButton.setButtonText (song.name.isEmpty() ? "Untitled song" : song.name);
-    add.setEnabled ((int) song.layouts().size() < Song::maxLayouts);
+    add.setEnabled ((int) song.layouts().size() < Song::maxLayouts && song.room() > 0);
     resized();
     repaint();
 }

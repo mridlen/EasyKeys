@@ -28,7 +28,13 @@ public:
     juce::AudioDeviceManager devices;
     juce::MidiKeyboardState keyboard; // on-screen keys, also lit by MIDI
 
-    std::atomic<float> masterGain { 0.8f };
+    Param mainVolume; // for every song
+    static float positionOf (float gain) { return std::pow (gain, 0.6f); } // on its slider
+
+    /** Sliders, knobs and buttons moved on the keyboard since this was last called, in order. Message thread. */
+    struct Moved { int code; float value; };
+    std::vector<Moved> takeMoved();
+    void noteMoved (const juce::MidiMessage&); // any thread but the audio thread
 
     void sendPitchBend (float minusOneToOne);
     void sendModWheel (float zeroToOne);
@@ -59,6 +65,8 @@ private:
     Urgency urgency;
     std::atomic<int> audioThread { -1 }; // -1 until it has signed up for urgency
     juce::MidiMessageCollector collector;
+    juce::CriticalSection movedLock;
+    std::vector<Moved> moved;
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer midi;
     juce::SmoothedValue<float> gain;

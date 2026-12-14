@@ -35,6 +35,8 @@ private:
     std::unique_ptr<Wheel> pitch, mod;
     std::unique_ptr<Keys> keys;
     juce::Rectangle<int> pedal, zones;
+    std::vector<int> rows; // of each part
+    int numRows = 0;
     bool shownSustain = false;
 };
 

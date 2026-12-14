@@ -26,7 +26,7 @@ get() { # name, checksum
     rm -rf "$work"
 }
 
-get piano  5b300e7e89fdc01680be19b070d65a832f0ce417ae44855c290d5ba5538a9522
-get epiano c76a9470385ac18c50067cc73787e6cdbdc276c711a34cafe7def497f570dc6e
-get bells   4f1e899afacd59c3626a40df841e3da47b256ee5db0a43d6cdffb76737e8beb9
-get strings dc80ec38cc66fb032edf81bda4c2711e3bdbe3f44fd7f7d6678b27208a80b05c
+list="$(dirname "$0")/../resources/sample-packs.txt"
+while IFS='|' read -r name checksum rest; do
+    case "$name" in '#'*|'') ;; *) get "$name" "$checksum" </dev/null ;; esac
+done < "$list"

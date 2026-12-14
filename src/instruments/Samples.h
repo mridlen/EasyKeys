@@ -33,6 +33,7 @@ class SampleBank
 public:
     SampleBank (juce::String id, juce::File folder);
     ~SampleBank();
+    void lookIn (juce::File); // again, after it was missing. Message thread.
 
     enum class State { loading, ready, missing };
     State state() const noexcept { return current.load (std::memory_order_acquire); }
@@ -47,7 +48,7 @@ public:
 private:
     void load();
 
-    const juce::File folder;
+    juce::File folder;
     std::vector<SampleZone> zones;
     juce::String by;
     std::atomic<State> current { State::loading };
@@ -80,6 +81,32 @@ private:
     std::unique_ptr<juce::AudioFormatReader> reader; // reading thread only
 };
 
+class SampleStore;
+
+/** A recording that is being played. */
+struct SampleVoice
+{
+    const SampleZone* zone = nullptr; // null when free
+    SampleStream* stream = nullptr;
+    double pos = 0.0, step = 1.0;
+    float gain = 0.0f, rise = 1.0f, riseBy = 1.0f, fall = 1.0f, fallBy = 1.0f;
+
+    void begin (SampleStore&, const SampleZone&);
+    void free();
+
+    /** Adds to what is there. The gains of the two sides go from the first pair to the second. */
+    void render (float* l, float* r, int n, double ratio, float left, float right, float leftTo, float rightTo);
+
+    static float falling (float seconds, double sampleRate); // multiplier per sample that falls by 60 dB in this time
+};
+
+/** A recording of the player's own, kept as a copy. */
+struct OwnSample
+{
+    juce::String file;
+    SampleZone once, looped; // from beginning to end
+};
+
 /** Every sample bank in use and the thread that streams them. Shared by all samplers, through
     juce::SharedResourcePointer, so that layouts with the same piano hold it only once. */
 class SampleStore final : private juce::Thread
@@ -91,8 +118,24 @@ public:
     /** Starts loading the bank if it isn't yet. Message thread. */
     const SampleBank* get (const juce::String& id);
 
+    /** One of the player's own recordings, or null if it isn't there. It stays until the program ends. Message thread. */
+    const OwnSample* own (const juce::String& file);
+
+    /** Makes a copy of an audio file, as FLAC, and gives the name of that. The same file is only copied once. Any thread. */
+    static juce::Result import (const juce::File&, juce::String& name, const std::function<bool()>& isCancelled);
+    static juce::String nameOfOwn (const juce::String& file); // as it was called
+    static juce::File ownFolder();
+
     /** Null when too much is playing already. Audio thread. */
     SampleStream* stream (const SampleZone&) noexcept;
+
+    /** For banks that were missing and may have been installed since. Message thread. */
+    void lookAgain();
+    bool isUsing (const juce::String& pack) const; // any of its banks, since the program was started
+
+    static std::vector<juce::File> folders(); // where packs may be, the first one found counts
+    static juce::File downloadFolder();       // where new ones go
+    static juce::File onlyIn;                 // for tests, instead of all those
 
     static bool isInstalled (const juce::String& id) { return folderFor (id) != juce::File(); }
 
@@ -105,6 +148,7 @@ private:
     void fill (SampleStream&);
 
     std::vector<std::unique_ptr<SampleBank>> banks;
+    std::map<juce::String, std::unique_ptr<OwnSample>> ownSamples;
     std::array<SampleStream, 128> streams;
     juce::FlacAudioFormat flac;
     std::vector<int> left, right; // scratch for the reading thread
