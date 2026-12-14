@@ -107,7 +107,7 @@ void MainView::resized()
     browser.setBounds (r.removeFromLeft (240));
     if (inputPanel) inputPanel->setBounds (browser.getBounds());
     r.removeFromLeft (10);
-    if (strip) strip->setBounds (r.removeFromTop (52));
+    if (strip) strip->setBounds (r.removeFromTop (54));
     r.removeFromTop (8);
     if (panel) panel->setBounds (r);
 }

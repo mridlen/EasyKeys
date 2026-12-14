@@ -14,6 +14,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "core/Song.h"
+#include "effects/Effects.h"
 #include "instruments/FmModule.h"
 #include "instruments/ObxfModule.h"
 #include "instruments/LadderModule.h"
@@ -73,7 +74,9 @@ static void effectsOff (Chain& c) { for (int i = 0; i < c.numEffects(); ++i) c.e
 static Module& effect (Chain& c, const juce::String& id)
 {
     for (int i = 0; i < c.numEffects(); ++i) if (c.effectAt (i).info.id == id) return c.effectAt (i);
-    jassertfalse; return c.effectAt (0);
+    auto* added = c.addEffect (id, c.numEffects());
+    added->enabled = false;
+    return *added;
 }
 
 /** Pitch from the strongest autocorrelation peak. */
@@ -291,7 +294,18 @@ int main (int argc, char** argv)
         };
         view.setSize (1280, 800);
         for (int p = 0; p < (int) c.instrument().panel().size(); ++p) { view.show (c.instrument(), p); save ("synth" + juce::String (p)); }
-        for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+        {
+            const auto before = c.saveState();
+            for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+            while (c.numEffects() > 0) c.removeEffect (0);
+            for (auto& t : Chain::effectTypes()) c.addEffect (t.id, c.numEffects())->enabled = false;
+            for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+            while (c.numEffects() > 3) c.removeEffect (3);
+            c.swapEffect (0, "drive"); c.effectAt (2).enabled = true;
+            view.show (c.effectAt (2)); save ("two-drives");
+            c.loadState (*before);
+            view.show (c.instrument());
+        }
         view.show (c.instrument());
         c.use (c.sampler());
         c.sampler().setBank ("test");
@@ -1145,22 +1159,82 @@ int main (int argc, char** argv)
         spin (Sp::stopped, 8.0); check (sp.hornSpeed() < 0.01f, "and can stop");
     }
 
-    section ("rotary speaker in older files");
+    section ("adding, swapping and removing effects");
     {
-        Chain c; c.use (c.organ());
-        check (! c.saveState()->toString().contains ("\"rotary\""), "isn't written while nobody touched it");
-        auto& rotary = effect (c, "rotary");
-        const auto old = c.saveState();
-        rotary.enabled = true; rotary.param ("speed").set (1.0f); c.moveEffect (3, 0);
-        const auto changed = c.saveState();
-        Chain d;
-        d.loadState (*changed);
-        check (d.saveState()->toString() == changed->toString() && &d.effectAt (0) == &effect (d, "rotary") && effect (d, "rotary").enabled, "is remembered once it is used");
-        d.loadState (*old);
-        check (d.saveState()->toString() == old->toString() && ! effect (d, "rotary").enabled && &d.effectAt (3) == &effect (d, "rotary") && effect (d, "rotary").param ("speed").get() == 0.5f, "and is as new for an older sound");
-        d.moveEffect (2, 5); const auto odd = d.saveState();
-        check (odd->toString().contains ("\"rotary\""), "left where it is when the chorus moves away");
-        c.loadState (*odd); check (c.saveState()->toString() == odd->toString(), "in any order");
+        const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
+        Chain c, d;
+        check (names (c) == "drive eq chorus delay reverb" && Chain::effectTypes().size() == 10, "starts with the usual ones");
+        check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb", "two drives");
+        c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
+        check (c.effectAt (0).param ("amount").get() == 0.2f && c.effectAt (1).param ("amount").get() == 0.9f, "each with its own settings");
+        auto* copy = c.copyEffect (1);
+        check (copy != nullptr && copy->param ("amount").get() == 0.9f && c.positionOf (*copy) == 2, "a copy has the same settings");
+        c.removeEffect (2);
+        auto* wah = c.swapEffect (2, "wah");
+        check (wah != nullptr && wah->enabled && names (c) == "drive drive wah chorus delay reverb" && c.positionOf (*wah) == 2, "swaps");
+        d.loadState (*c.saveState());
+        check (names (d) == names (c) && d.saveState()->toString() == c.saveState()->toString(), "comes back from a file");
+        check (c.addEffect ("nonsense", 0) == nullptr && c.swapEffect (99, "eq") == nullptr && c.swapEffect (0, "synth") == nullptr, "refuses what there isn't");
+        while (c.addEffect ("eq", 3) != nullptr) {}
+        check (c.numEffects() == Chain::maxEffects && c.copyEffect (0) == nullptr, "ten at most");
+        while (c.numEffects() > 0) c.removeEffect (0);
+        d.loadState (*c.saveState());
+        check (d.numEffects() == 0 && render (d, 0.3, 0.5).rms > 0.005f, "none at all is fine too");
+
+        // Files from before there was a choice list every effect, whether it is on or not
+        const auto older = juce::parseXML ("<Chain><Module id='chorus' enabled='0'/><Module id='drive'/><Module id='later'/><Module id='eq' enabled='0'/><Module id='delay' enabled='0'/><Module id='reverb'/></Chain>");
+        c.loadState (*older);
+        check (names (c) == "chorus drive eq delay reverb" && ! c.effectAt (0).enabled && c.effectAt (1).enabled, "older files keep theirs, and later ones what is known: " + names (c));
+
+        // Something that was removed must not come back with its old echoes or settings
+        Chain e; effectsOff (e);
+        auto& first = effect (e, "delay"); first.enabled = true; first.param ("mix").set (1.0f);
+        render (e, 0.3, 0.4);
+        e.removeEffect (e.positionOf (first));
+        render (e, 0.1, 0.1);
+        auto* again = e.addEffect ("delay", 0);
+        check (again->param ("mix").get() == again->param ("mix").spec.defaultValue, "an effect that is added again is as new");
+
+        // Changing the chain again and again while playing, also faster than it can follow
+        Chain f; effectsOff (f);
+        f.synth().param ("FilterCutoff").set (0.35f);
+        const auto calm = render (f, 2.0, 2.0).maxStep;
+        while (f.numEffects() > 0) f.removeEffect (0);
+        juce::Random rnd (8);
+        const auto busy = render (f, 3.0, 3.0, 48000, 256, { 48, 60, 64, 67 }, [&] (int b)
+        {
+            if (b % 12 != 0) return;
+            for (int k = rnd.nextInt (3); k >= 0; --k)
+                switch (rnd.nextInt (3))
+                {
+                    case 0: if (f.numEffects() < 2) f.addEffect (rnd.nextBool() ? "chorus" : "eq", rnd.nextInt (5)); break; // each chorus makes it louder
+                    case 1: f.removeEffect (rnd.nextInt (juce::jmax (1, f.numEffects()))); break;
+                    default: f.swapEffect (rnd.nextInt (juce::jmax (1, f.numEffects())), rnd.nextBool() ? "eq" : "chorus"); break;
+                }
+        });
+        std::cout << "largest sample step: steady " << calm << ", while changing the chain " << busy.maxStep << std::endl;
+        check (busy.finite && busy.maxStep < calm * 3.0f, "changing the chain is click-free");
+
+        // The same for effects that remember, as one may hand its echoes to another
+        for (int seed = 0; seed < 12; ++seed)
+        {
+            juce::Random other (seed);
+            while (f.numEffects() > 0) f.removeEffect (0);
+            f.addEffect ("chorus", 0); f.addEffect ("delay", 1);
+            const auto most = render (f, 1.5, 1.5, 48000, 256, { 48, 60, 64, 67 }, [&] (int b)
+            {
+                if (b % 15 != 5) return;
+                if (other.nextBool()) f.moveEffect (0, 1); else f.swapEffect (other.nextInt (2), other.nextBool() ? "chorus" : "delay");
+            }).maxStep;
+            check (most < calm * 3.0f, "moving echoes about is click-free: " + juce::String (most));
+        }
+
+        for (int k = 0; k < 400; ++k) // far more than the pool holds, without sound and so without any being let go
+        {
+            while (f.numEffects() > 0) f.removeEffect (0);
+            for (int i = 0; i < 10; ++i) check (f.addEffect (Chain::effectTypes()[(size_t) rnd.nextInt (10)].id, i) != nullptr, "there is always one to be had");
+        }
+        check (render (f, 0.2, 0.3).finite, "and they work");
     }
 
     section ("vocoder");
@@ -1708,7 +1782,8 @@ int main (int argc, char** argv)
         Chain c;
         Chain forInput (Chain::Source::audioInput);
         std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &forInput.input() };
-        for (int i = 0; i < c.numEffects(); ++i) all.push_back (&c.effectAt (i));
+        while (c.numEffects() > 0) c.removeEffect (0);
+        for (auto& t : Chain::effectTypes()) all.push_back (c.addEffect (t.id, c.numEffects()));
         for (auto* m : all)
         {
             juce::StringArray shown;
@@ -1767,7 +1842,7 @@ int main (int argc, char** argv)
     }
 
     section ("effects");
-    for (auto* id : { "drive", "eq", "chorus", "rotary", "delay", "reverb" })
+    for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotary", "tremolo", "delay", "reverb" })
     {
         Chain c; effectsOff (c);
         // The FM synth plays the same every time, so any difference is the effect's doing
@@ -1803,6 +1878,106 @@ int main (int argc, char** argv)
         auto& rv = effect (c, "reverb"); rv.enabled = true; rv.param ("mix").set (1.0f);
         const auto r = render (c, 0.3, 8.0);
         check (r.tail < 2.0e-3f, "2 s reverb has died away after 8 s: " + juce::String (r.tail, 6));
+    }
+
+    section ("compressor, wah, phaser and tremolo");
+    {
+        /** Runs an effect by itself over something, half a second for settling first. */
+        const auto through = [] (Module& m, auto signal, double seconds, std::vector<std::pair<int, int>> controls = {})
+        {
+            m.enabled = true;
+            m.prepare (48000, 64);
+            std::vector<float> left, right;
+            juce::AudioBuffer<float> b (2, 64);
+            for (int k = 0; k < juce::roundToInt (seconds * 750); ++k)
+            {
+                juce::MidiBuffer midi;
+                if (k == 0) for (auto [cc, v] : controls) midi.addEvent (juce::MidiMessage::controllerEvent (1, cc, v), 0);
+                for (int i = 0; i < 64; ++i) { const auto x = (float) signal (k * 64 + i); b.setSample (0, i, x); b.setSample (1, i, x); }
+                m.process (b, midi);
+                left.insert (left.end(), b.getReadPointer (0), b.getReadPointer (0) + 64);
+                right.insert (right.end(), b.getReadPointer (1), b.getReadPointer (1) + 64);
+            }
+            return std::pair (left, right);
+        };
+        const auto rms = [] (const std::vector<float>& x, double from, double to)
+        {
+            double s = 0; const auto a = (size_t) (from * 48000), b = juce::jmin (x.size(), (size_t) (to * 48000));
+            for (auto i = a; i < b; ++i) s += x[i] * x[i];
+            return std::sqrt (s / (double) (b - a));
+        };
+        const auto tone = [] (double hz, double size) { return [=] (int i) { return size * std::sin (juce::MathConstants<double>::twoPi * hz * i / 48000.0); }; };
+        const auto db = [] (double g) { return 20.0 * std::log10 (g); };
+        const auto set = [] (Module& m, const char* id, float natural) // in the units on the panel
+        {
+            auto& p = m.param (id); float lo = 0, hi = 1;
+            for (int i = 0; i < 24; ++i) { const auto mid = 0.5f * (lo + hi); (p.spec.toNatural (mid) < natural ? lo : hi) = mid; }
+            p.set (hi);
+        };
+
+        auto comp = createCompressor();
+        set (*comp, "threshold", -20); set (*comp, "ratio", 4); set (*comp, "makeup", 0);
+        const auto change = [&] (double level) { const auto size = std::pow (10.0, level / 20.0); return db (rms (through (*comp, tone (500, size), 1.5).first, 1.0, 1.5) / (size * std::sqrt (0.5))); };
+        check (std::abs (change (-40)) < 0.1, "leaves soft sounds alone");
+        check (std::abs (change (0) + 15.0) < 1.0, "turns loud ones down by its ratio: " + juce::String (change (0)) + " dB"); // 20 over, a quarter stays
+        check (std::abs (change (-10) + 7.5) < 1.0, "and those in between: " + juce::String (change (-10)) + " dB");
+
+        auto trem = createTremolo();
+        set (*trem, "rate", 5); trem->param ("depth").set (1.0f);
+        auto [l, r] = through (*trem, tone (1000, 0.5), 2.0);
+        int dips = 0; bool low = false; double least = 1, most = 0;
+        for (double t = 1.0; t < 2.0; t += 0.005)
+        {
+            const auto now = rms (l, t, t + 0.005); least = juce::jmin (least, now); most = juce::jmax (most, now);
+            if (now < 0.1 && ! low) { ++dips; low = true; } else if (now > 0.25) low = false;
+        }
+        check (dips == 5 && least < 0.02 && most > 0.3 && l == r, "pulses five times a second: " + juce::String (dips));
+        trem->param ("kind").set (0.5f);
+        std::tie (l, r) = through (*trem, tone (1000, 0.5), 1.2);
+        double together = 0; for (double t = 1.0; t < 1.2; t += 0.005) together = juce::jmax (together, juce::jmin (rms (l, t, t + 0.005), rms (r, t, t + 0.005)));
+        check (rms (l, 1.0, 1.2) > 0.2 && rms (r, 1.0, 1.2) > 0.2 && together < 0.3, "or goes from side to side");
+
+        auto wah = createWah();
+        wah->param ("mode").set (0.5f); set (*wah, "position", 0); set (*wah, "amount", 100);
+        const auto at = [&] (double hz, int pedal, int cc) { return rms (through (*wah, tone (hz, 0.2), 0.6, { { cc, pedal } }).first, 0.4, 0.6); };
+        for (int cc : { 1, 4, 11 })
+            check (at (330, 0, cc) > 2.0 * at (2640, 0, cc) && at (2640, 127, cc) > 2.0 * at (330, 127, cc), "the pedal moves the peak, controller " + juce::String (cc));
+        wah->param ("mode").set (0.0f);
+        const auto loud = through (*wah, tone (2000, 0.5), 0.5).first, soft = through (*wah, tone (2000, 0.005), 0.5).first;
+        check (rms (loud, 0.3, 0.5) / 0.5 > 2.0 * rms (soft, 0.3, 0.5) / 0.005, "playing harder opens it");
+
+        auto phaser = createPhaser();
+        phaser->param ("depth").set (0.0f); phaser->param ("feedback").set (0.0f);
+        double deepest = 1.0, highest = 0.0;
+        for (double hz = 150; hz < 5000; hz *= 1.03) { const auto g = rms (through (*phaser, tone (hz, 0.2), 0.3).first, 0.2, 0.3) / (0.2 * std::sqrt (0.5)); deepest = juce::jmin (deepest, g); highest = juce::jmax (highest, g); }
+        check (deepest < 0.12 && highest > 0.9 && highest < 1.5, "has notches: from " + juce::String (deepest) + " to " + juce::String (highest));
+        phaser->param ("depth").set (1.0f); phaser->param ("feedback").set (1.0f); phaser->param ("stages").set (1.0f);
+        const auto wild = through (*phaser, tone (300, 0.8), 4.0).first;
+        check (*std::max_element (wild.begin(), wild.end()) < 6.0f, "holds together with full feedback");
+
+        // Every control may be moved while playing
+        for (auto* m : { comp.get(), trem.get(), wah.get(), phaser.get() })
+        {
+            for (auto* p : m->params()) p->reset();
+            m->prepare (48000, 64);
+            const auto play = [&] (bool turning)
+            {
+                juce::Random rnd (4);
+                juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer none;
+                float before = 0, step = 0;
+                for (int k = 0; k < 3000; ++k)
+                {
+                    for (int i = 0; i < 64; ++i) { const auto x = (float) tone (150, 0.3) (k * 64 + i); b.setSample (0, i, x); b.setSample (1, i, x); }
+                    if (turning && k % 60 == 0 && k > 0) for (auto* p : m->params()) if (p->spec.id != "peak" && p->spec.id != "makeup") p->set (rnd.nextFloat());
+                    m->process (b, none);
+                    for (int i = 0; i < 64; ++i) { if (k > 100) step = juce::jmax (step, std::abs (b.getSample (0, i) - before)); before = b.getSample (0, i); }
+                }
+                return step;
+            };
+            const auto calm = play (false), busy = play (true);
+            std::cout << m->info.id << ": largest sample step steady " << calm << ", while turning everything " << busy << std::endl;
+            check (busy < 0.06f, m->info.id + " is click-free");
+        }
     }
 
     section ("no clicks from switching, moving or sweeping while playing");
@@ -2162,6 +2337,20 @@ int main (int argc, char** argv)
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());
                     chain.vocoder().status(); chain.vocoder().remedy();
+                }
+                for (int k = r.nextInt (3); k > 0; --k)
+                {
+                    auto& chain = c.keysplit.parts().back()->chain;
+                    const auto& type = Chain::effectTypes()[(size_t) r.nextInt (10)].id;
+                    const auto at = r.nextInt (juce::jmax (1, chain.numEffects()));
+                    switch (r.nextInt (5))
+                    {
+                        case 0: chain.addEffect (type, at); break;
+                        case 1: chain.swapEffect (at, type); break;
+                        case 2: chain.copyEffect (at); break;
+                        case 3: chain.moveEffect (at, r.nextInt (juce::jmax (1, chain.numEffects()))); break;
+                        default: chain.removeEffect (at); break;
+                    }
                 }
                 switch (r.nextInt (7))
                 {

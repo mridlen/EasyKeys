@@ -1,0 +1,420 @@
+#include "Effects.h"
+#include "EffectTools.h"
+#include <complex>
+
+// The compressor, wah, phaser and tremolo, with the same rules as the effects in Effects.cpp
+
+namespace ek
+{
+namespace
+{
+using namespace tools;
+
+Param::Spec choice (juce::String id, juce::String name, juce::StringArray texts, int def)
+{
+    Param::Spec s;
+    s.id = id; s.name = name;
+    s.kind = Param::Kind::choice;
+    s.steps = texts.size();
+    const auto last = (float) (texts.size() - 1);
+    s.defaultValue = (float) def / last;
+    s.toNatural = [last] (float n) { return std::round (n * last); };
+    s.toText = [texts, last] (float n) { return texts[(int) std::round (n * last)]; };
+    return s;
+}
+
+/** How far a one-pole smoother goes in each sample to get there in about this time. */
+float pace (float seconds, double sr) { return 1.0f - std::exp (-1.0f / (seconds * (float) sr)); }
+
+//==============================================================================
+class Compressor final : public Module
+{
+public:
+    Compressor() : Module ({ "compressor", "Compressor", "Evens out loud and soft", 0xfff2c14e, false, "Comp" })
+    {
+        threshold = &add (Param::linear ("threshold", "Threshold", -50.0f, 0.0f, -26.0f, "dB", 1));
+        ratio = &add (Param::logarithmic ("ratio", "Ratio", 1.5f, 20.0f, 4.0f, ": 1"));
+        attack = &add (Param::logarithmic ("attack", "Attack", 0.3f, 100.0f, 10.0f, "ms"));
+        release = &add (Param::logarithmic ("release", "Release", 30.0f, 1500.0f, 180.0f, "ms"));
+        makeup = &add (Param::linear ("makeup", "Make-up", 0.0f, 24.0f, 10.0f, "dB", 1));
+        mix = &add (Param::percent ("mix", "Mix", 1.0f));
+    }
+
+    std::vector<Page> panel() override
+    {
+        Graph g;
+        g.type = Graph::Type::picture;
+        g.live = true;
+        g.dragX = "threshold";
+        g.watched = { "threshold", "ratio", "makeup" };
+        g.picture = [this] (juce::Graphics& to, juce::Rectangle<float> r) { draw (to, r); };
+        return { { "Compressor", { { { "The dot is what you play; the bar shows how far it is turned down", 1.0f,
+            { { { "threshold", "Threshold" }, { "ratio", "Ratio" }, { "attack", "Attack" }, { "release", "Release" }, { "makeup", "Make-up" }, { "mix", "Mix" } } }, g } } } } };
+    }
+
+    void prepareToPlay (double sr, int) override
+    {
+        t.prepare (sr, threshold->natural());
+        slope.prepare (sr, steepness());
+        up.prepare (sr, makeup->natural());
+        m.prepare (sr, mix->get());
+        reset();
+    }
+
+    void reset() override { level = quietest; cut = 0.0f; }
+
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        const auto sr = getSampleRate();
+        t.setTargetValue (threshold->natural());
+        slope.setTargetValue (steepness());
+        up.setTargetValue (makeup->natural());
+        m.setTargetValue (mix->get());
+        const auto in = pace (attack->natural() * 0.001f, sr), out = pace (release->natural() * 0.001f, sr), fall = pace (0.012f, sr);
+
+        auto* l = buffer.getWritePointer (0);
+        auto* r = buffer.getWritePointer (1);
+        auto loudest = quietest, most = 0.0f;
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            // Both sides are turned down together, or the sound would wander
+            const auto now = juce::Decibels::gainToDecibels (juce::jmax (std::abs (l[i]), std::abs (r[i])), quietest);
+            level = juce::jmax (now, level + (now - level) * fall); // rides over the waves of low notes
+            const auto wanted = reduction (level, t.getNextValue(), slope.getNextValue());
+            cut += (wanted - cut) * (wanted > cut ? in : out);
+
+            const auto w = m.getNextValue();
+            const auto g = 1.0f - w + w * juce::Decibels::decibelsToGain (up.getNextValue() - cut);
+            l[i] *= g;
+            r[i] *= g;
+            loudest = juce::jmax (loudest, level);
+            most = juce::jmax (most, cut);
+        }
+        shownLevel = loudest;
+        shownCut = most;
+    }
+
+private:
+    static constexpr float quietest = -90.0f;
+    float steepness() const { return 1.0f - 1.0f / ratio->natural(); }
+
+    /** In decibels. It sets in gently, from four below the threshold to four above. */
+    static float reduction (float level, float threshold, float slope)
+    {
+        const auto over = level - threshold;
+        if (over <= -4.0f) return 0.0f;
+        return slope * (over >= 4.0f ? over : (over + 4.0f) * (over + 4.0f) / 16.0f);
+    }
+
+    void draw (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        const auto accent = juce::Colour (info.accent);
+        const auto meter = r.removeFromRight (74.0f).reduced (14.0f, 6.0f);
+        const auto x = [r] (float db) { return juce::jmap (juce::jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, r.getX(), r.getRight()); };
+        const auto y = [r] (float db) { return juce::jmap (juce::jlimit (-60.0f, 12.0f, db), -60.0f, 12.0f, r.getBottom(), r.getY()); };
+        const auto th = threshold->natural(), sl = steepness(), mu = makeup->natural();
+
+        g.setColour (accent.withAlpha (0.25f));
+        g.drawLine (x (-60.0f), y (-60.0f), x (0.0f), y (0.0f), 1.0f);
+        juce::Path p;
+        for (int i = 0; i <= 60; ++i)
+        {
+            const auto in = (float) i - 60.0f, out = in - reduction (in, th, sl) + mu;
+            if (i == 0) p.startNewSubPath (x (in), y (out)); else p.lineTo (x (in), y (out));
+        }
+        g.setColour (accent);
+        g.strokePath (p, juce::PathStrokeType (2.0f));
+        if (const auto in = shownLevel.load(); enabled && in > -60.0f)
+            g.fillEllipse (juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ x (in), y (in - reduction (in, th, sl) + mu) }));
+
+        // How much it is turned down, from the top
+        g.setColour (accent.withAlpha (0.15f));
+        g.fillRoundedRectangle (meter, 3.0f);
+        g.setColour (accent);
+        g.fillRoundedRectangle (meter.withHeight (meter.getHeight() * juce::jlimit (0.0f, 1.0f, (enabled ? shownCut.load() : 0.0f) / 24.0f)), 3.0f);
+    }
+
+    Param *threshold, *ratio, *attack, *release, *makeup, *mix;
+    Smooth t, slope, up, m;
+    float level = quietest, cut = 0.0f;
+    std::atomic<float> shownLevel { quietest }, shownCut { 0.0f };
+};
+
+//==============================================================================
+class Wah final : public Module
+{
+public:
+    Wah() : Module ({ "wah", "Wah", "A filter that talks: by touch, by pedal or by itself", 0xffff9f6e })
+    {
+        mode = &add (choice ("mode", "Moved by", { "Touch", "Pedal", "Itself" }, 0));
+        position = &add (Param::percent ("position", "Start", 0.15f));
+        auto a = Param::linear ("amount", "Amount", -100.0f, 100.0f, 70.0f, "%");
+        a.bipolar = true;
+        amount = &add (std::move (a));
+        peak = &add (Param::percent ("peak", "Peak", 0.5f));
+        sensitivity = &add (Param::percent ("sensitivity", "Sensitivity", 0.5f));
+        rate = &add (Param::logarithmic ("rate", "Speed", 0.1f, 10.0f, 1.8f, "Hz"));
+        mix = &add (Param::percent ("mix", "Mix", 1.0f));
+    }
+
+    std::vector<Page> panel() override
+    {
+        auto g = curveGraph ([this] (float x)
+        {
+            const auto hz = 80.0f * std::pow (100.0f, x), c = centre (shown), k = damping (peak->get());
+            const auto u = hz / c; // the size of what tick() gives
+            const auto h = std::sqrt (juce::square (body) + juce::square (u * height (k))) / std::sqrt (juce::square (1.0f - u * u) + juce::square (u * k));
+            return juce::jlimit (0.0f, 1.0f, 0.6f + juce::Decibels::gainToDecibels (h, -80.0f) / 50.0f);
+        }, { "position", "peak" }, "position", "peak");
+        g.live = true;
+        return { { "Wah", { { { "Pedal is the mod wheel or an expression pedal", 1.0f,
+            { { { "mode", "Moved by" } },
+              { { "position", "Start" }, { "amount", "Amount" }, { "peak", "Peak" }, { "sensitivity", "Touch" }, { "rate", "Speed" }, { "mix", "Mix" } } }, g } } } } };
+    }
+
+    void prepareToPlay (double sr, int) override
+    {
+        m.prepare (sr, mix->get());
+        pk.prepare (sr, peak->get());
+        foot = 0.0f;
+        where = position->get();
+        reset();
+    }
+
+    void reset() override { heard = 0.0f; for (auto& c : z) c[0] = c[1] = 0.0f; }
+
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
+    {
+        const auto sr = getSampleRate();
+        m.setTargetValue (mix->get());
+        pk.setTargetValue (peak->get());
+        const auto how = mode->choiceIndex();
+        const auto rise = pace (0.004f, sr), fall = pace (0.14f, sr), glide = pace (0.006f, sr);
+        const auto keen = 2.0f * std::pow (20.0f, sensitivity->get());
+        const auto start = position->get(), range = amount->natural() * 0.01f, step = rate->natural() / (float) sr;
+
+        auto* l = buffer.getWritePointer (0);
+        auto* r = buffer.getWritePointer (1);
+        auto event = midi.begin();
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            for (; event != midi.end() && (*event).samplePosition <= i; ++event)
+                if (const auto e = (*event).getMessage(); e.isControllerOfType (1) || e.isControllerOfType (4) || e.isControllerOfType (11))
+                    foot = (float) e.getControllerValue() / 127.0f;
+
+            const auto now = juce::jmax (std::abs (l[i]), std::abs (r[i]));
+            heard += (now - heard) * (now > heard ? rise : fall);
+            turn += step;
+            turn -= std::floor (turn);
+            const auto by = how == 0 ? 1.0f - std::exp (-keen * heard) : how == 1 ? foot : 0.5f - 0.5f * std::cos (twoPi * turn);
+            where += (juce::jlimit (0.0f, 1.0f, start + range * by) - where) * glide;
+
+            const auto k = damping (pk.getNextValue()), w = m.getNextValue();
+            if ((i & 3) == 0) g = std::tan (juce::MathConstants<float>::pi * centre (where) / (float) sr);
+            const auto a = 1.0f / (1.0f + g * (g + k));
+            l[i] += w * (tick (0, l[i], k, a) - l[i]);
+            r[i] += w * (tick (1, r[i], k, a) - r[i]);
+        }
+        shown = where;
+    }
+
+private:
+    static constexpr float body = 0.35f; // how much of what is below the peak stays
+    static constexpr float loudness = 1.7f;      // makes up for all that it takes away
+    static float centre (float at)    { return 330.0f * std::pow (8.0f, at); }   // to 2.6 kHz
+    static float damping (float peak) { return 0.75f * std::pow (0.11f, peak); }
+    static float height (float k)     { return 1.9f * std::pow (k, 0.55f); }     // a sharp peak isn't much louder than a blunt one
+
+    float tick (size_t ch, float x, float k, float a)
+    {
+        auto& [band, low] = z[ch];
+        const auto b = a * (band + g * (x - low)), lo = low + g * b;
+        band = 2.0f * b - band;
+        low = 2.0f * lo - low;
+        return loudness * (height (k) * b + body * lo);
+    }
+
+    Param *mode, *position, *amount, *peak, *sensitivity, *rate, *mix;
+    Smooth m, pk;
+    std::array<std::array<float, 2>, 2> z {};
+    float heard = 0.0f, foot = 0.0f, turn = 0.0f, where = 0.0f, g = 0.1f;
+    std::atomic<float> shown { 0.15f };
+};
+
+//==============================================================================
+class Phaser final : public Module
+{
+public:
+    Phaser() : Module ({ "phaser", "Phaser", "Slow, sweeping colour", 0xffc58bff })
+    {
+        rate = &add (Param::logarithmic ("rate", "Speed", 0.04f, 8.0f, 0.4f, "Hz"));
+        depth = &add (Param::percent ("depth", "Depth", 0.7f));
+        feedback = &add (Param::percent ("feedback", "Feedback", 0.3f));
+        stages = &add (choice ("stages", "Stages", { "4", "6", "8", "12" }, 0));
+        spread = &add (Param::percent ("spread", "Spread", 0.3f));
+        mix = &add (Param::percent ("mix", "Mix", 0.5f));
+    }
+
+    std::vector<Page> panel() override
+    {
+        auto g = curveGraph ([this] (float x)
+        {
+            // The notches as they are at this moment
+            const auto hz = 60.0f * std::pow (200.0f, x), count = (float) taps[(size_t) stages->choiceIndex()];
+            const auto phase = -2.0f * count * std::atan (hz / shown.load()), w = mix->get(), fb = 0.85f * feedback->get();
+            const auto all = std::polar (1.0f, phase);
+            const auto h = std::abs (1.0f - w + w * all * (1.0f - 0.5f * fb) / (1.0f - fb * all));
+            return juce::jlimit (0.0f, 1.0f, 0.75f + juce::Decibels::gainToDecibels (h, -60.0f) / 45.0f);
+        }, { "mix", "feedback", "stages" }, "rate", "depth");
+        g.live = true;
+        return { { "Phaser", { { { "Phaser", 1.0f,
+            { { { "stages", "Stages" } },
+              { { "rate", "Speed" }, { "depth", "Depth" }, { "feedback", "Feedback" }, { "spread", "Spread" }, { "mix", "Mix" } } }, g } } } } };
+    }
+
+    void prepareToPlay (double sr, int) override
+    {
+        d.prepare (sr, depth->get(), 0.1); fb.prepare (sr, feedback->get());
+        sp.prepare (sr, spread->get(), 0.1); m.prepare (sr, mix->get());
+        for (int i = 0; i < 4; ++i) use[i].prepare (sr, stages->choiceIndex() == i ? 1.0f : 0.0f);
+        turn = 0.0f;
+        for (auto& s : sides) s.ready = false;
+        reset();
+    }
+
+    void reset() override { for (auto& s : sides) { s.z.fill (0.0f); s.back = 0.0f; } }
+
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        const auto sr = (float) getSampleRate();
+        d.setTargetValue (depth->get()); fb.setTargetValue (feedback->get());
+        sp.setTargetValue (spread->get()); m.setTargetValue (mix->get());
+        for (int i = 0; i < 4; ++i) use[i].setTargetValue (stages->choiceIndex() == i ? 1.0f : 0.0f);
+        const auto step = rate->natural() / sr;
+
+        float* out[] { buffer.getWritePointer (0), buffer.getWritePointer (1) };
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            const auto deep = d.getNextValue(), apart = sp.getNextValue(), again = 0.85f * fb.getNextValue(), w = m.getNextValue();
+            const auto lift = 1.4f - 0.8f * std::abs (w - 0.5f); // what the notches take away
+            float share[4];
+            for (int k = 0; k < 4; ++k) share[k] = use[k].getNextValue();
+            turn += step;
+            turn -= std::floor (turn);
+
+            for (size_t ch = 0; ch < 2; ++ch)
+            {
+                auto& s = sides[ch];
+                if (count % 8 == 0)
+                {
+                    const auto sway = std::sin (twoPi * (turn + (ch == 1 ? 0.5f * apart : 0.0f)));
+                    const auto hz = juce::jmin (middle * std::exp2 (1.9f * deep * sway), 0.4f * sr), g = std::tan (juce::MathConstants<float>::pi * hz / sr);
+                    const auto to = (g - 1.0f) / (g + 1.0f);
+                    if (! s.ready) { s.a = to; s.ready = true; }
+                    s.by = (to - s.a) / 8.0f;
+                    if (ch == 0) shown = hz;
+                }
+                s.a += s.by;
+
+                // Every stage is there all the time, so that changing their number can be a fade
+                auto x = out[ch][i] + std::tanh (again * s.back); // can't run away
+                auto wet = 0.0f;
+                size_t tap = 0;
+                for (size_t k = 0; k < s.z.size(); ++k)
+                {
+                    const auto y = s.a * x + s.z[k];
+                    s.z[k] = x - s.a * y;
+                    x = y;
+                    if ((int) k + 1 == taps[tap]) wet += share[tap++] * x;
+                }
+                s.back = wet;
+                out[ch][i] = lift * (out[ch][i] + w * (wet * (1.0f - 0.5f * again) - out[ch][i]));
+            }
+            ++count;
+        }
+    }
+
+private:
+    static constexpr float middle = 720.0f;
+    static constexpr std::array<int, 4> taps { 4, 6, 8, 12 };
+    struct Side { std::array<float, 12> z {}; float back = 0.0f, a = 0.0f, by = 0.0f; bool ready = false; };
+
+    Param *rate, *depth, *feedback, *stages, *spread, *mix;
+    Smooth d, fb, sp, m, use[4];
+    std::array<Side, 2> sides;
+    float turn = 0.0f;
+    juce::uint32 count = 0;
+    std::atomic<float> shown { middle };
+};
+
+//==============================================================================
+class Tremolo final : public Module
+{
+public:
+    Tremolo() : Module ({ "tremolo", "Tremolo", "Pulsing, in volume, from side to side or in tone", 0xff6fdcc8, false, "Trem" })
+    {
+        kind = &add (choice ("kind", "What moves", { "Volume", "Side to side", "Tone" }, 0));
+        rate = &add (Param::logarithmic ("rate", "Speed", 0.3f, 14.0f, 4.8f, "Hz"));
+        depth = &add (Param::percent ("depth", "Depth", 0.55f));
+        shape = &add (Param::percent ("shape", "Edge", 0.0f));
+    }
+
+    std::vector<Page> panel() override
+    {
+        auto g = curveGraph ([this] (float x) { return 0.5f + 0.45f * depth->get() * wave (x * 3.0f, hardness (shape->get())); }, { "depth", "shape" }, "rate", "depth", true);
+        return { { "Tremolo", { { { "Tremolo", 1.0f,
+            { { { "kind", "" } }, { { "rate", "Speed" }, { "depth", "Depth" }, { "shape", "Edge" } } }, g } } } } };
+    }
+
+    void prepareToPlay (double sr, int) override
+    {
+        d.prepare (sr, depth->get()); e.prepare (sr, shape->get());
+        for (int i = 0; i < 3; ++i) use[i].prepare (sr, kind->choiceIndex() == i ? 1.0f : 0.0f);
+        turn = 0.0f;
+        reset();
+    }
+
+    void reset() override { for (auto& f : split) f.z = 0.0f; }
+
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        d.setTargetValue (depth->get()); e.setTargetValue (shape->get());
+        for (int i = 0; i < 3; ++i) use[i].setTargetValue (kind->choiceIndex() == i ? 1.0f : 0.0f);
+        for (auto& f : split) f.setCutoff (700.0f, getSampleRate());
+        const auto step = rate->natural() / (float) getSampleRate();
+
+        auto* l = buffer.getWritePointer (0);
+        auto* r = buffer.getWritePointer (1);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            turn += step;
+            turn -= std::floor (turn);
+            const auto deep = d.getNextValue(), s = wave (turn, hardness (e.getNextValue()));
+            const auto volume = use[0].getNextValue(), sides = use[1].getNextValue(), tone = use[2].getNextValue();
+            const auto one = 1.0f - deep * (0.5f - 0.5f * s), other = 1.0f - deep * (0.5f + 0.5f * s);
+
+            // In tone, the lows and the highs take turns
+            const auto lowL = split[0].low (l[i]), lowR = split[1].low (r[i]);
+            const auto lift = 1.0f + 0.3f * deep; // what the dips take away
+            l[i] = lift * (l[i] * (volume * one + sides * one)   + tone * (lowL * one + (l[i] - lowL) * other));
+            r[i] = lift * (r[i] * (volume * one + sides * other) + tone * (lowR * one + (r[i] - lowR) * other));
+        }
+    }
+
+private:
+    static float hardness (float edge) { return 0.02f + 8.0f * edge * edge; }
+    static float wave (float turn, float hard) { return std::tanh (hard * std::sin (twoPi * turn)) / std::tanh (hard); }
+
+    Param *kind, *rate, *depth, *shape;
+    Smooth d, e, use[3];
+    OnePole split[2];
+    float turn = 0.0f;
+};
+}
+
+std::unique_ptr<Module> createCompressor() { return std::make_unique<Compressor>(); }
+std::unique_ptr<Module> createWah()        { return std::make_unique<Wah>(); }
+std::unique_ptr<Module> createPhaser()     { return std::make_unique<Phaser>(); }
+std::unique_ptr<Module> createTremolo()    { return std::make_unique<Tremolo>(); }
+
+} // namespace ek

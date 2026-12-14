@@ -31,8 +31,19 @@ public:
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     void use (Module& instrument);
 
-    int numEffects() const noexcept                     { return (int) effects.size(); }
+    /** Any effects in any number up to this, the same one twice if need be. */
+    static constexpr int maxEffects = 10;
+    static const std::vector<ModuleInfo>& effectTypes(); // all there are, in the order they are usually used
+    int numEffects() const noexcept                     { return count (order); }
     Module& effectAt (int position) const;
+    int positionOf (const Module& effect) const;        // -1 if it isn't in use
+
+    // Adding and swapping give a new effect, switched on. Null if there is no room or no such
+    // effect. What is taken out fades away, and its module is kept for the next time.
+    Module* addEffect (const juce::String& type, int position);
+    Module* swapEffect (int position, const juce::String& type);
+    Module* copyEffect (int position); // goes right after it, with the same settings
+    void removeEffect (int position);
     void moveEffect (int from, int to);
 
     /** Clears the buffer and fills it with the chain's output. The vocoder hears `voices`. What
@@ -45,20 +56,35 @@ public:
     void loadState (const juce::XmlElement&);
 
 private:
-    // The order is packed into one word, a byte for each slot, so that the audio thread
-    // always sees a complete order.
-    static int slot (juce::uint64 order, int position) { return (int) ((order >> (8 * position)) & 0xff); }
+    // The order is packed into one word, so that the audio thread always sees a complete one:
+    // six bits for the place in the pool of each effect, and above them how many there are.
+    static int count (juce::uint64 order)              { return (int) (order >> 60); }
+    static int slot (juce::uint64 order, int position) { return (int) ((order >> (6 * position)) & 0x3f); }
+    static std::vector<int> unpack (juce::uint64 order);
     void setOrder (const std::vector<int>&);
-    std::vector<int> getOrder() const;
-    int rotaryHome (const std::vector<int>& order) const;
+    int provide (const juce::String& type, const std::vector<int>& alsoInUse); // a place in the pool, or -1
 
-    std::vector<std::unique_ptr<Module>> instruments, effects;
+    std::vector<std::unique_ptr<Module>> instruments;
+
+    // Effects are made when first needed and then kept for reuse, so the audio thread and open
+    // panels aren't left holding one that is gone. There is room for far more than are in use.
+    static constexpr int poolSize = 64;
+    std::array<std::unique_ptr<Module>, poolSize> effects;
+    std::array<juce::uint32, poolSize> lastUsed {};
+    juce::uint32 uses = 0;
+    double rate = 0.0;
+    int block = 0;
     std::atomic<int> current { 0 };
     std::atomic<juce::uint64> order { 0 };
 
     // Reordering swaps what each effect hears from one sample to the next, and so does
     // changing the instrument, so the output dips to silence around the change.
     juce::uint64 playingOrder = 0;
+
+    // What the audio thread is using, and what it is about to. It announces an order, and only
+    // takes it if it is still wanted after that; the message thread changes the order first and
+    // then looks here. So whatever is in neither of these is safe to prepare for something else.
+    std::atomic<juce::uint64> heard { 0 }, announced { 0 };
     int playingInstrument = 0;
     juce::SmoothedValue<float> duck { 1.0f };
 };

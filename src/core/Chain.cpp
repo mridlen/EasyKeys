@@ -28,18 +28,54 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<LadderModule>());
     }
 
-    effects.push_back (createDrive());
-    effects.push_back (createEq());
-    effects.push_back (createChorus());
-    effects.push_back (createRotary());
-    effects.push_back (createDelay());
-    effects.push_back (createReverb());
-    for (auto& e : effects) e->enabled = source == Source::instrument && e->info.id == "reverb";
+    std::vector<int> usual;
+    for (auto* type : { "drive", "eq", "chorus", "delay", "reverb" })
+    {
+        usual.push_back (provide (type, usual));
+        effects[(size_t) usual.back()]->enabled = source == Source::instrument && juce::String (type) == "reverb";
+    }
+    setOrder (usual);
+    heard = announced = playingOrder = order;
+}
 
-    std::vector<int> natural;
-    for (int i = 0; i < numEffects(); ++i) natural.push_back (i);
-    setOrder (natural);
-    playingOrder = order;
+static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createEq, createPhaser,
+                                                         createChorus, createRotary, createTremolo, createDelay, createReverb };
+
+const std::vector<ModuleInfo>& Chain::effectTypes()
+{
+    static const auto all = [] { std::vector<ModuleInfo> v; for (auto* make : makers) v.push_back (make()->info); return v; }();
+    return all;
+}
+
+int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)
+{
+    const auto now = unpack (order), still = unpack (heard), next = unpack (announced);
+    const auto isFree = [&] (int i)
+    {
+        for (auto* v : { &now, &still, &next, &alsoInUse }) if (std::find (v->begin(), v->end(), i) != v->end()) return false;
+        return true;
+    };
+    int place = -1;
+    for (int i = 0; i < poolSize && place < 0; ++i)
+        if (effects[(size_t) i] != nullptr && effects[(size_t) i]->info.id == type && isFree (i)) place = i;
+
+    if (place < 0)
+    {
+        const auto& types = effectTypes();
+        const auto known = std::find_if (types.begin(), types.end(), [&] (auto& t) { return t.id == type; });
+        if (known == types.end()) return -1;
+        for (int i = 0; i < poolSize && place < 0; ++i) if (effects[(size_t) i] == nullptr) place = i;
+        if (place < 0) // only after using dozens; then the one that has been idle for longest goes
+            for (int i = 0; i < poolSize; ++i)
+                if (isFree (i) && (place < 0 || lastUsed[(size_t) i] < lastUsed[(size_t) place])) place = i;
+        effects[(size_t) place] = makers[known - types.begin()]();
+    }
+
+    auto& m = *effects[(size_t) place];
+    for (auto* p : m.params()) p->reset();
+    m.enabled = true;
+    if (rate > 0.0) m.prepare (rate, block);
+    return place;
 }
 
 ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&> (*instruments[0]); }
@@ -58,23 +94,77 @@ void Chain::use (Module& m)
 
 Module& Chain::effectAt (int position) const { return *effects[(size_t) slot (order, position)]; }
 
-std::vector<int> Chain::getOrder() const
+int Chain::positionOf (const Module& m) const
+{
+    for (int i = 0; i < numEffects(); ++i) if (&effectAt (i) == &m) return i;
+    return -1;
+}
+
+std::vector<int> Chain::unpack (juce::uint64 order)
 {
     std::vector<int> v;
-    for (int i = 0; i < numEffects(); ++i) v.push_back (slot (order, i));
+    for (int i = 0; i < count (order); ++i) v.push_back (slot (order, i));
     return v;
 }
 
 void Chain::setOrder (const std::vector<int>& v)
 {
-    juce::uint64 packed = 0;
-    for (size_t i = 0; i < v.size(); ++i) packed |= (juce::uint64) v[i] << (8 * i);
+    ++uses;
+    for (auto i : unpack (order)) lastUsed[(size_t) i] = uses;
+    for (auto i : v)              lastUsed[(size_t) i] = uses;
+    auto packed = (juce::uint64) v.size() << 60;
+    for (size_t i = 0; i < v.size(); ++i) packed |= (juce::uint64) v[i] << (6 * i);
     order = packed;
+}
+
+Module* Chain::addEffect (const juce::String& type, int position)
+{
+    auto v = unpack (order);
+    if ((int) v.size() >= maxEffects) return nullptr;
+    const auto i = provide (type, {});
+    if (i < 0) return nullptr;
+    v.insert (v.begin() + juce::jlimit (0, (int) v.size(), position), i);
+    setOrder (v);
+    return effects[(size_t) i].get();
+}
+
+Module* Chain::swapEffect (int position, const juce::String& type)
+{
+    auto v = unpack (order);
+    if (! juce::isPositiveAndBelow (position, (int) v.size())) return nullptr;
+    const auto i = provide (type, {});
+    if (i < 0) return nullptr;
+    v[(size_t) position] = i;
+    setOrder (v);
+    return effects[(size_t) i].get();
+}
+
+Module* Chain::copyEffect (int position)
+{
+    if (! juce::isPositiveAndBelow (position, numEffects()) || numEffects() >= maxEffects) return nullptr;
+    const auto& from = effectAt (position);
+    const auto i = provide (from.info.id, {});
+    if (i < 0) return nullptr;
+    auto& copy = *effects[(size_t) i];
+    copy.loadState (*from.saveState());
+    if (rate > 0.0) copy.prepare (rate, block); // starts with its settings rather than gliding to them
+    auto v = unpack (order);
+    v.insert (v.begin() + position + 1, i);
+    setOrder (v);
+    return &copy;
+}
+
+void Chain::removeEffect (int position)
+{
+    auto v = unpack (order);
+    if (! juce::isPositiveAndBelow (position, (int) v.size())) return;
+    v.erase (v.begin() + position);
+    setOrder (v);
 }
 
 void Chain::moveEffect (int from, int to)
 {
-    auto v = getOrder();
+    auto v = unpack (order);
     if (from == to || ! juce::isPositiveAndBelow (from, (int) v.size()) || ! juce::isPositiveAndBelow (to, (int) v.size()))
         return;
     const auto moved = v[(size_t) from];
@@ -85,11 +175,13 @@ void Chain::moveEffect (int from, int to)
 
 void Chain::prepare (double sampleRate, int maxBlock)
 {
-    for (auto* group : { &instruments, &effects })
-        for (auto& m : *group) m->prepare (sampleRate, maxBlock);
+    rate = sampleRate;
+    block = maxBlock;
+    for (auto& m : instruments) m->prepare (rate, block);
+    for (auto& m : effects) if (m != nullptr) m->prepare (rate, block);
     duck.reset (sampleRate, 0.008);
     duck.setCurrentAndTargetValue (1.0f);
-    playingOrder = order;
+    heard = announced = playingOrder = order;
     playingInstrument = current;
 }
 
@@ -106,8 +198,9 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     }
     else if (! settled() && ! duck.isSmoothing())
     {
+        announced = wantedOrder;
+        if (order.load() == wantedOrder) heard = playingOrder = wantedOrder; // or next time, if it has just been changed again
         if (wantedInstrument != playingInstrument) instruments[(size_t) playingInstrument]->reset(); // or it would resume where it left off
-        playingOrder = wantedOrder;
         playingInstrument = wantedInstrument;
     }
     if (settled() && duck.getTargetValue() == 0.0f)
@@ -117,33 +210,18 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     auto& source = *instruments[(size_t) playingInstrument];
     if (source.info.id == "vocoder") static_cast<VocoderModule&> (source).listenTo (voices);
     source.process (buffer, midi);
-    if (duck.isSmoothing())
-    {
-        auto ramp = duck; // what goes into the effects must be seamless too: they remember it
-        ramp.applyGain (buffer, buffer.getNumSamples());
-    }
     if (dry != nullptr)
         for (int i = 0; i < buffer.getNumSamples(); ++i) dry[i] = 0.5f * (buffer.getSample (0, i) + buffer.getSample (1, i));
-    for (int i = 0; i < numEffects(); ++i)
+    const auto isDucking = duck.isSmoothing() || duck.getCurrentValue() < 1.0f;
+    for (int i = 0; i < count (playingOrder); ++i)
+    {
+        // What goes into each effect must be seamless too, as it may come out much later. That
+        // includes what the one before it still remembers from when it had another neighbour.
+        if (isDucking) { auto ramp = duck; ramp.applyGain (buffer, buffer.getNumSamples()); }
         effects[(size_t) slot (playingOrder, i)]->process (buffer, midi);
+    }
 
     duck.applyGain (buffer, buffer.getNumSamples());
-}
-
-/** Where the rotary speaker belongs when nobody has moved it: right after the chorus. */
-int Chain::rotaryHome (const std::vector<int>& v) const
-{
-    for (size_t i = 0; i < v.size(); ++i)
-        if (effects[(size_t) v[i]]->info.id == "chorus") return (int) i + 1;
-    return (int) v.size();
-}
-
-/** It came later than the other effects. While it is untouched it isn't written, so that older
-    songs and sounds still match their files. */
-static bool isUntouched (const Module& m)
-{
-    const auto& all = m.params();
-    return ! m.enabled && std::all_of (all.begin(), all.end(), [] (auto* p) { return p->get() == p->spec.defaultValue; });
 }
 
 std::unique_ptr<juce::XmlElement> Chain::saveState() const
@@ -151,43 +229,35 @@ std::unique_ptr<juce::XmlElement> Chain::saveState() const
     auto xml = std::make_unique<juce::XmlElement> ("Chain");
     xml->setAttribute ("format", 1);
     xml->addChildElement (instrument().saveState().release());
-    const auto now = getOrder();
-    const auto home = rotaryHome (now);
-    for (int i = 0; i < numEffects(); ++i)
-        if (const auto& m = *effects[(size_t) now[(size_t) i]]; m.info.id != "rotary" || i != home || ! isUntouched (m))
-            xml->addChildElement (m.saveState().release());
+    for (int i = 0; i < numEffects(); ++i) xml->addChildElement (effectAt (i).saveState().release());
     return xml;
 }
 
 void Chain::loadState (const juce::XmlElement& xml)
 {
-    std::vector<int> newOrder;
+    // Where an effect of the same kind is in use already it stays and takes the new settings, so
+    // that its echoes ring on
+    const auto before = unpack (order);
+    std::vector<int> after;
     for (auto* e : xml.getChildWithTagNameIterator ("Module"))
     {
         const auto id = e->getStringAttribute ("id");
         for (auto& m : instruments)
             if (m->info.id == id) { m->loadState (*e); use (*m); }
-        for (int i = 0; i < numEffects(); ++i)
-            if (effects[(size_t) i]->info.id == id && std::find (newOrder.begin(), newOrder.end(), i) == newOrder.end())
-            {
-                effects[(size_t) i]->loadState (*e);
-                newOrder.push_back (i);
-            }
-    }
 
-    // Effects the file doesn't know about go to the end, switched off
-    int rotary = -1;
-    for (int i = 0; i < numEffects(); ++i)
-        if (std::find (newOrder.begin(), newOrder.end(), i) == newOrder.end())
-        {
-            auto& m = *effects[(size_t) i];
-            m.enabled = false;
-            if (m.info.id != "rotary") { newOrder.push_back (i); continue; }
-            for (auto* p : m.params()) p->reset();
-            rotary = i;
-        }
-    if (rotary >= 0) newOrder.insert (newOrder.begin() + rotaryHome (newOrder), rotary);
-    setOrder (newOrder);
+        if ((int) after.size() >= maxEffects) continue;
+        auto place = -1;
+        for (auto i : before)
+            if (place < 0 && effects[(size_t) i]->info.id == id && std::find (after.begin(), after.end(), i) == after.end()) place = i;
+        const auto isNew = place < 0;
+        if (isNew) place = provide (id, after);
+        if (place < 0) continue; // an instrument, or from a later version
+        auto& m = *effects[(size_t) place];
+        m.loadState (*e);
+        if (isNew && rate > 0.0) m.prepare (rate, block);
+        after.push_back (place);
+    }
+    setOrder (after);
 }
 
 } // namespace ek

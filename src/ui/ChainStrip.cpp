@@ -1,9 +1,10 @@
 #include "ChainStrip.h"
+#include <map>
 
 namespace ek
 {
 
-class ChainStrip::Tile final : public juce::Component
+class ChainStrip::Tile final : public juce::Component, private juce::Timer
 {
 public:
     Tile (ChainStrip& s, Module& m) : module (m), strip (s)
@@ -14,6 +15,7 @@ public:
 
     Module& module;
     bool shownEnabled = false;
+    int number = 0; // when there are several of the same kind
 
     void paint (juce::Graphics& g) override
     {
@@ -36,9 +38,9 @@ public:
         if (on) { g.setColour (accent.withAlpha (0.25f)); g.fillEllipse (l.expanded (4.0f)); }
         else    { g.setColour (theme::line); g.drawEllipse (l, 1.5f); }
 
-        auto text = getLocalBounds().withTrimmedLeft (lamp().getRight()).withTrimmedRight (8);
         g.setColour (on ? theme::text : theme::dim);
         g.setFont (theme::body (17.0f, true));
+        auto text = getLocalBounds().withTrimmedLeft (lamp().getRight()).withTrimmedRight (8);
         if (module.info.isInstrument)
         {
             g.drawText (module.info.name, text.removeFromTop (getHeight() / 2 + 5), juce::Justification::bottomLeft);
@@ -48,12 +50,24 @@ public:
         }
         else
         {
-            g.drawText (module.info.name, text, juce::Justification::centredLeft);
+            g.setFont (theme::body (15.0f, true));
+            const auto isTight = getWidth() < 96 && module.info.brief.isNotEmpty();
+            g.drawText ((isTight ? module.info.brief : module.info.name) + (number > 0 ? " " + juce::String (number) : juce::String()),
+                        getLocalBounds().withTrimmedTop (lamp().getBottom() - 2).withTrimmedBottom (4), juce::Justification::centred);
         }
     }
 
     void mouseDown (const juce::MouseEvent& e) override
     {
+        if (e.mods.isPopupMenu())
+        {
+            pressedLamp = dragging = false;
+            isForMenu = true;
+            if (! module.info.isInstrument) strip.showMenu (*this);
+            return;
+        }
+        isForMenu = false;
+        if (! module.info.isInstrument) startTimer (600); // as a right click, for fingers
         pressedLamp = lamp().contains (e.getPosition());
         startX = getX();
         dragging = false;
@@ -63,64 +77,174 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
-        if (module.info.isInstrument || pressedLamp || (! dragging && std::abs (e.getDistanceFromDragStartX()) < 6)) return;
+        if (e.getDistanceFromDragStart() >= 6) stopTimer();
+        if (module.info.isInstrument || isForMenu || pressedLamp || (! dragging && std::abs (e.getDistanceFromDragStartX()) < 6)) return;
         dragging = true;
         strip.dragTile (*this, startX + e.getEventRelativeTo (&strip).getDistanceFromDragStartX());
     }
 
     void mouseUp (const juce::MouseEvent& e) override
     {
+        stopTimer();
         if (dragging) strip.layout (true);
         else if (pressedLamp && lamp().contains (e.getPosition())) { module.enabled = ! module.enabled; repaint(); }
         dragging = false;
     }
 
 private:
-    juce::Rectangle<int> lamp() const { return { 0, 0, 40, getHeight() }; } // a target big enough for a finger
+    void timerCallback() override
+    {
+        stopTimer();
+        if (dragging) return;
+        isForMenu = true;
+        pressedLamp = false;
+        strip.showMenu (*this);
+    }
+
+    juce::Rectangle<int> lamp() const // a target big enough for a finger
+    {
+        if (module.info.isInstrument) return { 0, 0, 40, getHeight() };
+        return getLocalBounds().removeFromTop (getHeight() / 2 + 2).withSizeKeepingCentre (juce::jmin (48, getWidth()), getHeight() / 2 + 2);
+    }
 
     ChainStrip& strip;
     int startX = 0;
-    bool dragging = false, pressedLamp = false;
+    bool dragging = false, pressedLamp = false, isForMenu = false;
 };
 
 ChainStrip::ChainStrip (Chain& c) : chain (c), selected (&c.instrument())
 {
     tiles.push_back (std::make_unique<Tile> (*this, c.instrument()));
-    for (int i = 0; i < c.numEffects(); ++i) tiles.push_back (std::make_unique<Tile> (*this, c.effectAt (i)));
-    for (auto& t : tiles) addAndMakeVisible (*t);
-    startTimerHz (8); // loading a sound can change switches and order
+    addAndMakeVisible (*tiles.front());
+    add.setTitle ("Add an effect");
+    add.setWantsKeyboardFocus (false);
+    add.onClick = [this] { showAddMenu(); };
+    addAndMakeVisible (add);
+    update();
+    startTimerHz (8); // loading a sound can change any of it
 }
 
 ChainStrip::~ChainStrip() = default;
 
-void ChainStrip::select (Module& m) { selected = &m; repaint(); }
+void ChainStrip::select (Module& m) { selected = &m; update(); repaint(); }
 
 bool ChainStrip::isCurrent() const { return &tiles.front()->module == &chain.instrument(); }
 
+void ChainStrip::update()
+{
+    auto changed = false;
+    for (size_t i = tiles.size(); --i > 0;)
+        if (chain.positionOf (tiles[i]->module) < 0) { tiles.erase (tiles.begin() + (int) i); changed = true; }
+
+    std::map<juce::String, int> total, soFar;
+    for (int i = 0; i < chain.numEffects(); ++i) ++total[chain.effectAt (i).info.id];
+    for (int i = 0; i < chain.numEffects(); ++i)
+    {
+        auto& m = chain.effectAt (i);
+        auto tile = std::find_if (tiles.begin(), tiles.end(), [&m] (auto& t) { return &t->module == &m; });
+        if (tile == tiles.end())
+        {
+            tiles.push_back (std::make_unique<Tile> (*this, m));
+            tile = std::prev (tiles.end());
+            addAndMakeVisible (**tile);
+            (*tile)->setBounds (slotBounds (i + 1));
+            changed = true;
+        }
+        const auto number = total[m.info.id] > 1 ? ++soFar[m.info.id] : 0;
+        if ((*tile)->number != number) { (*tile)->number = number; (*tile)->repaint(); }
+    }
+    if (! changed) return;
+    add.setVisible (chain.numEffects() < Chain::maxEffects);
+    layout (true);
+    repaint();
+}
+
 void ChainStrip::timerCallback()
 {
+    if (isMouseButtonDown (true)) return;
+    update();
     for (auto& t : tiles)
         if (t->shownEnabled != t->module.enabled.load()) { t->shownEnabled = t->module.enabled; t->repaint(); }
-    if (! isMouseButtonDown (true)) layout (true);
+    layout (true);
+    if (isCurrent() && selected != &chain.instrument() && chain.positionOf (*selected) < 0) open (&chain.instrument()); // what was open has gone
 }
+
+void ChainStrip::open (Module* m)
+{
+    if (m == nullptr) return;
+    select (*m);
+    if (onSelect) onSelect (*m);
+}
+
+/** One item for each kind of effect, numbered from here. */
+static juce::PopupMenu effectMenu (int firstId)
+{
+    juce::PopupMenu m;
+    for (const auto& t : Chain::effectTypes()) m.addItem (firstId++, t.name);
+    return m;
+}
+
+void ChainStrip::showAddMenu()
+{
+    if (chain.numEffects() >= Chain::maxEffects) return;
+    juce::Component::SafePointer<ChainStrip> self (this);
+    effectMenu (1).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [self] (int r)
+    {
+        if (self != nullptr && r > 0) self->open (self->chain.addEffect (Chain::effectTypes()[(size_t) r - 1].id, self->chain.numEffects()));
+    });
+}
+
+void ChainStrip::showMenu (Tile& t)
+{
+    constexpr int swapFrom = 100, addFrom = 200;
+    const auto hasRoom = chain.numEffects() < Chain::maxEffects;
+    juce::PopupMenu m;
+    m.addSectionHeader (t.module.info.name);
+    m.addItem (1, t.module.enabled ? "Switch off" : "Switch on");
+    m.addSubMenu ("Swap for", effectMenu (swapFrom));
+    m.addSubMenu ("Add after this", effectMenu (addFrom), hasRoom);
+    m.addItem (2, "Make a copy", hasRoom);
+    m.addSeparator();
+    m.addItem (3, "Remove");
+    juce::Component::SafePointer<ChainStrip> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (t), [self, module = &t.module] (int r)
+    {
+        if (self == nullptr || r == 0) return;
+        auto& c = self->chain;
+        const auto at = c.positionOf (*module);
+        if (at < 0) return; // another sound was loaded in the meantime
+        if (r >= addFrom)       self->open (c.addEffect (Chain::effectTypes()[(size_t) (r - addFrom)].id, at + 1));
+        else if (r >= swapFrom) self->open (c.swapEffect (at, Chain::effectTypes()[(size_t) (r - swapFrom)].id));
+        else if (r == 1)        module->enabled = ! module->enabled;
+        else if (r == 2)        self->open (c.copyEffect (at));
+        else
+        {
+            c.removeEffect (at);
+            if (self->selected == module) self->open (c.numEffects() > 0 ? &c.effectAt (juce::jmin (at, c.numEffects() - 1)) : &c.instrument());
+            self->update();
+        }
+    });
+}
+
+void ChainStrip::mouseDown (const juce::MouseEvent& e) { if (e.mods.isPopupMenu()) showAddMenu(); }
 
 juce::Rectangle<int> ChainStrip::slotBounds (int position) const
 {
-    constexpr int gap = 22, first = 190;
+    constexpr int gap = 13, first = 176, plus = 44;
     if (position == 0) return { 0, 0, first, getHeight() };
     const auto n = chain.numEffects();
-    const auto w = (getWidth() - first - gap * n) / n;
-    return { first + gap + (position - 1) * (w + gap), 0, w, getHeight() };
+    const auto room = getWidth() - first - (n < Chain::maxEffects ? gap + plus : 0);
+    const auto w = juce::jmin (112, n > 0 ? room / n - gap : 0);
+    return { first + gap + (position - 1) * (w + gap), 0, position > n ? plus : w, getHeight() };
 }
 
 void ChainStrip::layout (bool animate, Tile* except)
 {
     auto& animator = juce::Desktop::getInstance().getAnimator();
+    add.setBounds (slotBounds (chain.numEffects() + 1));
     for (auto& t : tiles)
     {
-        int position = 0;
-        for (int i = 0; i < chain.numEffects(); ++i) if (&chain.effectAt (i) == &t->module) position = i + 1;
-        const auto target = slotBounds (position);
+        const auto target = slotBounds (chain.positionOf (t->module) + 1);
         if (t.get() == except || animator.getComponentDestination (t.get()) == target) continue;
         if (animate) animator.animateComponent (t.get(), target, 1.0f, 140, false, 1.0, 0.0);
         else         { animator.cancelAnimation (t.get(), false); t->setBounds (target); }
@@ -130,13 +254,14 @@ void ChainStrip::layout (bool animate, Tile* except)
 void ChainStrip::dragTile (Tile& t, int x)
 {
     t.setTopLeftPosition (juce::jlimit (slotBounds (1).getX(), slotBounds (chain.numEffects()).getX(), x), 0);
-    int from = 0, to = 0;
+    const auto from = chain.positionOf (t.module);
+    int to = 0;
     for (int i = 0; i < chain.numEffects(); ++i)
     {
-        if (&chain.effectAt (i) == &t.module) from = i;
-        if (std::abs (slotBounds (i + 1).getX() - t.getX()) < std::abs (slotBounds (to + 1).getX() - t.getX())) to = i;
+        const auto distance = [&] (int slot) { return std::abs (slotBounds (slot + 1).getX() - t.getX()); };
+        if (distance (i) < distance (to)) to = i;
     }
-    if (from != to) { chain.moveEffect (from, to); layout (true, &t); }
+    if (from >= 0 && from != to) { chain.moveEffect (from, to); layout (true, &t); }
 }
 
 void ChainStrip::resized() { layout (false); }
@@ -144,13 +269,11 @@ void ChainStrip::resized() { layout (false); }
 void ChainStrip::paint (juce::Graphics& g)
 {
     g.setColour (theme::line);
-    const auto y = (float) getHeight() * 0.5f;
     for (int i = 1; i <= chain.numEffects(); ++i)
     {
-        const auto x1 = (float) slotBounds (i - 1).getRight() + 4.0f, x2 = (float) slotBounds (i).getX() - 4.0f;
-        g.drawLine (x1, y, x2 - 3.0f, y, 2.0f);
+        const auto y = (float) getHeight() * 0.5f, x = (float) slotBounds (i).getX() - 3.0f;
         juce::Path p;
-        p.addTriangle (x2 - 6, y - 5, x2 - 6, y + 5, x2 + 1, y);
+        p.addTriangle (x - 7, y - 5, x - 7, y + 5, x, y);
         g.fillPath (p);
     }
 }

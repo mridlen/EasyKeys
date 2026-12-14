@@ -59,6 +59,7 @@ struct ModuleInfo
     juce::String id, name, tagline;
     juce::uint32 accent = 0xffffffff;
     bool isInstrument = false;
+    juce::String brief {}; // for where the name doesn't fit
 };
 
 /** Base of every built-in instrument and effect.

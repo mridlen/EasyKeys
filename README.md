@@ -22,7 +22,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
   heard: the vocoder listens to muted inputs too
 - A menu above the sound list picks the instrument, which comes back with the sound it last had
-- Drive, EQ, chorus, rotary speaker, delay and reverb: switch them, drag them into any order
+- Compressor, wah, drive, EQ, phaser, chorus, rotary speaker, tremolo, delay and reverb: up to ten in each
+  sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
+  to add, swap, copy or remove
 - Opens every connected MIDI keyboard by itself, including ones plugged in later
 - Keysplits: up to eight sounds, split across the keyboard or layered, each with its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch
