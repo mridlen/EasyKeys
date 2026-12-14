@@ -1,5 +1,13 @@
 // Renders real audio offline, so it needs neither a sound card nor a MIDI keyboard.
 
+#if defined (__linux__)
+ #include <sched.h>
+#endif
+#if defined (__has_feature)
+ #if __has_feature (thread_sanitizer)
+  #define EASYKEYS_THREAD_CHECK 1
+ #endif
+#endif
 #include <complex>
 #include <iostream>
 #include <thread>
@@ -760,6 +768,46 @@ int main (int argc, char** argv)
         second.render (b, {});
         check (crew.size() == 0, "and carries on without them");
     }
+
+   #if JUCE_LINUX && ! EASYKEYS_THREAD_CHECK // which holds signals back
+    section ("sound priority");
+    {
+        Urgency urgency;
+        std::atomic<int> step { 0 };
+        std::atomic<bool> ordinary { false };
+        const auto isOrdinary = [] { return (sched_getscheduler (0) & ~SCHED_RESET_ON_FORK) == SCHED_OTHER; };
+        const auto await = [] (auto what, int ms) { for (int i = 0; i < ms / 5 && ! what(); ++i) juce::Thread::sleep (5); return what(); };
+        Crew crew;
+        crew.start (3, 48000, 256);
+        std::thread player ([&]
+        {
+            Urgency::join();
+            while (step == 0) juce::Thread::sleep (1);
+            // Far longer without a pause than the system stands for
+            const auto began = juce::Time::getMillisecondCounterHiRes();
+            while (step == 1 && juce::Time::getMillisecondCounterHiRes() - began < 600.0) {}
+            ordinary = isOrdinary();
+            step = 2;
+            while (step == 2) juce::Thread::sleep (1);
+            Urgency::leave();
+        });
+        await ([] { return Urgency::state() != Urgency::State::unknown; }, 5000);
+        const auto granted = Urgency::state() == Urgency::State::granted;
+        std::cout << "going before other programs: " << (granted ? "granted" : "refused") << std::endl;
+        check (Urgency::state() != Urgency::State::unknown, "gets an answer");
+        check (! Urgency::isUneven(), "all of them or none");
+        std::atomic<int> done { 0 };
+        for (int i = 0; i < 100; ++i) crew.run (8, [] (void* d, int) { ++*static_cast<std::atomic<int>*> (d); }, &done);
+        check (done == 800, "the helpers work");
+        step = 1;
+        check (await ([&] { return step == 2; }, 5000) && ordinary, "steps back instead of being killed");
+        if (granted) check (await ([] { return Urgency::state() == Urgency::State::granted; }, 8000), "and asks again later");
+        step = 3;
+        player.join();
+        crew.stop();
+        check (await ([] { return Urgency::state() == Urgency::State::unknown; }, 3000), "forgets threads that have ended");
+    }
+   #endif
 
     section ("3-osc analog");
     {

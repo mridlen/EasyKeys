@@ -569,6 +569,44 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
     }), false);
 }
 
+/** JUCE's own page, and under it how well the sound is keeping up. */
+struct AudioSettings final : juce::Component, private juce::Timer
+{
+    AudioSettings (juce::AudioDeviceManager& d, std::unique_ptr<juce::Component> c) : devices (d), chooser (std::move (c))
+    {
+        addAndMakeVisible (*chooser);
+        addAndMakeVisible (health);
+        health.setFont (theme::body (15.0f));
+        health.setColour (juce::Label::textColourId, theme::dim);
+        health.setJustificationType (juce::Justification::topLeft);
+        health.setMinimumHorizontalScale (1.0f);
+        setSize (chooser->getWidth(), chooser->getHeight() + 64);
+        timerCallback();
+        startTimer (500);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        health.setBounds (r.removeFromBottom (64).reduced (12, 6));
+        chooser->setBounds (r);
+    }
+
+private:
+    void timerCallback() override
+    {
+        juce::String s;
+        if (devices.getCurrentAudioDevice() != nullptr) s << "Dropouts since the sound started: " << juce::jmax (0, devices.getXRunCount());
+        if (Urgency::state() == Urgency::State::granted) s << "\nYour sound goes before other programs.";
+        if (Urgency::state() == Urgency::State::refused) s << "\nThis system doesn't let sound go before other programs, so close busy ones while you play.";
+        health.setText (s, juce::dontSendNotification);
+    }
+
+    juce::AudioDeviceManager& devices;
+    std::unique_ptr<juce::Component> chooser;
+    juce::Label health;
+};
+
 void MainView::showAudioSettings()
 {
     if (audioDialog != nullptr) { audioDialog->toFront (true); return; }
@@ -576,7 +614,7 @@ void MainView::showAudioSettings()
                                                                           false, false, true, false);
     selector->setSize (480, song.inputs().empty() ? 300 : 460);
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (selector.release());
+    o.content.setOwned (new AudioSettings (host.devices, std::move (selector)));
     o.dialogTitle = "Audio";
     o.dialogBackgroundColour = theme::panel;
     o.componentToCentreAround = this;

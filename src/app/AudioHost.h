@@ -2,6 +2,7 @@
 
 #include <juce_audio_utils/juce_audio_utils.h>
 #include "../core/Song.h"
+#include "../core/Urgency.h"
 
 namespace ek
 {
@@ -55,6 +56,8 @@ private:
 
     Song& song;
     Crew crew;
+    Urgency urgency;
+    std::atomic<int> audioThread { -1 }; // -1 until it has signed up for urgency
     juce::MidiMessageCollector collector;
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer midi;

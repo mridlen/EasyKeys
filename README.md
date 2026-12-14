@@ -27,6 +27,8 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - Keysplits: up to eight sounds, split across the keyboard or layered, each with its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch
 - Uses several processor cores: the sounds of a split or a layer are made side by side
+- Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
+  desktops. The Audio window tells whether it does, and counts dropouts
 - Songs with up to 16 layouts, switched from the screen, with `Page Up`/`Page Down` or `1` to `9`,
   or by MIDI program changes; held notes keep their sound
 - Up to four audio inputs in a song, for voice or guitar, each with gain, low cut, gate, compressor

@@ -147,12 +147,18 @@ void AudioHost::audioDeviceStopped()
     song.stopped();
     song.crew = nullptr;
     crew.stop();
+    if (const auto id = audioThread.exchange (-1); id > 0) Urgency::leave (id);
 }
 
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
                                                   const juce::AudioIODeviceCallbackContext&)
 {
     const juce::ScopedNoDenormals noDenormals;
+    if (audioThread.load (std::memory_order_relaxed) < 0)
+    {
+        Urgency::join();
+        audioThread = Urgency::currentThread();
+    }
 
     midi.clear();
     collector.removeNextBlockOfMessages (midi, numSamples);

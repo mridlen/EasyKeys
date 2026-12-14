@@ -1,8 +1,6 @@
 #include "Crew.h"
+#include "Urgency.h"
 #include <thread>
-#if JUCE_LINUX || JUCE_BSD
- #include <pthread.h>
-#endif
 #if JUCE_INTEL
  #include <immintrin.h>
 #endif
@@ -19,19 +17,6 @@ struct Crew::Helper final : juce::Thread
 
 Crew::Crew() = default;
 Crew::~Crew() { stop(); }
-
-/** Waiting for helpers that were put aside for other programs would be worse than doing
-    everything alone. That can only happen when the audio thread has a privilege they lack. */
-static bool isCallerUrgent()
-{
-   #if JUCE_LINUX || JUCE_BSD
-    int policy = 0;
-    sched_param p {};
-    return pthread_getschedparam (pthread_self(), &policy, &p) == 0 && policy != SCHED_OTHER;
-   #else
-    return true;
-   #endif
-}
 
 static void breathe()
 {
@@ -54,12 +39,17 @@ void Crew::start (int wanted, double sampleRate, int block)
     for (int i = 0; i < wanted; ++i)
     {
         auto h = std::make_unique<Helper> (*this);
+       #if JUCE_LINUX
+        juce::ignoreUnused (sampleRate, block);
+        if (! h->startThread (juce::Thread::Priority::highest)) continue; // see Urgency for the rest
+       #else
         const auto options = juce::Thread::RealtimeOptions{}.withPriority (8).withApproximateAudioProcessingTime (block, sampleRate);
         if (! h->startRealtimeThread (options))
         {
             urgent = false;
             if (! h->startThread (juce::Thread::Priority::highest)) continue;
         }
+       #endif
         helpers.push_back (std::move (h));
     }
 }
@@ -91,10 +81,11 @@ bool Crew::takeOne (juce::uint32 mine)
 void Crew::help()
 {
     const juce::ScopedNoDenormals noDenormals;
+    Urgency::join();
     for (;;)
     {
         bell.acquire();
-        if (leaving) return;
+        if (leaving) { Urgency::leave(); return; }
         const auto mine = (juce::uint32) (ticket.load (std::memory_order_acquire) >> 32);
         while (takeOne (mine)) {}
     }
@@ -103,7 +94,9 @@ void Crew::help()
 void Crew::run (int count, Work w, void* c)
 {
     jassert (count < 0xffff);
-    if (count < 2 || helpers.empty() || (! urgent && isCallerUrgent()))
+    // Waiting for helpers that were put aside for other programs would be worse than doing
+    // everything alone
+    if (count < 2 || helpers.empty() || ! urgent || Urgency::isUneven())
     {
         for (int i = 0; i < count; ++i) w (c, i);
         return;
