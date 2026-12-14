@@ -17,7 +17,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope, picture };
+    enum class Type { none, curve, envelope, picture, drawbars };
 
     Type type = Type::none;
 
@@ -31,6 +31,10 @@ struct Graph
 
     // envelope: attack, decay, sustain, release parameter ids
     juce::StringArray adsr;
+
+    // drawbars: a parameter for each, pulled down for more
+    juce::StringArray bars;
+    std::vector<juce::uint32> barColours;
 
     juce::StringArray watched; // parameters that trigger a redraw
     bool live = false;         // redrawn all the time, for showing what is being heard

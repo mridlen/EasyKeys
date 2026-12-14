@@ -13,10 +13,10 @@ static std::vector<Param*> lookUp (Module& m, const juce::StringArray& ids)
 GraphView::GraphView (Module& m, Graph g, juce::Colour c)
     : module (m), graph (std::move (g)), accent (c), watcher (lookUp (m, graph.watched), [this] { repaint(); })
 {
-    const auto draggable = graph.type == Graph::Type::envelope || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
+    const auto draggable = graph.type == Graph::Type::envelope || graph.type == Graph::Type::drawbars || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
     if (graph.live) startTimerHz (30);
     setInterceptsMouseClicks (draggable, false);
-    if (draggable && graph.type != Graph::Type::envelope)
+    if (draggable && graph.type != Graph::Type::envelope && graph.type != Graph::Type::drawbars)
         setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
 }
 
@@ -26,6 +26,7 @@ void GraphView::paint (juce::Graphics& g)
     g.fillRoundedRectangle (getLocalBounds().toFloat(), theme::corner - 2.0f);
     if (graph.type == Graph::Type::curve)         paintCurve (g);
     else if (graph.type == Graph::Type::picture)  graph.picture (g, plot());
+    else if (graph.type == Graph::Type::drawbars) paintDrawbars (g);
     else                                          paintEnvelope (g);
 }
 
@@ -97,8 +98,56 @@ void GraphView::paintEnvelope (juce::Graphics& g)
     }
 }
 
+int GraphView::barAt (float x) const
+{
+    const auto r = plot();
+    return juce::jlimit (0, graph.bars.size() - 1, (int) ((x - r.getX()) / r.getWidth() * (float) graph.bars.size()));
+}
+
+void GraphView::paintDrawbars (juce::Graphics& g)
+{
+    auto r = plot();
+    const auto w = r.getWidth() / (float) graph.bars.size();
+    const auto names = r.removeFromBottom (18.0f);
+    const auto cap = juce::jmin (30.0f, r.getHeight() * 0.28f), travel = r.getHeight() - cap;
+    for (int i = 0; i < graph.bars.size(); ++i)
+    {
+        const auto& p = module.param (graph.bars[i]);
+        const auto box = juce::Rectangle<float> (r.getX() + w * (float) i, r.getY(), w, r.getHeight()).withSizeKeepingCentre (juce::jmin (40.0f, w - 6.0f), r.getHeight());
+        const auto out = travel * p.get();
+        g.setColour (theme::line.withAlpha (0.5f));
+        for (int step = 0; step <= 8; ++step) g.fillRect (box.getX(), box.getY() + cap * 0.5f + travel * (float) step / 8.0f, box.getWidth(), 1.0f);
+
+        const auto colour = juce::Colour (graph.barColours[(size_t) i]);
+        g.setColour (theme::text.withAlpha (0.35f));
+        g.fillRect (box.withHeight (out).reduced (box.getWidth() * 0.32f, 0.0f));
+        const auto knob = box.withHeight (cap).translated (0.0f, out);
+        g.setColour (i == handle ? colour.brighter (0.15f) : colour);
+        g.fillRoundedRectangle (knob, 4.0f);
+        g.setColour (colour.getPerceivedBrightness() > 0.5f ? theme::background : theme::text);
+        g.setFont (theme::body (16.0f, true));
+        g.drawText (p.text(), knob, juce::Justification::centred);
+
+        g.setColour (theme::dim);
+        g.setFont (theme::label (14.0f));
+        g.drawText (p.spec.name, names.withX (r.getX() + w * (float) i).withWidth (w), juce::Justification::centredBottom);
+    }
+}
+
+void GraphView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
+{
+    if (graph.type != Graph::Type::drawbars || wheel.deltaY == 0.0f) return;
+    auto& p = module.param (graph.bars[barAt (e.position.x)]);
+    p.set ((std::round (p.get() * 8.0f) + (wheel.deltaY > 0.0f ? -1.0f : 1.0f)) / 8.0f); // rolling down pulls it out
+}
+
 void GraphView::mouseMove (const juce::MouseEvent& e)
 {
+    if (graph.type == Graph::Type::drawbars)
+    {
+        if (const auto b = barAt (e.position.x); b != handle) { handle = b; repaint(); }
+        return;
+    }
     if (graph.type != Graph::Type::envelope) return;
     const auto pts = envelopePoints();
     int nearest = 0;
@@ -109,6 +158,7 @@ void GraphView::mouseMove (const juce::MouseEvent& e)
 
 std::vector<Param*> GraphView::dragged() const
 {
+    if (graph.type == Graph::Type::drawbars) return lookUp (module, { graph.bars[handle] });
     if (graph.type != Graph::Type::envelope) return lookUp (module, { graph.dragX, graph.dragY });
     if (handle == 1) return { adsr (1), adsr (2) };
     return { adsr (handle == 2 ? 3 : 0) };
@@ -118,6 +168,11 @@ void GraphView::mouseDown (const juce::MouseEvent& e)
 {
     mouseMove (e); // a touch arrives without hovering first
     for (auto* p : dragged()) p->beginChangeGesture();
+    if (graph.type == Graph::Type::drawbars)
+    {
+        startY = module.param (graph.bars[handle]).get();
+        return;
+    }
     if (graph.type != Graph::Type::envelope)
     {
         startX = graph.dragX.isNotEmpty() ? module.param (graph.dragX).get() : 0.0f;
@@ -134,6 +189,12 @@ void GraphView::mouseDrag (const juce::MouseEvent& e)
 {
     const auto r = plot();
     const auto dx = (float) e.getDistanceFromDragStartX(), dy = (float) -e.getDistanceFromDragStartY() / r.getHeight();
+    if (graph.type == Graph::Type::drawbars)
+    {
+        const auto travel = (r.getHeight() - 18.0f) - juce::jmin (30.0f, (r.getHeight() - 18.0f) * 0.28f);
+        module.param (graph.bars[handle]).set (std::round (8.0f * (startY - dy * r.getHeight() / travel)) / 8.0f);
+        return;
+    }
     if (graph.type != Graph::Type::envelope)
     {
         if (graph.dragX.isNotEmpty()) module.param (graph.dragX).set (startX + dx / r.getWidth());

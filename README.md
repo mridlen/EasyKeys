@@ -10,12 +10,16 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   streamed from disk so that they need about 30 MB of memory; see *Piano samples* below
 - **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
   30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
+- **Tonewheel Organ**: 91 modelled tonewheels with nine drawbars, percussion, vibrato and chorus, key
+  click, drive and a rotary speaker whose horn and drum speed up and slow down by themselves. The mod
+  wheel switches slow and fast; the sustain pedal can do that instead of holding notes. An expression
+  pedal works as the swell. Twelve sounds to start from
 - **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
   words. It plays its own synth, with eight sounds to start from, and offers to add a microphone if
   the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
   heard: the vocoder listens to muted inputs too
 - A menu above the sound list picks the instrument, which comes back with the sound it last had
-- Drive, EQ, chorus, delay and reverb: switch them, drag them into any order
+- Drive, EQ, chorus, rotary speaker, delay and reverb: switch them, drag them into any order
 - Opens every connected MIDI keyboard by itself, including ones plugged in later
 - Keysplits: up to eight sounds, split across the keyboard or layered, each with its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch

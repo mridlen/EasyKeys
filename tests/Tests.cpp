@@ -7,6 +7,7 @@
 #include "core/Song.h"
 #include "instruments/FmModule.h"
 #include "instruments/ObxfModule.h"
+#include "instruments/OrganModule.h"
 #include "instruments/SamplerModule.h"
 #include "instruments/Samples.h"
 #include "instruments/VocoderModule.h"
@@ -306,6 +307,9 @@ int main (int argc, char** argv)
             view.show (c.fm(), 0);
             save ("fm-algorithm" + juce::String (a + 1));
         }
+        library.load (library.indexOf ("Rock Drive", "Drawbar organs"), c);
+        view.select (view.selectedPart()); save ("organ");
+        view.setSize (800, 600); save ("organ-small"); view.setSize (1280, 800);
         library.load (library.defaultSound (PatchLibrary::vocoderName), c);
         {
             juce::AudioBuffer<float> in (1, 256), out (2, 256);
@@ -685,6 +689,144 @@ int main (int argc, char** argv)
             choose ("OB Analog"); choose (PatchLibrary::fmName);
             for (int i = 0; i < library.instruments().size(); ++i) { choose (library.instruments()[i]); check (instrument() == library.instruments()[i], "plays " + library.instruments()[i]); }
         }
+    }
+
+    section ("tonewheel organ");
+    {
+        const auto cents = [] (double a, double b) { return 1200.0 * std::log2 (a / b); };
+        double worst = 0;
+        for (int w = 0; w < OrganModule::numWheels; ++w) worst = juce::jmax (worst, std::abs (cents (OrganModule::wheelHz (w), 440.0 * std::pow (2.0, (w + 24 - 69) / 12.0))));
+        check (worst < 2.1, "the wheels are in tune, as nearly as they were: " + juce::String (worst) + " cents");
+        for (int key = 0; key < 128; ++key) for (int b = 0; b < 9; ++b) check (juce::isPositiveAndBelow (OrganModule::wheelFor (key, b), 91), "every key has wheels");
+
+        const auto cycles = [] (const std::vector<float>& x, double sr)
+        {
+            int n = 0; size_t from = 0, to = 0;
+            for (size_t i = x.size() / 4; i < x.size(); ++i)
+                if (x[i - 1] < 0.0f && x[i] >= 0.0f) { if (from == 0) from = i; else { to = i; ++n; } }
+            return n == 0 ? 0.0 : n * sr / (double) (to - from);
+        };
+        Chain c; effectsOff (c);
+        auto& o = c.organ();
+        c.use (o);
+        const auto plain = [&] { for (auto* p : o.params()) p->reset(); for (auto* id : { "speaker", "drive", "leakage" }) o.param (id).set (0.0f); };
+        plain();
+        const double ratios[] { 0.5, 1.5, 1, 2, 3, 4, 5, 6, 8 };
+        for (int b = 0; b < 9; ++b)
+        {
+            o.setDrawbars (juce::String::repeatedString ("0", b) + "8" + juce::String::repeatedString ("0", 8 - b));
+            const auto r = render (c, 1.0, 1.0, 48000, 256, { 60 });
+            check (std::abs (cents (cycles (r.left, 48000), 261.626 * ratios[b])) < 16.0, "drawbar " + juce::String (b + 1) + " sounds at its pitch"); // the fifth is 14 cents from 5, and belongs there
+        }
+        o.setDrawbars ("888000000");
+        check (o.drawbars() == "888000000", "drawbars read back");
+        auto r = render (c, 0.5, 1.0);
+        check (r.peak > 0.1f && r.tail < 1.0e-5f, "stops when let go: " + juce::String (r.tail, 7));
+        o.setDrawbars ("008000000");
+        for (auto rate : { 44100.0, 96000.0 })
+            check (std::abs (cents (cycles (render (c, 1.0, 1.0, rate, 64, { 69 }).left, rate), 440.0)) < 3.0, "in tune at " + juce::String (rate));
+        o.setDrawbars ("888000000");
+
+        // Percussion is for the first key of a phrase only
+        o.param ("perc").set (1.0f);
+        const auto start = [&] (bool legato)
+        {
+            c.prepare (48000, 256);
+            juce::AudioBuffer<float> b (2, 256);
+            float loudest = 0;
+            for (int i = 0; i < 220; ++i)
+            {
+                juce::MidiBuffer m;
+                if (i == 0 && legato) m.addEvent (juce::MidiMessage::noteOn (1, 36, 0.8f), 0);
+                if (i == 200) { o.setDrawbars ("000000000"); }
+                if (i == 205) m.addEvent (juce::MidiMessage::noteOn (1, 72, 0.8f), 0);
+                c.render (b, m);
+                if (i > 205) loudest = juce::jmax (loudest, b.getMagnitude (0, 256));
+            }
+            o.setDrawbars ("888000000");
+            return loudest;
+        };
+        const auto first = start (false), later = start (true);
+        check (first > 0.02f && later < first * 0.05f, "percussion only on the first key: " + juce::String (first) + ", then " + juce::String (later));
+
+        // Moving things while playing
+        plain(); o.setDrawbars ("800000000"); o.param ("click").set (0.0f);
+        const auto calm = render (c, 2.0, 2.0, 48000, 256, { 48, 55 }).maxStep;
+        const auto busy = render (c, 2.0, 2.0, 48000, 256, { 48, 55 }, [&] (int b)
+        {
+            if (b % 30 == 15) o.param ("bar1").set (b / 30 % 2 ? 0.5f : 1.0f);
+            if (b % 40 == 0) o.param ("vibrato").set ((float) (b / 40 % 7) / 6.0f);
+            if (b % 50 == 0) o.param ("speaker").set ((float) (b / 50 % 4) / 3.0f);
+            if (b % 70 == 0) o.param ("drive").set (b / 70 % 2 ? 0.3f : 0.0f);
+        }).maxStep;
+        std::cout << "largest sample step: steady " << calm << ", while changing things " << busy << std::endl;
+        check (busy < calm * 2.5f, "changing things is click-free");
+
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.organ < 0) continue;
+            o.param ("pedalUse").set (1.0f);
+            check (library.load (i, c) && &c.instrument() == &o && o.param ("pedalUse").isOn() && o.drawbars() == organSounds()[(size_t) e.organ].drawbars, "loads " + e.name);
+            const auto one = render (c, 1.5, 2.5, 48000, 256, { 60 }), chord = render (c, 1.5, 2.5, 48000, 256, { 48, 55, 60, 64, 67 });
+            std::cout << e.name << " " << o.drawbars() << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << chord.rms << " peak " << chord.peak << std::endl;
+            check (one.finite && chord.finite && chord.rms > 0.06f && chord.rms < 0.3f && chord.peak < 1.5f && chord.tail < 1.0e-4f, "level of " + e.name);
+        }
+
+        std::vector<int> all; for (int n = 0; n < 128; n += 3) all.push_back (n);
+        for (float x : { 0.0f, 1.0f })
+            for (double sr : { 44100.0, 192000.0 })
+            {
+                for (auto* p : o.params()) p->set (x);
+                r = render (c, 0.5, 1.5, sr, 64, all);
+                check (r.finite && r.peak < 12.0f && r.tail < 1.0e-3f, "stable at " + juce::String (x) + ", peak " + juce::String (r.peak));
+            }
+        library.load (library.indexOf ("Full Gospel", "Drawbar organs"), c);
+        auto began = juce::Time::getMillisecondCounterHiRes();
+        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 72, 76 });
+        std::cout << "all drawbars, ten keys, speaker: " << (juce::Time::getMillisecondCounterHiRes() - began) / 50.0 << "% of one core" << std::endl;
+
+        // The speaker by itself
+        RotarySpeaker sp;
+        using Sp = RotarySpeaker::Speed;
+        sp.prepare (48000, Sp::slow);
+        juce::AudioBuffer<float> b (2, 480);
+        juce::Random rnd (5);
+        double in = 0, out = 0, apart = 0;
+        const auto spin = [&] (Sp speed, double seconds)
+        {
+            in = out = apart = 0;
+            for (int k = 0; k < (int) (seconds * 100); ++k)
+            {
+                for (int i = 0; i < 480; ++i) { const auto x = rnd.nextFloat() * 0.5f - 0.25f; b.setSample (0, i, x); b.setSample (1, i, x); in += x * x; }
+                sp.process (b.getWritePointer (0), b.getWritePointer (1), 480, { speed, 0.5f, 0.7f, 1.0f });
+                for (int i = 0; i < 480; ++i) { out += 0.5 * (b.getSample (0, i) * b.getSample (0, i) + b.getSample (1, i) * b.getSample (1, i)); apart += std::abs (b.getSample (0, i) - b.getSample (1, i)); }
+            }
+        };
+        spin (Sp::slow, 2.0);
+        std::cout << "rotary speaker: level " << std::sqrt (out / in) << std::endl;
+        check (std::abs (sp.hornSpeed() - 0.83f) < 0.01f && apart > 10.0 && out / in > 0.1 && out / in < 1.5, "turns slowly, in stereo");
+        spin (Sp::fast, 0.3); const auto rising = sp.hornSpeed(); spin (Sp::fast, 4.0);
+        check (rising > 1.5f && rising < 6.0f && sp.hornSpeed() > 6.6f, "takes its time to speed up: " + juce::String (rising));
+        spin (Sp::stopped, 8.0); check (sp.hornSpeed() < 0.01f, "and can stop");
+    }
+
+    section ("rotary speaker in older files");
+    {
+        Chain c; c.use (c.organ());
+        check (! c.saveState()->toString().contains ("\"rotary\""), "isn't written while nobody touched it");
+        auto& rotary = effect (c, "rotary");
+        const auto old = c.saveState();
+        rotary.enabled = true; rotary.param ("speed").set (1.0f); c.moveEffect (3, 0);
+        const auto changed = c.saveState();
+        Chain d;
+        d.loadState (*changed);
+        check (d.saveState()->toString() == changed->toString() && &d.effectAt (0) == &effect (d, "rotary") && effect (d, "rotary").enabled, "is remembered once it is used");
+        d.loadState (*old);
+        check (d.saveState()->toString() == old->toString() && ! effect (d, "rotary").enabled && &d.effectAt (3) == &effect (d, "rotary") && effect (d, "rotary").param ("speed").get() == 0.5f, "and is as new for an older sound");
+        d.moveEffect (2, 5); const auto odd = d.saveState();
+        check (odd->toString().contains ("\"rotary\""), "left where it is when the chorus moves away");
+        c.loadState (*odd); check (c.saveState()->toString() == odd->toString(), "in any order");
     }
 
     section ("vocoder");
@@ -1231,7 +1373,7 @@ int main (int argc, char** argv)
     {
         Chain c;
         Chain forInput (Chain::Source::audioInput);
-        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &forInput.input() };
+        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &forInput.input() };
         for (int i = 0; i < c.numEffects(); ++i) all.push_back (&c.effectAt (i));
         for (auto* m : all)
         {
@@ -1244,6 +1386,7 @@ int main (int argc, char** argv)
                     check (! shown.contains (k.param), m->info.id + " shows twice: " + k.param);
                     shown.add (k.param);
                 }
+                for (auto& id : s.graph.bars) { check (m->findParam (id) != nullptr && ! shown.contains (id), m->info.id + " drawbar " + id); shown.add (id); }
                 for (auto& id : s.graph.watched) check (m->findParam (id) != nullptr, m->info.id + " graph " + id);
                 if (s.graph.curve)
                     for (float x = 0; x <= 1.0f; x += 0.01f)
@@ -1290,7 +1433,7 @@ int main (int argc, char** argv)
     }
 
     section ("effects");
-    for (auto* id : { "drive", "eq", "chorus", "delay", "reverb" })
+    for (auto* id : { "drive", "eq", "chorus", "rotary", "delay", "reverb" })
     {
         Chain c; effectsOff (c);
         // The FM synth plays the same every time, so any difference is the effect's doing

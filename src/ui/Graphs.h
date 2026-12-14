@@ -16,6 +16,7 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
 
 private:
     void timerCallback() override { repaint(); }
@@ -24,6 +25,8 @@ private:
     Param* adsr (int i) const { return module.findParam (graph.adsr[i]); }
     void paintCurve (juce::Graphics&);
     void paintEnvelope (juce::Graphics&);
+    void paintDrawbars (juce::Graphics&);
+    int barAt (float x) const;
     std::vector<Param*> dragged() const;
 
     Module& module;

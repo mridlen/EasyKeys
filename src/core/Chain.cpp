@@ -1,8 +1,10 @@
 #include "Chain.h"
 #include "../effects/Effects.h"
 #include "../effects/InputModule.h"
+#include "../effects/Rotary.h"
 #include "../instruments/FmModule.h"
 #include "../instruments/ObxfModule.h"
+#include "../instruments/OrganModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/VocoderModule.h"
 
@@ -21,11 +23,13 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<SamplerModule>());
         instruments.push_back (std::make_unique<FmModule>());
         instruments.push_back (std::make_unique<VocoderModule>());
+        instruments.push_back (std::make_unique<OrganModule>());
     }
 
     effects.push_back (createDrive());
     effects.push_back (createEq());
     effects.push_back (createChorus());
+    effects.push_back (createRotary());
     effects.push_back (createDelay());
     effects.push_back (createReverb());
     for (auto& e : effects) e->enabled = source == Source::instrument && e->info.id == "reverb";
@@ -40,6 +44,7 @@ ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&>
 SamplerModule& Chain::sampler() const noexcept { return static_cast<SamplerModule&> (*instruments[1]); }
 FmModule& Chain::fm() const noexcept           { return static_cast<FmModule&> (*instruments[2]); }
 VocoderModule& Chain::vocoder() const noexcept { return static_cast<VocoderModule&> (*instruments[3]); }
+OrganModule& Chain::organ() const noexcept     { return static_cast<OrganModule&> (*instruments[4]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 void Chain::use (Module& m)
@@ -122,13 +127,32 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     duck.applyGain (buffer, buffer.getNumSamples());
 }
 
+/** Where the rotary speaker belongs when nobody has moved it: right after the chorus. */
+int Chain::rotaryHome (const std::vector<int>& v) const
+{
+    for (size_t i = 0; i < v.size(); ++i)
+        if (effects[(size_t) v[i]]->info.id == "chorus") return (int) i + 1;
+    return (int) v.size();
+}
+
+/** It came later than the other effects. While it is untouched it isn't written, so that older
+    songs and sounds still match their files. */
+static bool isUntouched (const Module& m)
+{
+    const auto& all = m.params();
+    return ! m.enabled && std::all_of (all.begin(), all.end(), [] (auto* p) { return p->get() == p->spec.defaultValue; });
+}
+
 std::unique_ptr<juce::XmlElement> Chain::saveState() const
 {
     auto xml = std::make_unique<juce::XmlElement> ("Chain");
     xml->setAttribute ("format", 1);
     xml->addChildElement (instrument().saveState().release());
+    const auto now = getOrder();
+    const auto home = rotaryHome (now);
     for (int i = 0; i < numEffects(); ++i)
-        xml->addChildElement (effectAt (i).saveState().release());
+        if (const auto& m = *effects[(size_t) now[(size_t) i]]; m.info.id != "rotary" || i != home || ! isUntouched (m))
+            xml->addChildElement (m.saveState().release());
     return xml;
 }
 
@@ -149,12 +173,17 @@ void Chain::loadState (const juce::XmlElement& xml)
     }
 
     // Effects the file doesn't know about go to the end, switched off
+    int rotary = -1;
     for (int i = 0; i < numEffects(); ++i)
         if (std::find (newOrder.begin(), newOrder.end(), i) == newOrder.end())
         {
-            effects[(size_t) i]->enabled = false;
-            newOrder.push_back (i);
+            auto& m = *effects[(size_t) i];
+            m.enabled = false;
+            if (m.info.id != "rotary") { newOrder.push_back (i); continue; }
+            for (auto* p : m.params()) p->reset();
+            rotary = i;
         }
+    if (rotary >= 0) newOrder.insert (newOrder.begin() + rotaryHome (newOrder), rotary);
     setOrder (newOrder);
 }
 

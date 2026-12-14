@@ -9,6 +9,7 @@ class SamplerModule;
 class FmModule;
 class InputModule;
 class VocoderModule;
+class OrganModule;
 struct VoiceFeed;
 
 /** An instrument or audio input followed by effects, in an order the player can change while playing. */
@@ -24,6 +25,7 @@ public:
     SamplerModule& sampler() const noexcept;
     FmModule& fm() const noexcept;
     VocoderModule& vocoder() const noexcept;
+    OrganModule& organ() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     void use (Module& instrument);
 
@@ -46,6 +48,7 @@ private:
     static int slot (juce::uint64 order, int position) { return (int) ((order >> (8 * position)) & 0xff); }
     void setOrder (const std::vector<int>&);
     std::vector<int> getOrder() const;
+    int rotaryHome (const std::vector<int>& order) const;
 
     std::vector<std::unique_ptr<Module>> instruments, effects;
     std::atomic<int> current { 0 };

@@ -3,6 +3,7 @@
 #include "../core/Keysplit.h"
 #include "../instruments/FmModule.h"
 #include "../instruments/ObxfModule.h"
+#include "../instruments/OrganModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/Samples.h"
 #include "../instruments/VocoderModule.h"
@@ -49,6 +50,7 @@ juce::String instrumentIn (const juce::XmlElement& chain)
     {
         if (m->getStringAttribute ("id") == "obxf")    return synthName;
         if (m->getStringAttribute ("id") == "fm")      return PatchLibrary::fmName;
+        if (m->getStringAttribute ("id") == "organ")   return PatchLibrary::organName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
         if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
     }
@@ -94,6 +96,13 @@ void PatchLibrary::rescan()
         e.fm = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < organSounds().size(); ++i)
+    {
+        Entry e { organSounds()[i].name, "Drawbar organs" };
+        e.instrument = organName;
+        e.organ = (int) i;
+        list.push_back (std::move (e));
+    }
     for (size_t i = 0; i < vocoderSounds().size(); ++i)
     {
         Entry e { vocoderSounds()[i].name, vocoderName };
@@ -122,6 +131,7 @@ void PatchLibrary::rescan()
     instrumentNames.clear();
     for (const auto& s : sampledSounds())
         if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
+    instrumentNames.add (organName);
     instrumentNames.add (synthName);
     instrumentNames.add (fmName);
     instrumentNames.add (vocoderName);
@@ -156,7 +166,7 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
 }
 
@@ -186,6 +196,19 @@ bool PatchLibrary::load (int index, Chain& chain) const
             if (e.cartridge >= (int) voices.size()) return false;
             m.load (voices[(size_t) e.cartridge]);
         }
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.organ >= 0)
+    {
+        const auto& s = organSounds()[(size_t) e.organ];
+        auto& m = chain.organ();
+        for (auto* p : m.params())
+            if (p->spec.id != "pedalUse") p->reset(); // that is how somebody plays, not how it sounds
+        m.setDrawbars (s.drawbars);
+        for (const auto& [id, value] : s.settings) m.param (id).set (value);
         m.enabled = true;
         chain.use (m);
         return true;
