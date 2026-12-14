@@ -16,6 +16,8 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **Tonewheel Organ**, its sounds and the rotary speaker were made for EasyKeys.
 
+**Electric Clav** and its sounds were made for EasyKeys.
+
 **Vocoder** and its sounds were made for EasyKeys.
 
 **Grand piano** recordings are the Salamander Grand Piano by Alexander Holm, a Yamaha C5, with tuning by Markus Fiedler and key mapping by kinwie. Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. Changed for EasyKeys: eight of the sixteen velocity layers, 16 bits, and the silence before each note removed. https://github.com/sfzinstruments/SalamanderGrandPiano

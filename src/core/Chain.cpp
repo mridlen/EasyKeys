@@ -2,6 +2,7 @@
 #include "../effects/Effects.h"
 #include "../effects/InputModule.h"
 #include "../effects/Rotary.h"
+#include "../instruments/ClavModule.h"
 #include "../instruments/FmModule.h"
 #include "../instruments/LadderModule.h"
 #include "../instruments/ObxfModule.h"
@@ -26,6 +27,7 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<VocoderModule>());
         instruments.push_back (std::make_unique<OrganModule>());
         instruments.push_back (std::make_unique<LadderModule>());
+        instruments.push_back (std::make_unique<ClavModule>());
     }
 
     std::vector<int> usual;
@@ -84,6 +86,7 @@ FmModule& Chain::fm() const noexcept           { return static_cast<FmModule&> (
 VocoderModule& Chain::vocoder() const noexcept { return static_cast<VocoderModule&> (*instruments[3]); }
 OrganModule& Chain::organ() const noexcept     { return static_cast<OrganModule&> (*instruments[4]); }
 LadderModule& Chain::ladder() const noexcept     { return static_cast<LadderModule&> (*instruments[5]); }
+ClavModule& Chain::clav() const noexcept       { return static_cast<ClavModule&> (*instruments[6]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 void Chain::use (Module& m)

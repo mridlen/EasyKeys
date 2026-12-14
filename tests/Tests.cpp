@@ -19,6 +19,7 @@
 #include "instruments/ObxfModule.h"
 #include "instruments/LadderModule.h"
 #include "instruments/OrganModule.h"
+#include "instruments/ClavModule.h"
 #include "instruments/SamplerModule.h"
 #include "instruments/Samples.h"
 #include "instruments/VocoderModule.h"
@@ -335,6 +336,9 @@ int main (int argc, char** argv)
         view.select (view.selectedPart()); save ("ladder");
         view.show (c.ladder(), 1); save ("ladder1");
         view.setSize (800, 600); view.show (c.ladder()); save ("ladder-small"); view.setSize (1280, 800);
+        library.load (library.indexOf ("Electric Clav", "Clavs"), c);
+        view.select (view.selectedPart()); save ("clav");
+        view.setSize (800, 600); save ("clav-small"); view.setSize (1280, 800);
         library.load (library.indexOf ("Rock Drive", "Drawbar organs"), c);
         view.select (view.selectedPart()); save ("organ");
         view.setSize (800, 600); save ("organ-small"); view.setSize (1280, 800);
@@ -1159,6 +1163,113 @@ int main (int argc, char** argv)
         spin (Sp::stopped, 8.0); check (sp.hornSpeed() < 0.01f, "and can stop");
     }
 
+    section ("electric clav");
+    {
+        Chain c; effectsOff (c);
+        auto& m = c.clav();
+        c.use (m);
+        // The pitch, from how well the sound matches itself one period later
+        const auto hzOf = [] (const std::vector<float>& x, double sr, double near)
+        {
+            const auto match = [&] (int lag) { double sum = 0, a = 0, b = 0; const auto n = (size_t) (0.25 * sr);
+                for (size_t i = 0; i < n; ++i) { const auto p = x[(size_t) (0.1 * sr) + i], q = x[(size_t) (0.1 * sr) + i + (size_t) lag]; sum += p * q; a += p * p; b += q * q; } return sum / std::sqrt (a * b + 1.0e-20); };
+            const auto cycles = juce::jmax (1, (int) (0.05 * near)); // over several periods, to be exact
+            const auto middle = sr / near * cycles;
+            int best = 0; double most = -2;
+            for (int lag = (int) (middle - 0.45 * sr / near); lag <= (int) (middle + 0.45 * sr / near) + 1; ++lag) if (const auto v = match (lag); v > most) { most = v; best = lag; }
+            const auto a = match (best - 1), b = match (best + 1);
+            return sr * cycles / (best + 0.5 * (a - b) / (a - 2 * most + b));
+        };
+        const auto cents = [] (double a, double b) { return 1200.0 * std::log2 (a / b); };
+        const auto hz = [] (int key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
+        m.param ("age").set (0.0f);
+        for (auto rate : { 44100.0, 48000.0, 96000.0 })
+            for (int key = 29; key <= 88; key += rate == 48000.0 ? 1 : 12)
+            {
+                const auto r = render (c, 1.0, 1.0, rate, 256, { key });
+                const auto off = cents (hzOf (r.left, rate, hz (key)), hz (key));
+                check (std::abs (off) < 6.0, "key " + juce::String (key) + " is in tune at " + juce::String (rate) + ": " + juce::String (off) + " cents");
+                if (key % 6 == 5) std::cout << "key " << key << " at " << rate << ": " << juce::String (off, 2) << " cents, rms " << juce::String (r.rms, 4) << ", peak " << juce::String (r.peak, 3) << std::endl;
+            }
+        m.param ("age").reset();
+
+        for (int key : { 36, 60, 84 })
+        {
+            const auto r = render (c, 0.6, 1.4, 48000, 256, { key });
+            check (r.peak > 0.03f && r.tail < 1.0e-4f, "key " + juce::String (key) + " stops when let go: " + juce::String (r.tail, 7));
+        }
+        const auto open = render (c, 1.5, 1.5);
+        m.param ("mute").set (0.8f);
+        const auto muted = render (c, 1.5, 1.5);
+        m.param ("mute").reset();
+        check (open.tail > 0.004f && muted.tail < open.tail * 0.05f, "mute shortens it: " + juce::String (open.tail) + ", " + juce::String (muted.tail, 6));
+
+        for (auto pickup : { 0, 1, 2, 3 })
+        {
+            m.param ("pickups").set ((float) pickup / 3.0f);
+            check (render (c, 0.5, 0.5).rms > 0.02f, "pickups " + m.param ("pickups").text() + " are heard");
+        }
+        m.param ("pickups").reset();
+        for (auto* id : { "soft", "medium", "treble", "brilliant" }) m.param (id).set (0.0f);
+        check (render (c, 0.5, 0.5).rms > 0.02f, "heard with every switch off");
+        m.param ("soft").set (1.0f); const auto dark = render (c, 0.5, 0.5);
+        m.param ("soft").set (0.0f); m.param ("brilliant").set (1.0f); const auto bright = render (c, 0.5, 0.5);
+        check (bright.maxStep / bright.rms > 2.0f * dark.maxStep / dark.rms, "brilliant is brighter than soft");
+        for (auto* id : { "soft", "medium", "treble", "brilliant" }) m.param (id).reset();
+
+        // Everything at its limits, with every key, the wheel and the pedal
+        juce::Random rnd (21);
+        for (int k = 0; k < 30; ++k)
+        {
+            for (auto* p : m.params()) p->set (rnd.nextInt (3) == 0 ? (float) rnd.nextInt (2) : rnd.nextFloat());
+            const auto rate = k % 3 == 0 ? 44100.0 : k % 3 == 1 ? 48000.0 : 192000.0;
+            c.prepare (rate, 64);
+            juce::AudioBuffer<float> b (2, 64);
+            float most = 0;
+            for (int i = 0; i < 400; ++i)
+            {
+                juce::MidiBuffer e;
+                if (rnd.nextBool()) e.addEvent (juce::MidiMessage::noteOn (1, rnd.nextInt (128), rnd.nextFloat()), rnd.nextInt (64));
+                if (rnd.nextBool()) e.addEvent (juce::MidiMessage::noteOff (1, rnd.nextInt (128)), rnd.nextInt (64));
+                if (i % 7 == 0)  e.addEvent (juce::MidiMessage::pitchWheel (1, rnd.nextInt (16384)), rnd.nextInt (64));
+                if (i % 50 == 0) e.addEvent (juce::MidiMessage::controllerEvent (1, 64, rnd.nextInt (128)), 0);
+                if (i % 20 == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat());
+                c.render (b, e);
+                most = juce::jmax (most, b.getMagnitude (0, 64));
+            }
+            check (std::isfinite (most) && most < 12.0f, "stays within bounds: " + juce::String (most));
+        }
+        for (auto* p : m.params()) p->reset();
+
+        // Moving things while a soft chord rings
+        m.param ("hammer").set (0.0f);
+        const auto ringing = [] (const Render& r) { float most = 0; for (size_t i = 12000; i < r.left.size(); ++i) most = juce::jmax (most, std::abs (r.left[i] - r.left[i - 1])); return most; };
+        const auto calm = ringing (render (c, 2.0, 2.0));
+        const auto busy = ringing (render (c, 2.0, 2.0, 48000, 256, { 48, 60, 64, 67 }, [&] (int b)
+        {
+            if (b % 30 == 15) m.param ("pickups").set ((float) (b / 30 % 4) / 3.0f);
+            if (b % 25 == 12) m.param ("brilliant").set (b / 25 % 2 ? 1.0f : 0.0f);
+            if (b % 45 == 20) m.param ("soft").set (b / 45 % 2 ? 0.0f : 1.0f);
+            if (b % 60 == 30) m.param ("growl").set (b / 60 % 2 ? 0.25f : 0.6f);
+        }));
+        std::cout << "largest sample step: steady " << calm << ", while changing things " << busy << std::endl;
+        check (busy < calm * 2.0f, "changing things is click-free");
+
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.clav < 0) continue;
+            check (library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
+            for (const auto& [id, value] : clavSounds()[(size_t) e.clav].settings) check (std::abs (m.param (id).get() - value) < 0.01f, e.name + " sets " + id);
+            const auto one = render (c, 1.0, 1.5, 48000, 256, { 60 }), four = render (c, 1.0, 1.5);
+            std::cout << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
+            check (four.finite && four.peak < 1.2f && four.rms > 0.02f, e.name + " is at a good level");
+        }
+        check (library.defaultSound (PatchLibrary::clavName) == library.indexOf ("Electric Clav", "Clavs"), "begins with its plain sound");
+        Chain d; d.loadState (*c.saveState());
+        check (&d.instrument() == &d.clav() && d.saveState()->toString() == c.saveState()->toString(), "is remembered");
+    }
+
     section ("adding, swapping and removing effects");
     {
         const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
@@ -1781,7 +1892,7 @@ int main (int argc, char** argv)
     {
         Chain c;
         Chain forInput (Chain::Source::audioInput);
-        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &forInput.input() };
+        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(), &forInput.input() };
         while (c.numEffects() > 0) c.removeEffect (0);
         for (auto& t : Chain::effectTypes()) all.push_back (c.addEffect (t.id, c.numEffects()));
         for (auto* m : all)
@@ -2332,7 +2443,7 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.sampler() };
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.sampler() };
                     chain.use (*any[r.nextInt (6)]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());

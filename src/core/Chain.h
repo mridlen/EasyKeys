@@ -11,6 +11,7 @@ class InputModule;
 class VocoderModule;
 class OrganModule;
 class LadderModule;
+class ClavModule;
 struct VoiceFeed;
 
 /** An instrument or audio input followed by effects, in an order the player can change while playing. */
@@ -28,6 +29,7 @@ public:
     VocoderModule& vocoder() const noexcept;
     OrganModule& organ() const noexcept;
     LadderModule& ladder() const noexcept;
+    ClavModule& clav() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     void use (Module& instrument);
 

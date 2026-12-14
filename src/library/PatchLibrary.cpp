@@ -1,6 +1,7 @@
 #include "PatchLibrary.h"
 #include "Resources.h"
 #include "../core/Keysplit.h"
+#include "../instruments/ClavModule.h"
 #include "../instruments/FmModule.h"
 #include "../instruments/LadderModule.h"
 #include "../instruments/ObxfModule.h"
@@ -53,6 +54,7 @@ juce::String instrumentIn (const juce::XmlElement& chain)
         if (m->getStringAttribute ("id") == "fm")      return PatchLibrary::fmName;
         if (m->getStringAttribute ("id") == "ladder")    return PatchLibrary::ladderName;
         if (m->getStringAttribute ("id") == "organ")   return PatchLibrary::organName;
+        if (m->getStringAttribute ("id") == "clav")    return PatchLibrary::clavName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
         if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
     }
@@ -112,6 +114,13 @@ void PatchLibrary::rescan()
         e.organ = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < clavSounds().size(); ++i)
+    {
+        Entry e { clavSounds()[i].name, "Clavs" };
+        e.instrument = clavName;
+        e.clav = (int) i;
+        list.push_back (std::move (e));
+    }
     for (size_t i = 0; i < vocoderSounds().size(); ++i)
     {
         Entry e { vocoderSounds()[i].name, vocoderName };
@@ -140,6 +149,7 @@ void PatchLibrary::rescan()
     instrumentNames.clear();
     for (const auto& s : sampledSounds())
         if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
+    instrumentNames.add (clavName);
     instrumentNames.add (organName);
     instrumentNames.add (synthName);
     instrumentNames.add (ladderName);
@@ -228,6 +238,16 @@ bool PatchLibrary::load (int index, Chain& chain) const
             if (p->spec.id != "pedalUse") p->reset(); // that is how somebody plays, not how it sounds
         m.setDrawbars (s.drawbars);
         for (const auto& [id, value] : s.settings) m.param (id).set (value);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.clav >= 0)
+    {
+        auto& m = chain.clav();
+        for (auto* p : m.params()) p->reset();
+        for (const auto& [id, value] : clavSounds()[(size_t) e.clav].settings) m.param (id).set (value);
         m.enabled = true;
         chain.use (m);
         return true;

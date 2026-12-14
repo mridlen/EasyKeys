@@ -17,6 +17,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   click, drive and a rotary speaker whose horn and drum speed up and slow down by themselves. The mod
   wheel switches slow and fast; the sustain pedal can do that instead of holding notes. An expression
   pedal works as the swell. Twelve sounds to start from
+- **Electric Clav**: a steel string for every key, struck by a hammer and heard by two pickups, with the
+  four tone switches of the original, a mute, and the sound of the string coming off when you let go.
+  Twelve sounds, made for the wah and the phaser
 - **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
   words. It plays its own synth, with eight sounds to start from, and offers to add a microphone if
   the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
