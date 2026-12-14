@@ -109,10 +109,10 @@ void Part::route (const juce::MidiBuffer& in)
     }
 }
 
-float Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, const VoiceFeed& voices, bool soloElsewhere)
+bool Part::make (int n, const juce::MidiBuffer& midi, const VoiceFeed& voices, bool soloElsewhere)
 {
     const auto now = state.load();
-    if (now == State::free) return 0.0f;
+    if (now == State::free) return false;
 
     const auto audible = now == State::live && ! mute->isOn() && ! soloElsewhere;
     const auto gain = audible ? level->natural() : 0.0f;
@@ -123,20 +123,29 @@ float Part::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer&
     if (now == State::retiring && ! left.isSmoothing() && ! right.isSmoothing())
     {
         state = State::free; // nothing may touch this part after here
-        return 0.0f;
+        return false;
     }
 
-    const auto n = out.getNumSamples();
     juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), 2, n);
     route (midi);
     chain.render (view, routed, voices); // a muted part keeps playing, so unmuting joins in mid-note
     left.applyGain (view.getWritePointer (0), n);
     right.applyGain (view.getWritePointer (1), n);
 
-    const auto loudest = view.getMagnitude (0, n);
-    if (loudest > peak.load (std::memory_order_relaxed)) peak = loudest;
-    for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, 0, view, ch, 0, n);
-    return loudest;
+    made = view.getMagnitude (0, n);
+    if (made > peak.load (std::memory_order_relaxed)) peak = made;
+    return true;
+}
+
+float Part::mixInto (juce::AudioBuffer<float>& out) const
+{
+    for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, 0, buffer, ch, 0, out.getNumSamples());
+    return made;
+}
+
+void PartJob::run()
+{
+    if (! part->make (samples, *midi, *voices, soloElsewhere)) part = nullptr;
 }
 
 bool Part::isKeyHeld() const
@@ -251,13 +260,30 @@ void Keysplit::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& mi
 
 float Keysplit::renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer& midi, const VoiceFeed& voices)
 {
-    auto loudest = 0.0f;
+    std::array<PartJob, maxJobs> jobs;
+    const auto count = gather (jobs.data(), out.getNumSamples(), midi, voices);
+    for (int i = 0; i < count; ++i) jobs[(size_t) i].run();
+    return mix (jobs.data(), count, out);
+}
+
+int Keysplit::gather (PartJob* to, int samples, const juce::MidiBuffer& midi, const VoiceFeed& voices)
+{
+    int count = 0;
     bool anySolo = false;
     for (auto& v : visible)
         if (auto* p = v.load(); p != nullptr && p->state == Part::State::live) anySolo |= p->solo->isOn();
 
     for (auto& v : visible)
-        if (auto* p = v.load()) loudest = juce::jmax (loudest, p->renderAdding (out, midi, voices, anySolo && ! p->solo->isOn()));
+        if (auto* p = v.load(); p != nullptr && p->state != Part::State::free)
+            to[count++] = { p, &midi, &voices, samples, anySolo && ! p->solo->isOn() };
+    return count;
+}
+
+float Keysplit::mix (const PartJob* jobs, int count, juce::AudioBuffer<float>& out)
+{
+    auto loudest = 0.0f;
+    for (int i = 0; i < count; ++i)
+        if (jobs[i].part != nullptr) loudest = juce::jmax (loudest, jobs[i].part->mixInto (out));
     return loudest;
 }
 

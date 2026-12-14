@@ -133,6 +133,8 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
     midi.ensureSize (4096);
     buffer.setSize (2, block);
     song.prepare (sr, block);
+    crew.start (Crew::sensibleSize(), sr, block);
+    song.crew = &crew;
     gain.reset (sr, 0.05);
     gain.setCurrentAndTargetValue (masterGain);
     limiterGain = 1.0f;
@@ -143,6 +145,8 @@ void AudioHost::audioDeviceStopped()
 {
     keyboard.reset();
     song.stopped();
+    song.crew = nullptr;
+    crew.stop();
 }
 
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int numSamples,

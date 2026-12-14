@@ -41,6 +41,7 @@ protected:
 
 private:
     friend class Keysplit;
+    friend struct PartJob;
 
     // free -> live on the message thread, live -> retiring on the message thread, and
     // retiring -> free on the audio thread once the part has faded out.
@@ -48,7 +49,10 @@ private:
     std::atomic<State> state { State::free };
     std::atomic<bool> silenceFirst { false };
 
-    float renderAdding (juce::AudioBuffer<float>& out, const juce::MidiBuffer&, const VoiceFeed&, bool soloElsewhere); // returns the peak
+    /** Makes the sound, but doesn't mix it. Different parts may do so on different threads at
+        the same time. Returns false if the part has gone, and may not be touched any more. */
+    bool make (int samples, const juce::MidiBuffer&, const VoiceFeed&, bool soloElsewhere);
+    float mixInto (juce::AudioBuffer<float>& out) const; // what it made. Returns the peak.
     bool isKeyHeld() const;
     void route (const juce::MidiBuffer&);
 
@@ -62,14 +66,26 @@ private:
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer routed;
     juce::SmoothedValue<float> left, right;
+    float made = 0.0f; // its peak in this block
     std::atomic<float> peak { 0.0f };
+};
+
+/** A part that is to make its sound for this block. */
+struct PartJob
+{
+    Part* part = nullptr; // null when it has gone
+    const juce::MidiBuffer* midi = nullptr;
+    const VoiceFeed* voices = nullptr;
+    int samples = 0;
+    bool soloElsewhere = false;
+    void run();
 };
 
 /** One or more parts, split across the keyboard, layered on the same keys, or both. */
 class Keysplit
 {
 public:
-    static constexpr int maxParts = 8;
+    static constexpr int maxParts = 8, maxJobs = maxParts * 2;
 
     Keysplit();
 
@@ -89,6 +105,11 @@ public:
 
     /** Adds the mix to what is in the buffer. Returns the peak of the loudest part. */
     float renderAdding (juce::AudioBuffer<float>&, const juce::MidiBuffer&, const VoiceFeed& = {});
+
+    /** The same in steps: list what is to be done, run those jobs in any order and on any
+        thread, then mix. */
+    int gather (PartJob* to, int samples, const juce::MidiBuffer&, const VoiceFeed&); // at most maxJobs; returns how many
+    static float mix (const PartJob*, int count, juce::AudioBuffer<float>&);
     bool isKeyHeld() const; // audio thread
 
     /** Runs silently for a moment, so that every fade and glide has arrived by the first
@@ -105,7 +126,7 @@ private:
     // Parts are created when first needed and then kept for reuse, never deleted, so the
     // audio thread and open panels can't be left holding one that is gone. The spares let
     // a part be added while others are still fading out.
-    static constexpr int poolSize = maxParts * 2;
+    static constexpr int poolSize = maxJobs;
     std::array<std::unique_ptr<Part>, poolSize> pool;
     std::array<std::atomic<Part*>, poolSize> visible {}; // what the audio thread looks at
     std::vector<Part*> playing;

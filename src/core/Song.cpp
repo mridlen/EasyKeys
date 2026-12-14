@@ -301,6 +301,7 @@ void Song::prepare (double sampleRate, int maxBlock)
     for (auto& in : inputPool)
         if (in != nullptr) in->prepare (rate, block);
     for (auto* b : { &keys, &one }) b->setSize (2, block);
+    jobs.resize ((size_t) (numSlots * Keysplit::maxJobs));
     track.prepare (rate, block);
     keysGain.reset (rate, 0.02);
     keysGain.setCurrentAndTargetValue (keysLevel.natural());
@@ -394,6 +395,20 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     all.clear();
     const auto raise = [] (std::atomic<float>& peak, float to) { if (to > peak.load (std::memory_order_relaxed)) peak = to; };
 
+    // Every sound of every layout is made by itself, on whatever core is free, and then they
+    // are mixed here in a fixed order
+    int count = 0;
+    for (auto& v : visible)
+        if (auto* l = v.load())
+        {
+            l->firstJob = count;
+            l->numJobs = l->awake ? l->keysplit.gather (jobs.data() + count, n, l->midi, voices) : 0;
+            count += l->numJobs;
+        }
+    const auto work = [] (void* all, int i) { static_cast<PartJob*> (all)[i].run(); };
+    if (crew != nullptr) crew->run (count, work, jobs.data());
+    else                 for (int i = 0; i < count; ++i) work (jobs.data(), i);
+
     for (auto& v : visible)
     {
         auto* l = v.load();
@@ -402,7 +417,7 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
         if (l->awake)
         {
             mine.clear();
-            const auto loudest = l->keysplit.renderAdding (mine, l->midi, voices);
+            const auto loudest = Keysplit::mix (jobs.data() + l->firstJob, l->numJobs, mine);
             l->gain.setTargetValue (l->level.natural());
             l->gain.applyGain (mine, n);
             raise (l->peak, mine.getMagnitude (0, n));

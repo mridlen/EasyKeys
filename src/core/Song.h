@@ -2,6 +2,7 @@
 
 #include "AudioInput.h"
 #include "BackingTrack.h"
+#include "Crew.h"
 #include "Keysplit.h"
 
 namespace ek
@@ -27,6 +28,7 @@ private:
     juce::SmoothedValue<float> gain;
     std::atomic<float> peak { 0.0f };
     juce::MidiBuffer midi;
+    int firstJob = 0, numJobs = 0;
 };
 
 /** Layouts to step through while performing, audio inputs that play along with all of them,
@@ -81,6 +83,10 @@ public:
     void prepare (double sampleRate, int maxBlock);
     void stopped();
 
+    /** The sounds of a song are shared out among these. Without them one thread does it all,
+        with exactly the same result. Set while there is no sound. */
+    Crew* crew = nullptr;
+
     std::unique_ptr<juce::XmlElement> saveState() const;
     /** Also reads a lone keysplit or chain, as earlier versions saved. Returns false, having
         changed nothing, if any of it can't be read. */
@@ -117,6 +123,7 @@ private:
     Layout* shown = nullptr;
 
     // Audio thread
+    std::vector<PartJob> jobs; // of every layout that is awake
     Layout* playing = nullptr;
     int pendingProgram = -1;
     std::array<int, 128> controllers; // as last sent, on any channel; -1 if never

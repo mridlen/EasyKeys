@@ -54,6 +54,7 @@ private:
     void send (juce::MidiMessage);
 
     Song& song;
+    Crew crew;
     juce::MidiMessageCollector collector;
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer midi;

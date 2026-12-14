@@ -697,6 +697,70 @@ int main (int argc, char** argv)
         }
     }
 
+    section ("several processor cores");
+    {
+        using M = juce::MidiMessage;
+        Crew crew;
+        crew.start (3, 48000, 256);
+        check (crew.size() == 3, "has its helpers");
+        struct Tally { std::array<std::atomic<int>, 40> times {}; } tally;
+        juce::Random rnd (3);
+        bool once = true;
+        for (int round = 0; round < 20000; ++round)
+        {
+            const auto count = rnd.nextInt (41);
+            for (auto& t : tally.times) t.store (0, std::memory_order_relaxed);
+            crew.run (count, [] (void* c, int i) { static_cast<Tally*> (c)->times[(size_t) i].fetch_add (1, std::memory_order_relaxed); }, &tally);
+            for (int i = 0; i < 40; ++i) once = once && tally.times[(size_t) i].load (std::memory_order_relaxed) == (i < count ? 1 : 0);
+        }
+        check (once, "every job is done once, and before going on");
+
+        // Two copies of a song, one made by one thread and the other by four, must be the same to the last bit
+        Song first, second;
+        const std::pair<const char*, const char*> picks[] { { "Full Gospel", "Drawbar organs" }, { "Brass Section", "3-Osc chords" }, { "Slow Pad", "3-Osc chords" }, { "Wall of Saws", "3-Osc leads" },
+                                                            { "Jazz Trio", "Drawbar organs" }, { "Glassy Plucks", "3-Osc chords" } };
+        auto& k = first.current().keysplit;
+        for (size_t i = 0; i < std::size (picks); ++i)
+        {
+            auto* p = i == 0 ? k.parts()[0] : k.addPart();
+            check (library.load (library.indexOf (picks[i].first, picks[i].second), p->chain), picks[i].first);
+            if (i % 2 == 0) effect (p->chain, "delay").enabled = true;
+        }
+        first.addLayout (&first.current());
+        second.loadState (*first.saveState());
+        first.prepare (48000, 256); second.prepare (48000, 256);
+        second.crew = &crew;
+        juce::AudioBuffer<float> a (2, 256), b (2, 256);
+        bool same = true;
+        double took[2] {}, worst[2] {};
+        float loudest = 0.0f;
+        for (int i = 0; i < 1500; ++i)
+        {
+            juce::MidiBuffer m;
+            if (i % 40 == 0)  for (int n : { 48, 55, 60, 64 }) m.addEvent (M::noteOn (1, n + i / 40 % 5, 0.8f), n);
+            if (i % 40 == 33) for (int n : { 48, 55, 60, 64 }) m.addEvent (M::noteOff (1, n + i / 40 % 5), n);
+            if (i % 300 == 299) m.addEvent (M::programChange (1, i / 300 % 2), 17);
+            int which = 0;
+            for (auto [song, out] : { std::pair (&first, &a), std::pair (&second, &b) })
+            {
+                const auto began = juce::Time::getMillisecondCounterHiRes();
+                song->render (*out, m);
+                const auto t = juce::Time::getMillisecondCounterHiRes() - began;
+                took[which] += t;
+                worst[which] = juce::jmax (worst[which], t);
+                ++which;
+            }
+            loudest = juce::jmax (loudest, a.getMagnitude (0, 256));
+            for (int ch = 0; ch < 2; ++ch) same = same && std::memcmp (a.getReadPointer (ch), b.getReadPointer (ch), 256 * sizeof (float)) == 0;
+        }
+        check (same && loudest > 0.05f, "sounds exactly the same as on one core");
+        std::cout << "six big sounds, of the time there is: one core " << took[0] / 80.0 << "%, four cores " << took[1] / 80.0
+                  << "%; slowest block " << worst[0] << " ms and " << worst[1] << " ms of 5.3" << std::endl;
+        crew.stop();
+        second.render (b, {});
+        check (crew.size() == 0, "and carries on without them");
+    }
+
     section ("3-osc analog");
     {
         using M = juce::MidiMessage;
@@ -1978,8 +2042,11 @@ int main (int argc, char** argv)
         l = play (s, { on (60) }, 200);
         check (l.left > heard, "plays after changing the sound device");
 
-        // Edit and switch from one thread while another plays, as in the real program
+        // Edit and switch from one thread while others play, as in the real program
         {
+            Crew crew;
+            crew.start (3, 48000, block);
+            s.crew = &crew;
             std::atomic<bool> stop { false }, finite { true };
             BackingTrack::patient = false; // as in the real program
             const auto shortTrack = makeTone (juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-tone", ".wav"), 0.3, 300.0, 44100.0);
@@ -2028,7 +2095,8 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    chain.use (r.nextBool() ? (Module&) chain.vocoder() : chain.synth());
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.sampler() };
+                    chain.use (*any[r.nextInt (6)]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());
                     chain.vocoder().status(); chain.vocoder().remedy();
@@ -2048,6 +2116,7 @@ int main (int argc, char** argv)
             }
             stop = true;
             audio.join();
+            s.crew = nullptr;
             shortTrack.deleteFile();
             BackingTrack::patient = true;
             check (finite, "survives being edited while playing");
