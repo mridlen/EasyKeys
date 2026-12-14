@@ -32,6 +32,7 @@ public:
     static Spec logarithmic (juce::String id, juce::String name, float min, float max, float def,
                              juce::String unit);
     static Spec percent (juce::String id, juce::String name, float def);
+    static Spec choice (juce::String id, juce::String name, juce::StringArray texts, int def);
     static Spec toggle (juce::String id, juce::String name, bool def);
     static Spec fader (juce::String id, juce::String name);   // silence to +6 dB
     static Spec balance (juce::String id, juce::String name); // -1 left to 1 right

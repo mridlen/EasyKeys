@@ -67,6 +67,19 @@ Param::Spec Param::percent (juce::String id, juce::String name, float def)
              [] (float n) { return juce::String (juce::roundToInt (n * 100.0f)) + "%"; } };
 }
 
+Param::Spec Param::choice (juce::String id, juce::String name, juce::StringArray texts, int def)
+{
+    Spec s;
+    s.id = std::move (id); s.name = std::move (name);
+    s.kind = Kind::choice;
+    s.steps = texts.size();
+    const auto last = (float) (texts.size() - 1);
+    s.defaultValue = (float) def / last;
+    s.toNatural = [last] (float n) { return std::round (n * last); };
+    s.toText = [texts, last] (float n) { return texts[(int) std::round (n * last)]; };
+    return s;
+}
+
 Param::Spec Param::toggle (juce::String id, juce::String name, bool def)
 {
     return { id, name, def ? 1.0f : 0.0f, Kind::toggle, 2, false, [] (float n) { return n; },

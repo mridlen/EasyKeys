@@ -16,6 +16,8 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **Tonewheel Organ**, its sounds and the rotary speaker were made for EasyKeys.
 
+**Wavetable Synth**, its waves and its sounds were made for EasyKeys.
+
 **Electric Clav** and its sounds were made for EasyKeys.
 
 **Vocoder** and its sounds were made for EasyKeys.

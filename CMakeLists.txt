@@ -47,7 +47,7 @@ add_library(easykeys_core STATIC
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
-    src/instruments/ClavModule.cpp
+    src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/Wavetables.cpp
     src/effects/Effects.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp
     src/library/PatchLibrary.cpp src/library/SongLibrary.cpp
     src/app/AudioHost.cpp

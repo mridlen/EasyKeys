@@ -5,32 +5,19 @@
 namespace ek
 {
 
-static Param::Spec choice (juce::String id, juce::String name, juce::StringArray texts, int def)
-{
-    Param::Spec s;
-    s.id = id; s.name = name;
-    s.kind = Param::Kind::choice;
-    s.steps = texts.size();
-    const auto last = (float) (texts.size() - 1);
-    s.defaultValue = (float) def / last;
-    s.toNatural = [last] (float n) { return std::round (n * last); };
-    s.toText = [texts, last] (float n) { return texts[(int) std::round (n * last)]; };
-    return s;
-}
-
 LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s style: fat basses, leads and chords", 0xff7fb2ff, true })
 {
     for (int i = 0; i < 3; ++i)
     {
         const auto n = juce::String (i + 1);
-        range[i] = &add (choice ("range" + n, "Oscillator " + n + " range", { "Slow", "32'", "16'", "8'", "4'", "2'" }, 3));
-        wave[i] = &add (choice ("wave" + n, "Oscillator " + n + " wave", { "Triangle", "Shark", "Saw", "Square", "Wide pulse", "Narrow pulse" }, 2));
+        range[i] = &add (Param::choice ("range" + n, "Oscillator " + n + " range", { "Slow", "32'", "16'", "8'", "4'", "2'" }, 3));
+        wave[i] = &add (Param::choice ("wave" + n, "Oscillator " + n + " wave", { "Triangle", "Shark", "Saw", "Square", "Wide pulse", "Narrow pulse" }, 2));
         if (i > 0) tune[i] = &add (Param::linear ("tune" + n, "Oscillator " + n + " tune", -7.0f, 7.0f, i == 1 ? 0.06f : -0.05f, "st", 2));
         level[i] = &add (Param::percent ("level" + n, "Oscillator " + n + " level", i == 0 ? 0.8f : 0.6f));
     }
     follow3 = &add (Param::toggle ("follow3", "Oscillator 3 follows keys", true));
     noise = &add (Param::percent ("noise", "Noise", 0.0f));
-    noiseColour = &add (choice ("noiseColour", "Noise colour", { "White", "Pink" }, 0));
+    noiseColour = &add (Param::choice ("noiseColour", "Noise colour", { "White", "Pink" }, 0));
     feedback = &add (Param::percent ("feedback", "Growl", 0.0f));
 
     cutoff = &add (Param::logarithmic ("cutoff", "Cutoff", 20.0f, 18000.0f, 900.0f, "Hz"));
@@ -47,17 +34,17 @@ LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s 
     contourOf (filterAdsr, "filter", "Filter", 2.0f, 500.0f, 0.3f, 200.0f);
     contourOf (loudAdsr, "loud", "Loudness", 2.0f, 600.0f, 0.8f, 120.0f);
 
-    voiceMode = &add (choice ("voices", "Voices", { "One note", "Unison", "Chords" }, 0));
+    voiceMode = &add (Param::choice ("voices", "Voices", { "One note", "Unison", "Chords" }, 0));
     spread = &add (Param::percent ("spread", "Spread", 0.4f));
     auto s = Param::logarithmic ("glide", "Glide", 2.0f, 2500.0f, 2.0f, "ms");
     s.toText = [f = s.toText] (float n) { return n <= 0.0f ? juce::String ("Off") : f (n); };
     glide = &add (std::move (s));
-    priority = &add (choice ("priority", "When more keys are down", { "Newest key", "Lowest key", "Highest key" }, 0));
+    priority = &add (Param::choice ("priority", "When more keys are down", { "Newest key", "Lowest key", "Highest key" }, 0));
     retrigger = &add (Param::toggle ("retrigger", "Restart envelopes with every key", false));
 
-    modSource = &add (choice ("modSource", "Movement from", { "LFO", "Oscillator 3", "Noise" }, 0));
+    modSource = &add (Param::choice ("modSource", "Movement from", { "LFO", "Oscillator 3", "Noise" }, 0));
     lfoRate = &add (Param::logarithmic ("lfoRate", "LFO speed", 0.1f, 30.0f, 5.5f, "Hz"));
-    lfoShape = &add (choice ("lfoShape", "LFO shape", { "Smooth", "Square" }, 0));
+    lfoShape = &add (Param::choice ("lfoShape", "LFO shape", { "Smooth", "Square" }, 0));
     modPitch = &add (Param::percent ("modPitch", "To pitch", 0.2f));
     modFilter = &add (Param::percent ("modFilter", "To filter", 0.0f));
     modBase = &add (Param::percent ("modBase", "Without wheel", 0.0f));
@@ -493,19 +480,6 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 }
 
 //==============================================================================
-void apply (const LadderSound& s, LadderModule& m)
-{
-    for (auto* p : m.params()) p->reset();
-    for (const auto& [id, value] : s.settings)
-    {
-        auto& p = m.param (id);
-        if (p.isDiscrete()) { p.set (value / (float) (p.spec.steps - 1)); continue; }
-        float lo = 0.0f, hi = 1.0f;
-        for (int i = 0; i < 24; ++i) { const auto mid = 0.5f * (lo + hi); (p.spec.toNatural (mid) < value ? lo : hi) = mid; }
-        p.set (value <= p.spec.toNatural (0.0f) ? 0.0f : hi);
-    }
-}
-
 const std::vector<LadderSound>& ladderSounds()
 {
     enum { slow, ft32, ft16, ft8, ft4, ft2 };

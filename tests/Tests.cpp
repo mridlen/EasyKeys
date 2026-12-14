@@ -23,6 +23,7 @@
 #include "instruments/SamplerModule.h"
 #include "instruments/Samples.h"
 #include "instruments/VocoderModule.h"
+#include "instruments/WaveModule.h"
 #include "library/PatchLibrary.h"
 #include "ui/MainView.h"
 
@@ -258,6 +259,10 @@ int main (int argc, char** argv)
     SampleStore::patient = BackingTrack::patient = true;
     PatchLibrary library (temp);
 
+    const auto tablesFrom = juce::Time::getMillisecondCounterHiRes();
+    wavetables();
+    std::cout << "wavetables worked out in " << juce::Time::getMillisecondCounterHiRes() - tablesFrom << " ms" << std::endl;
+
     if (args.containsOption ("--track")) // plays a file of your own, such as an MP3, and says what came out
     {
         Song s; s.prepare (48000, 256);
@@ -339,6 +344,10 @@ int main (int argc, char** argv)
         library.load (library.indexOf ("Electric Clav", "Clavs"), c);
         view.select (view.selectedPart()); save ("clav");
         view.setSize (800, 600); save ("clav-small"); view.setSize (1280, 800);
+        library.load (library.indexOf ("Talk To Me", "Wave growls"), c);
+        view.select (view.selectedPart());
+        for (int p = 0; p < 3; ++p) { view.show (c.wave(), p); save ("wave" + juce::String (p)); }
+        view.setSize (800, 600); view.show (c.wave()); save ("wave-small"); view.show (c.wave(), 1); save ("wave1-small"); view.setSize (1280, 800);
         library.load (library.indexOf ("Rock Drive", "Drawbar organs"), c);
         view.select (view.selectedPart()); save ("organ");
         view.setSize (800, 600); save ("organ-small"); view.setSize (1280, 800);
@@ -909,7 +918,7 @@ int main (int argc, char** argv)
         };
         const auto pure = [&] // one triangle
         {
-            apply ({ "", "", { { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "touch", 0 }, { "contour", 0 }, { "track", 1 }, { "cutoff", 600 }, { "resonance", 0 }, { "loudSustain", 1 } } }, m);
+            m.apply ({ { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "touch", 0 }, { "contour", 0 }, { "track", 1 }, { "cutoff", 600 }, { "resonance", 0 }, { "loudSustain", 1 } });
         };
         /** Plays events, each at its time in seconds. */
         const auto play = [&] (std::vector<std::pair<double, M>> events, double seconds, double sr = 48000.0, int block = 64)
@@ -961,7 +970,7 @@ int main (int argc, char** argv)
         check (std::abs (cents (pitchAt (x, 0.4), hz (62))) < 12.0, "bends two semitones");
 
         // Glide
-        apply ({ "", "", { { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "track", 1 }, { "glide", 400 }, { "loudSustain", 1 } } }, m);
+        m.apply ({ { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "track", 1 }, { "glide", 400 }, { "loudSustain", 1 } });
         x = play ({ { 0, on (48) }, { 1.0, on (72) } }, 2.2);
         const auto half = cents (pitchAt (x, 1.05), hz (48));
         check (half > 700.0 && half < 2350.0 && std::abs (cents (pitchAt (x, 1.9), hz (72))) < 12.0, "glides: " + juce::String (half) + " cents on the way");
@@ -969,7 +978,7 @@ int main (int argc, char** argv)
         // The filter sings at its cutoff
         for (auto f : { 200.0f, 1000.0f, 4000.0f })
         {
-            apply ({ "", "", { { "level1", 0 }, { "level2", 0 }, { "level3", 0 }, { "noise", 0.02f }, { "contour", 0 }, { "track", 0 }, { "cutoff", f }, { "resonance", 1 }, { "loudSustain", 1 } } }, m);
+            m.apply ({ { "level1", 0 }, { "level2", 0 }, { "level3", 0 }, { "noise", 0.02f }, { "contour", 0 }, { "track", 0 }, { "cutoff", f }, { "resonance", 1 }, { "loudSustain", 1 } });
             x = play ({ { 0, on (60) } }, 1.2);
             float loudest = 0; for (size_t i = x.size() - 4800; i < x.size(); ++i) loudest = juce::jmax (loudest, std::abs (x[i]));
             const auto sung = pitchAt (x, 0.9);
@@ -979,7 +988,7 @@ int main (int argc, char** argv)
         // High notes have their overtones and nothing between them
         for (int w : { 2, 3, 1 })
         {
-            apply ({ "", "", { { "wave1", (float) w }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "track", 0 }, { "cutoff", 18000 }, { "resonance", 0 }, { "loudSustain", 1 } } }, m);
+            m.apply ({ { "wave1", (float) w }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "track", 0 }, { "cutoff", 18000 }, { "resonance", 0 }, { "loudSustain", 1 } });
             x = play ({ { 0, on (100) } }, 1.0);
             const auto n = 24000; const auto* from = x.data() + 20000; const auto f0 = hz (100);
             std::vector<double> win ((size_t) n); double all = 0, weight = 0;
@@ -998,7 +1007,7 @@ int main (int argc, char** argv)
         }
 
         // Moving things while playing
-        apply ({ "", "", { { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "cutoff", 500 }, { "loudSustain", 1 } } }, m);
+        m.apply ({ { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "contour", 0 }, { "cutoff", 500 }, { "loudSustain", 1 } });
         const auto calm = render (c, 2.0, 2.0, 48000, 256, { 45 }).maxStep;
         const auto busy = render (c, 2.0, 2.0, 48000, 256, { 45 }, [&] (int b)
         {
@@ -1321,6 +1330,109 @@ int main (int argc, char** argv)
         check (library.defaultSound (PatchLibrary::clavName) == library.indexOf ("Electric Clav", "Clavs"), "begins with its plain sound");
         Chain d; d.loadState (*c.saveState());
         check (&d.instrument() == &d.clav() && d.saveState()->toString() == c.saveState()->toString(), "is remembered");
+    }
+
+    section ("wavetable synth");
+    {
+        const auto& tables = wavetables();
+        check ((int) tables.size() == wavetableNames().size(), "every wavetable has a name");
+        for (const auto& t : tables)
+        {
+            float peak = 0, roughest = 0, unlike = 0; bool finite = true;
+            std::vector<float> before;
+            for (int f = 0; f <= 126; ++f)
+            {
+                std::vector<float> w; double sum = 0;
+                for (int i = 0; i < 1024; ++i) { const auto x = t.read (1, (float) f / 126.0f, (float) i / 1024.0f); w.push_back (x); sum += x * x; peak = juce::jmax (peak, std::abs (x)); finite = finite && std::isfinite (x); }
+                check (std::sqrt (sum / 1024) > 0.15 && std::sqrt (sum / 1024) < 0.4, t.name + " is evenly loud");
+                if (! before.empty()) { double d = 0; for (size_t i = 0; i < w.size(); ++i) d += (w[i] - before[i]) * (w[i] - before[i]); roughest = juce::jmax (roughest, (float) std::sqrt (d / 1024)); }
+                double d = 0; for (size_t i = 0; i < w.size(); ++i) { const auto x = w[i] - t.read (1, 0.0f, (float) i / 1024.0f); d += x * x; } unlike = juce::jmax (unlike, (float) std::sqrt (d / 1024));
+                before = w;
+            }
+            std::cout << t.name << ": peak " << peak << ", largest step along the row " << roughest << ", furthest from the start " << unlike << std::endl;
+            check (finite && peak < 3.2f && unlike > 0.15f, t.name + " is well made");
+        }
+
+        Chain c; effectsOff (c);
+        auto& m = c.wave();
+        c.use (m);
+        const auto partOf = [] (const std::vector<float>& x, double f, double sr)
+        {
+            std::complex<double> sum; const auto n = 16384;
+            for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (0.3 * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
+            return 4.0 * std::abs (sum) / n;
+        };
+        const auto hz = [] (int key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 33, 57, 69, 88, 100 })
+            {
+                m.apply ({ { "wave1", 0.5f } }); // a saw
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.05 && partOf (x, hz (key) * (hz (key) > 500 ? 1.03 : 1.5), sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+                // Anything between the harmonics would be a whistle that doesn't belong
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                check (worst < right * 0.002, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+            }
+
+        // The vowel filter puts the sound where a mouth would
+        const auto band = [&] (const std::vector<float>& x, double lo, double hi) { double sum = 0; for (double f = std::ceil (lo / 55.0) * 55.0; f < hi; f += 55.0) sum += std::pow (partOf (x, f, 48000), 2); return std::sqrt (sum); };
+        m.apply ({ { "wave1", 0.5f }, { "filterType", 4 }, { "cutoff", 130 }, { "resonance", 0.5f } });
+        const auto oo = render (c, 1.0, 1.0, 48000, 256, { 33 }).left;
+        m.param ("cutoff").set (0.9f);
+        const auto ee = render (c, 1.0, 1.0, 48000, 256, { 33 }).left;
+        const auto a = band (ee, 1900, 3300) / band (ee, 200, 1000), b = band (oo, 1900, 3300) / band (oo, 200, 1000);
+        check (a > 4.0 * b, "ee and oo are different: " + juce::String (a) + ", " + juce::String (b));
+
+        // Held and let go, with one voice and with many
+        for (int mode : { 0, 1 })
+        {
+            m.apply ({ { "wave1", 0.5f }, { "voices", (float) mode } });
+            const auto r = render (c, 0.5, 1.5);
+            check (r.peak > 0.1f && r.tail == 0.0f, "stops when let go: " + juce::String (r.tail));
+            const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
+            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        }
+
+        juce::Random rnd (31);
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            for (auto* id : { "loudRelease", "loudAttack" }) m.param (id).set (0.1f);
+            const double rates[] { 44100, 48000, 192000 };
+            const auto r = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
+            check (r.finite && r.peak < 9.0f, "stable however it is set: " + juce::String (r.peak));
+        }
+
+        // Changing what can't glide, on a calm sound
+        m.apply ({ { "wave1", 0.05f }, { "octave1", 1 } });
+        const auto calm = render (c, 2.0, 2.0, 48000, 256, { 48 }).maxStep;
+        const auto busy = render (c, 2.0, 2.0, 48000, 256, { 48 }, [&] (int i)
+        {
+            if (i % 40 == 20) m.param ("copies").set ((float) (i / 40 % 3) / 6.0f);
+            if (i % 60 == 30) m.param ("filterType").set (i / 60 % 2 ? 0.0f : 0.25f);
+            if (i % 50 == 10) m.param ("level1").set (i / 50 % 2 ? 0.8f : 0.5f);
+            if (i % 70 == 15) m.param ("warpType1").set (i / 70 % 2 ? 0.0f : 1.0f);
+            if (i % 33 == 5)  m.param ("wave1").set (i / 33 % 2 ? 0.05f : 0.1f);
+        }).maxStep;
+        std::cout << "largest sample step: steady " << calm << ", while changing things " << busy << std::endl;
+        check (busy < calm * 3.0f, "changing things is click-free");
+
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.wave < 0) continue;
+            check (library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
+            for (const auto& [id, value] : waveSounds()[(size_t) e.wave].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
+            const auto isChords = m.param ("voices").isOn();
+            const auto one = render (c, 2.0, 5.5, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 2.0);
+            std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
+            check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f, "level of " + e.name);
+        }
+        library.load (library.indexOf ("Huge Saws", "Wave leads"), c);
+        const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
+        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
+        std::cout << "wavetable synth, eight notes of fourteen waves: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 50.0 << "% of one core" << std::endl;
     }
 
     section ("adding, swapping and removing effects");
@@ -1945,7 +2057,7 @@ int main (int argc, char** argv)
     {
         Chain c;
         Chain forInput (Chain::Source::audioInput);
-        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(), &forInput.input() };
+        std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(), &c.wave(), &forInput.input() };
         while (c.numEffects() > 0) c.removeEffect (0);
         for (auto& t : Chain::effectTypes()) all.push_back (c.addEffect (t.id, c.numEffects()));
         for (auto* m : all)
@@ -2496,7 +2608,7 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.sampler() };
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.wave(), &chain.sampler() };
                     chain.use (*any[r.nextInt (6)]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());

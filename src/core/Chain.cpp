@@ -9,6 +9,7 @@
 #include "../instruments/OrganModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/VocoderModule.h"
+#include "../instruments/WaveModule.h"
 
 namespace ek
 {
@@ -28,6 +29,7 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<OrganModule>());
         instruments.push_back (std::make_unique<LadderModule>());
         instruments.push_back (std::make_unique<ClavModule>());
+        instruments.push_back (std::make_unique<WaveModule>());
     }
 
     std::vector<int> usual;
@@ -87,6 +89,7 @@ VocoderModule& Chain::vocoder() const noexcept { return static_cast<VocoderModul
 OrganModule& Chain::organ() const noexcept     { return static_cast<OrganModule&> (*instruments[4]); }
 LadderModule& Chain::ladder() const noexcept     { return static_cast<LadderModule&> (*instruments[5]); }
 ClavModule& Chain::clav() const noexcept       { return static_cast<ClavModule&> (*instruments[6]); }
+WaveModule& Chain::wave() const noexcept       { return static_cast<WaveModule&> (*instruments[7]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 void Chain::use (Module& m)

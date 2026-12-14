@@ -89,6 +89,11 @@ public:
     Param* findParam (const juce::String& id) const;
     const std::vector<Param*>& params() const noexcept { return paramList; }
 
+    /** Puts everything back to its default and then sets these, in the units on the panel.
+        Percentages go from 0 to 1 and choices count from 0. Message thread. */
+    using Settings = std::vector<std::pair<const char*, float>>;
+    void apply (const Settings&);
+
     /** Switching is crossfaded on the audio thread, so it never clicks. */
     std::atomic<bool> enabled { true };
 

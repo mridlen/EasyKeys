@@ -9,6 +9,7 @@
 #include "../instruments/SamplerModule.h"
 #include "../instruments/Samples.h"
 #include "../instruments/VocoderModule.h"
+#include "../instruments/WaveModule.h"
 
 namespace ek
 {
@@ -71,6 +72,7 @@ juce::String instrumentIn (const juce::XmlElement& chain)
         if (m->getStringAttribute ("id") == "ladder")    return PatchLibrary::ladderName;
         if (m->getStringAttribute ("id") == "organ")   return PatchLibrary::organName;
         if (m->getStringAttribute ("id") == "clav")    return PatchLibrary::clavName;
+        if (m->getStringAttribute ("id") == "wave")    return PatchLibrary::waveName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
         if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
     }
@@ -137,6 +139,13 @@ void PatchLibrary::rescan()
         e.clav = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < waveSounds().size(); ++i)
+    {
+        Entry e { waveSounds()[i].name, waveSounds()[i].category };
+        e.instrument = waveName;
+        e.wave = (int) i;
+        list.push_back (std::move (e));
+    }
     for (size_t i = 0; i < vocoderSounds().size(); ++i)
     {
         Entry e { vocoderSounds()[i].name, vocoderName };
@@ -169,6 +178,7 @@ void PatchLibrary::rescan()
     instrumentNames.add (organName);
     instrumentNames.add (synthName);
     instrumentNames.add (ladderName);
+    instrumentNames.add (waveName);
     instrumentNames.add (fmName);
     instrumentNames.add (vocoderName);
 
@@ -202,7 +212,7 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
 }
 
@@ -240,7 +250,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
     if (e.ladder >= 0)
     {
         auto& m = chain.ladder();
-        apply (ladderSounds()[(size_t) e.ladder], m);
+        m.apply (ladderSounds()[(size_t) e.ladder].settings);
         m.enabled = true;
         chain.use (m);
         return true;
@@ -264,6 +274,15 @@ bool PatchLibrary::load (int index, Chain& chain) const
         auto& m = chain.clav();
         for (auto* p : m.params()) p->reset();
         for (const auto& [id, value] : clavSounds()[(size_t) e.clav].settings) m.param (id).set (value);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.wave >= 0)
+    {
+        auto& m = chain.wave();
+        m.apply (waveSounds()[(size_t) e.wave].settings);
         m.enabled = true;
         chain.use (m);
         return true;

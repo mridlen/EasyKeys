@@ -13,6 +13,10 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - **3-Osc Analog**, in the style of the Minimoog: three oscillators, a mixer that can growl, a ladder
   filter that can sing by itself, and glide. It plays one note at a time like the original, four
   detuned voices on one key, or chords with eight voices. Twenty-five sounds
+- **Wavetable Synth**: two oscillators that sweep through twelve rows of waves, made for EasyKeys from
+  vowels, FM and more, and can be bent, synced or used to bend each other, with up to seven copies of
+  each. A filter that can form vowels, drive, and two LFOs, an envelope and the mod wheel to move it
+  all. Twenty-five sounds, nine of them talking growls
 - **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
   30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
 - **Tonewheel Organ**: 91 modelled tonewheels with nine drawbars, percussion, vibrato and chorus, key

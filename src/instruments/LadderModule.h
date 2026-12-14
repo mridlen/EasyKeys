@@ -109,6 +109,5 @@ struct LadderSound
     std::vector<std::pair<const char*, float>> settings;
 };
 const std::vector<LadderSound>& ladderSounds();
-void apply (const LadderSound&, LadderModule&);
 
 } // namespace ek

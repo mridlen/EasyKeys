@@ -34,6 +34,19 @@ Param& Module::param (const juce::String& id) const
     return *p;
 }
 
+void Module::apply (const Settings& settings)
+{
+    for (auto* p : params()) p->reset();
+    for (const auto& [id, value] : settings)
+    {
+        auto& p = param (id);
+        if (p.isDiscrete()) { p.set (value / (float) (p.spec.steps - 1)); continue; }
+        float lo = 0.0f, hi = 1.0f;
+        for (int i = 0; i < 24; ++i) { const auto mid = 0.5f * (lo + hi); (p.spec.toNatural (mid) < value ? lo : hi) = mid; }
+        p.set (value <= p.spec.toNatural (0.0f) ? 0.0f : hi);
+    }
+}
+
 void Module::prepare (double sampleRate, int maxBlock)
 {
     setRateAndBufferSizeDetails (sampleRate, maxBlock);

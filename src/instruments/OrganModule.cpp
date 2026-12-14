@@ -5,19 +5,6 @@ namespace ek
 
 static constexpr int chunk = 16; // samples between updates of contacts and levels
 
-static Param::Spec choice (juce::String id, juce::String name, juce::StringArray texts, int def)
-{
-    Param::Spec s;
-    s.id = id; s.name = name;
-    s.kind = Param::Kind::choice;
-    s.steps = texts.size();
-    const auto last = (float) (texts.size() - 1);
-    s.defaultValue = (float) def / last;
-    s.toNatural = [last] (float n) { return std::round (n * last); };
-    s.toText = [texts, last] (float n) { return texts[(int) std::round (n * last)]; };
-    return s;
-}
-
 OrganModule::OrganModule() : Module ({ "organ", "Tonewheel Organ", "Drawbars, percussion, vibrato and a rotary speaker", 0xffe0a070, true })
 {
     static constexpr const char* feet[] { "16'", "5 1/3'", "8'", "4'", "2 2/3'", "2'", "1 3/5'", "1 1/3'", "1'" };
@@ -32,16 +19,16 @@ OrganModule::OrganModule() : Module ({ "organ", "Tonewheel Organ", "Drawbars, pe
         bars[i] = &add (std::move (s));
     }
     percussion = &add (Param::toggle ("perc", "Percussion", false));
-    percHarmonic = &add (choice ("percHarmonic", "Percussion pitch", { "Octave", "Fifth" }, 1));
-    percLevel = &add (choice ("percLevel", "Percussion level", { "Soft", "Loud" }, 1));
-    percDecay = &add (choice ("percDecay", "Percussion length", { "Short", "Long" }, 0));
-    vibrato = &add (choice ("vibrato", "Vibrato and chorus", { "Off", "Vibrato 1", "Vibrato 2", "Vibrato 3", "Chorus 1", "Chorus 2", "Chorus 3" }, 0));
+    percHarmonic = &add (Param::choice ("percHarmonic", "Percussion pitch", { "Octave", "Fifth" }, 1));
+    percLevel = &add (Param::choice ("percLevel", "Percussion level", { "Soft", "Loud" }, 1));
+    percDecay = &add (Param::choice ("percDecay", "Percussion length", { "Short", "Long" }, 0));
+    vibrato = &add (Param::choice ("vibrato", "Vibrato and chorus", { "Off", "Vibrato 1", "Vibrato 2", "Vibrato 3", "Chorus 1", "Chorus 2", "Chorus 3" }, 0));
     click = &add (Param::percent ("click", "Key click", 0.45f));
     leakage = &add (Param::percent ("leakage", "Age", 0.25f));
     drive = &add (Param::percent ("drive", "Drive", 0.15f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
-    speaker = &add (choice ("speaker", "Rotary speaker", { "Off", "Stopped", "Slow", "Fast" }, 2));
-    pedalUse = &add (choice ("pedalUse", "Sustain pedal", { "Pedal holds notes", "Pedal switches speed" }, 0));
+    speaker = &add (Param::choice ("speaker", "Rotary speaker", { "Off", "Stopped", "Slow", "Fast" }, 2));
+    pedalUse = &add (Param::choice ("pedalUse", "Sustain pedal", { "Pedal holds notes", "Pedal switches speed" }, 0));
     balance = &add (Param::percent ("balance", "Horn", 0.5f));
     width = &add (Param::percent ("width", "Width", 0.7f));
     inertia = &add (Param::logarithmic ("inertia", "Spin-up", 0.3f, 3.0f, 1.0f, "x"));

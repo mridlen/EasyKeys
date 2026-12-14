@@ -25,8 +25,9 @@ public:
         int organ = -1;      // factory, played by the organ
         int ladder = -1;     // factory, played by the 3-osc analog
         int clav = -1;       // factory, played by the clav
+        int wave = -1;       // factory, played by the wavetable synth
         int vocoder = -1;    // factory, played by the vocoder
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0; }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0; }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -54,6 +55,7 @@ public:
     static constexpr const char* organName = "Tonewheel Organ";
     static constexpr const char* ladderName = "3-Osc Analog";
     static constexpr const char* clavName = "Electric Clav";
+    static constexpr const char* waveName = "Wavetable Synth";
     static constexpr const char* vocoderName = "Vocoder";
 
     /** Saves under a name, replacing one of the same kind with the same name. */
