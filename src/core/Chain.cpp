@@ -8,9 +8,11 @@
 #include "../instruments/ObxfModule.h"
 #include "../instruments/OrganModule.h"
 #include "../instruments/PlayerModule.h"
+#include "../instruments/PluginModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/VocoderModule.h"
 #include "../instruments/WaveModule.h"
+#include "../effects/Arpeggiator.h"
 
 namespace ek
 {
@@ -32,6 +34,8 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<ClavModule>());
         instruments.push_back (std::make_unique<WaveModule>());
         instruments.push_back (std::make_unique<PlayerModule>());
+        instruments.push_back (std::make_unique<PluginModule>());
+        arp = std::make_unique<Arpeggiator>();
     }
 
     std::vector<int> usual;
@@ -46,6 +50,8 @@ Chain::Chain (Source source)
 
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createEq, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb };
+
+Chain::~Chain() = default;
 
 const std::vector<ModuleInfo>& Chain::effectTypes()
 {
@@ -69,12 +75,12 @@ int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)
     {
         const auto& types = effectTypes();
         const auto known = std::find_if (types.begin(), types.end(), [&] (auto& t) { return t.id == type; });
-        if (known == types.end()) return -1;
+        if (known == types.end() && type != "plugin-effect") return -1;
         for (int i = 0; i < poolSize && place < 0; ++i) if (effects[(size_t) i] == nullptr) place = i;
         if (place < 0) // only after using dozens; then the one that has been idle for longest goes
             for (int i = 0; i < poolSize; ++i)
                 if (isFree (i) && (place < 0 || lastUsed[(size_t) i] < lastUsed[(size_t) place])) place = i;
-        effects[(size_t) place] = makers[known - types.begin()]();
+        effects[(size_t) place] = known == types.end() ? std::make_unique<PluginModule> (true) : makers[known - types.begin()]();
     }
 
     auto& m = *effects[(size_t) place];
@@ -94,12 +100,15 @@ LadderModule& Chain::ladder() const noexcept     { return static_cast<LadderModu
 ClavModule& Chain::clav() const noexcept       { return static_cast<ClavModule&> (*instruments[6]); }
 WaveModule& Chain::wave() const noexcept       { return static_cast<WaveModule&> (*instruments[7]); }
 PlayerModule& Chain::player() const noexcept   { return static_cast<PlayerModule&> (*instruments[8]); }
+PluginModule& Chain::plugin() const noexcept   { return static_cast<PluginModule&> (*instruments[9]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 void Chain::use (Module& m)
 {
     for (size_t i = 0; i < instruments.size(); ++i)
         if (instruments[i].get() == &m) current = (int) i;
+    if (instruments.size() < 2) return; // an audio input
+    if (&m == &plugin()) plugin().wake(); else plugin().suspend();
 }
 
 Module& Chain::effectAt (int position) const { return *effects[(size_t) slot (order, position)]; }
@@ -125,6 +134,20 @@ void Chain::setOrder (const std::vector<int>& v)
     auto packed = (juce::uint64) v.size() << 60;
     for (size_t i = 0; i < v.size(); ++i) packed |= (juce::uint64) v[i] << (6 * i);
     order = packed;
+
+    // Plugins run only while they are in use, as each takes a program and its memory
+    for (int i = 0; i < poolSize; ++i)
+        if (auto* p = dynamic_cast<PluginModule*> (effects[(size_t) i].get()))
+        {
+            if (std::find (v.begin(), v.end(), i) != v.end()) p->wake();
+            else                                               p->suspend();
+        }
+}
+
+void Chain::suspendPlugins()
+{
+    if (instruments.size() > 1) plugin().suspend();
+    for (auto& m : effects) if (auto* p = dynamic_cast<PluginModule*> (m.get())) p->suspend();
 }
 
 Module* Chain::addEffect (const juce::String& type, int position)
@@ -189,10 +212,16 @@ void Chain::prepare (double sampleRate, int maxBlock)
     block = maxBlock;
     for (auto& m : instruments) m->prepare (rate, block);
     for (auto& m : effects) if (m != nullptr) m->prepare (rate, block);
+    if (arp != nullptr) arp->prepare (rate, block);
     duck.reset (sampleRate, 0.008);
     duck.setCurrentAndTargetValue (1.0f);
     heard = announced = playingOrder = order;
     playingInstrument = current;
+}
+
+bool Chain::isBusy() const noexcept
+{
+    return instruments[(size_t) playingInstrument]->isBusy() || (arp != nullptr && arp->isBusy());
 }
 
 bool Chain::isSettled() const noexcept
@@ -207,6 +236,7 @@ juce::uint64 Chain::stamp() const noexcept
     juce::uint64 sum = 0, switches = 0;
     const auto add = [&] (const Module& m) { sum += m.changeCount(); switches = switches * 2 + (m.enabled.load() ? 1 : 0); };
     add (*instruments[(size_t) playingInstrument]);
+    if (arp != nullptr) add (*arp);
     for (int i = 0; i < count (playingOrder); ++i) add (*effects[(size_t) slot (playingOrder, i)]);
     return (sum << 12) + switches;
 }
@@ -235,6 +265,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     buffer.clear();
     auto& source = *instruments[(size_t) playingInstrument];
     if (source.info.id == "vocoder") static_cast<VocoderModule&> (source).listenTo (voices);
+    if (arp != nullptr) arp->run (midi, buffer.getNumSamples(), voices);
     source.process (buffer, midi);
     if (dry != nullptr)
         for (int i = 0; i < buffer.getNumSamples(); ++i) dry[i] = 0.5f * (buffer.getSample (0, i) + buffer.getSample (1, i));
@@ -244,7 +275,13 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
         // What goes into each effect must be seamless too, as it may come out much later. That
         // includes what the one before it still remembers from when it had another neighbour.
         if (isDucking) { auto ramp = duck; ramp.applyGain (buffer, buffer.getNumSamples()); }
-        effects[(size_t) slot (playingOrder, i)]->process (buffer, midi);
+        auto& e = *effects[(size_t) slot (playingOrder, i)];
+        if (voices.beat >= 0.0) // only a song has a clock, and catching up keeps the last
+        {
+            e.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
+            e.clock.beat.store (voices.beat, std::memory_order_relaxed);
+        }
+        e.process (buffer, midi);
     }
 
     duck.applyGain (buffer, buffer.getNumSamples());
@@ -255,6 +292,9 @@ std::unique_ptr<juce::XmlElement> Chain::saveState() const
     auto xml = std::make_unique<juce::XmlElement> ("Chain");
     xml->setAttribute ("format", 1);
     xml->addChildElement (instrument().saveState().release());
+    // Only when it is used, or has been, so that sounds from before it compare equal
+    if (arp != nullptr && ! arp->isUntouched())
+        xml->addChildElement (arp->saveState().release());
     for (int i = 0; i < numEffects(); ++i) xml->addChildElement (effectAt (i).saveState().release());
     return xml;
 }
@@ -263,6 +303,7 @@ void Chain::forgetLearned()
 {
     for (auto& m : instruments) m->forgetLearned();
     for (auto& m : effects) if (m != nullptr) m->forgetLearned();
+    if (arp != nullptr) arp->forgetLearned();
 }
 
 void Chain::loadState (const juce::XmlElement& xml, bool keepsLearned)
@@ -271,6 +312,13 @@ void Chain::loadState (const juce::XmlElement& xml, bool keepsLearned)
     // that its echoes ring on
     const auto before = unpack (order);
     std::vector<int> after;
+    if (arp != nullptr)
+    {
+        const auto* e = xml.getChildByAttribute ("id", arp->info.id);
+        juce::XmlElement off ("Module"); // a sound without one has it switched off, with its first settings
+        off.setAttribute ("enabled", false);
+        arp->loadState (e != nullptr ? *e : off, keepsLearned);
+    }
     for (auto* e : xml.getChildWithTagNameIterator ("Module"))
     {
         const auto id = e->getStringAttribute ("id");

@@ -15,7 +15,7 @@ AudioHost::AudioHost (Song& s) : mainVolume (mainVolumeSpec()), song (s)
 {
     collector.reset (44100.0); // valid before the first device starts
     devices.addMidiInputDeviceCallback ({}, this);
-    hotplug = juce::MidiDeviceListConnection::make ([this] { openAllKeyboards(); });
+    hotplug = juce::MidiDeviceListConnection::make ([this] { openAllKeyboards(); clock.reopen(); });
 }
 
 AudioHost::~AudioHost()
@@ -94,11 +94,27 @@ double AudioHost::throughLatencyMs() const
 }
 
 //==============================================================================
-void AudioHost::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m)
+void AudioHost::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) { receive (m); }
+
+bool AudioHost::hasQueued()
 {
-    if (m.isActiveSense() || m.isMidiClock()) return;
+    juce::MidiBuffer b;
+    collector.removeNextBlockOfMessages (b, 1 << 20);
+    return ! b.isEmpty();
+}
+
+void AudioHost::receive (const juce::MidiMessage& m)
+{
+    if (m.isActiveSense()) return;
+    if (clock.received (m, juce::Time::getMillisecondCounterHiRes()))
+    {
+        if (m.isMidiStart() && clock.follows) { song.startBeat(); song.clockRuns = true; }
+        if (m.isMidiStop() && clock.follows) song.clockRuns = false;
+        return;
+    }
     ++midiCount;
     noteMoved (m);
+    if (m.isControllerOfType (64) && pedalIsSwitch.load (std::memory_order_relaxed)) return;
     collector.addMessageToQueue (m);
 }
 
@@ -117,6 +133,12 @@ std::vector<AudioHost::Moved> AudioHost::takeMoved()
     const juce::ScopedLock l (movedLock);
     v.swap (moved);
     return v;
+}
+
+void AudioHost::usePedalAsSwitch (bool isSwitch)
+{
+    if (pedalIsSwitch.exchange (isSwitch) == isSwitch || ! isSwitch) return;
+    for (int ch = 1; ch <= 16; ++ch) send (juce::MidiMessage::controllerEvent (ch, 64, 0));
 }
 
 void AudioHost::send (juce::MidiMessage m)
@@ -158,12 +180,17 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
     collector.reset (sr);
     midi.ensureSize (4096);
     buffer.setSize (2, block);
+    clicks.setSize (2, block);
+    recorded.setSize (2, block);
+    recorder.prepare (sr);
     song.prepare (sr, block);
+    rateHz = sr;
+    outputMs = 1000.0 * juce::jmax (d->getOutputLatencyInSamples(), d->getCurrentBufferSizeSamples()) / sr;
     crew.start (Crew::sensibleSize(), sr, block);
     song.crew = &crew;
     gain.reset (sr, 0.05);
     gain.setCurrentAndTargetValue (mainVolume.natural());
-    limiterGain = 1.0f;
+    limiterGain = recordLimiterGain = 1.0f;
     limiterRelease = 1.0f - std::exp (-1.0f / (0.15f * (float) sr));
 }
 
@@ -186,6 +213,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int nu
         audioThread = Urgency::currentThread();
     }
 
+    const auto startedAt = juce::Time::getMillisecondCounterHiRes();
     midi.clear();
     collector.removeNextBlockOfMessages (midi, numSamples);
     keyboard.processNextMidiBuffer (midi, 0, numSamples, true);
@@ -216,25 +244,41 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int nu
         const AudioFeed feed { heard, juce::jmin (numIn, maxChannelsIn) };
         for (int ch = 0; ch < feed.count; ++ch) heard[ch] = in[ch] != nullptr ? in[ch] + done : nullptr;
 
+        juce::AudioBuffer<float> clicked (clicks.getArrayOfWritePointers(), 2, n);
         if (n == numSamples)
         {
-            song.render (part, midi, feed);
+            song.render (part, midi, feed, &clicked);
         }
         else
         {
             juce::MidiBuffer slice;
             slice.addEvents (midi, done, n, -done);
-            song.render (part, slice, feed);
+            song.render (part, slice, feed, &clicked);
         }
 
         auto* l = part.getWritePointer (0);
         auto* r = part.getWritePointer (1);
+        auto* recL = recorded.getWritePointer (0);
+        auto* recR = recorded.getWritePointer (1);
+        const auto* clickL = clicked.getReadPointer (0);
+        const auto* clickR = clicked.getReadPointer (1);
         float peakL = 0.0f, peakR = 0.0f;
         for (int i = 0; i < n; ++i)
         {
             const auto g = gain.getNextValue();
             l[i] *= g;
             r[i] *= g;
+
+            // Recorded as heard, but without the click, so with a limiter of its own
+            {
+                const auto peak = juce::jmax (std::abs (l[i]), std::abs (r[i]));
+                const auto allowed = peak > 0.97f ? 0.97f / peak : 1.0f;
+                recordLimiterGain = juce::jmin (allowed, recordLimiterGain + (1.0f - recordLimiterGain) * limiterRelease);
+                recL[i] = l[i] * recordLimiterGain;
+                recR[i] = r[i] * recordLimiterGain;
+            }
+            l[i] += clickL[i] * g;
+            r[i] += clickR[i] * g;
 
             // Safety limiter: no look-ahead and so no added latency
             const auto peak = juce::jmax (std::abs (l[i]), std::abs (r[i]));
@@ -246,6 +290,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int nu
             peakL = juce::jmax (peakL, std::abs (l[i]));
             peakR = juce::jmax (peakR, std::abs (r[i]));
         }
+        recorder.push (recL, recR, n);
         if (peakL > peaks[0]) peaks[0] = peakL;
         if (peakR > peaks[1]) peaks[1] = peakR;
 
@@ -260,6 +305,8 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int nu
                     juce::FloatVectorOperations::clear (out[ch] + done, n);
             }
         done += n;
+        clock.heard (song.beatNow(), song.tempo.natural(), song.transportRuns(),
+                     startedAt + outputMs + 1000.0 * done / rateHz); // when the end of this piece is heard
     }
 }
 

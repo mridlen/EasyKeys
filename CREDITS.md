@@ -34,7 +34,13 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **JUCE** by Raw Material Software. Licence: AGPL-3.0. https://juce.com
 
-**FLAC**, **Ogg**, **Vorbis** and **Opus** by the Xiph.Org Foundation and contributors, included in JUCE, read recordings and backing tracks. Licence: BSD. https://xiph.org
+**VST 3 SDK** by Steinberg Media Technologies, included in JUCE, runs external plugins. Licence: MIT. https://github.com/steinbergmedia/vst3sdk
+
+**LV2** by Steve Harris, David Robillard and contributors, and **Lilv**, **Serd**, **Sord** and **Sratom** by David Robillard, included in JUCE, run LV2 plugins. Licence: ISC. https://lv2plug.in
+
+**CLAP** by Alexandre Bique and the Free Audio project, whose headers EasyKeys uses to run CLAP plugins. Licence: MIT. https://github.com/free-audio/clap
+
+**FLAC**, **Ogg**, **Vorbis** and **Opus** by the Xiph.Org Foundation and contributors, included in JUCE, read recordings and backing tracks, and FLAC writes what you record. Licence: BSD. https://xiph.org
 
 **sst-basic-blocks** by the Surge Synth Team and contributors. Licence: GPL-3.0. https://github.com/surge-synthesizer/sst-basic-blocks
 
@@ -48,4 +54,4 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 ## Names
 
-Yamaha, DX7, Rhodes, Oberheim and Minimoog are trademarks of their owners, who have no connection with EasyKeys.
+Yamaha, DX7, Rhodes, Oberheim and Minimoog are trademarks of their owners, who have no connection with EasyKeys. VST is a trademark of Steinberg Media Technologies GmbH.

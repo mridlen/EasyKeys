@@ -3,7 +3,7 @@
 namespace ek
 {
 
-TopBar::TopBar (AudioHost& h, Param& song) : host (h), volume (h.mainVolume, "Main", theme::dim), songVolume (song, "Song", theme::dim)
+TopBar::TopBar (AudioHost& h, Param& song, Param& recordParam) : host (h), record (recordParam, "Record"), volume (h.mainVolume, "Main", theme::dim), songVolume (song, "Song", theme::dim)
 {
     previous.onClick = [this] { if (onStep) onStep (-1); };
     next.onClick = [this] { if (onStep) onStep (1); };
@@ -17,12 +17,20 @@ TopBar::TopBar (AudioHost& h, Param& song) : host (h), volume (h.mainVolume, "Ma
     panic.setTooltip ("Silence every note");
     panic.setColour (juce::TextButton::textColourOffId, theme::danger);
 
+    record.onClick = [this] { if (onRecord) onRecord(); };
+    record.setColour (juce::TextButton::buttonOnColourId, theme::danger);
+    record.setColour (juce::TextButton::textColourOnId, theme::text);
+    record.setTooltip ("Record what is heard, without the click, to the Recordings folder");
+    recordMenu.onClick = [this] { if (onRecordMenu) onRecordMenu(); };
+    recordMenu.setTooltip ("Recording options, and saving the last minutes");
+    lastFinished = host.recorder.finishedCount();
+
     learn.onClick = [this] { if (onLearn) onLearn(); };
     learn.setColour (juce::TextButton::buttonOnColourId, theme::amber);
     learn.setColour (juce::TextButton::textColourOnId, theme::background);
     learn.setTooltip ("Connect what is on screen to the sliders, knobs and buttons of your keyboard");
 
-    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &learn, &inputs, &save, &audio, &panic, &credits, &volume, &songVolume })
+    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &record, &recordMenu, &learn, &inputs, &save, &audio, &panic, &credits, &volume, &songVolume })
     {
         c->setWantsKeyboardFocus (false);
         addAndMakeVisible (c);
@@ -63,6 +71,19 @@ void TopBar::timerCallback()
         if (level != levels[i]) { levels[i] = level; repaint (meterArea); }
     }
 
+    // The recording's time, or that it has been saved
+    const auto& rec = host.recorder;
+    if (const auto f = rec.finishedCount(); f != lastFinished) { lastFinished = f; savedShown = 90; }
+    juce::String text = "Record";
+    if (rec.isRecording())
+    {
+        const auto s = (int) rec.seconds();
+        text = juce::String::fromUTF8 ("\xe2\x97\x8f ") + juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2);
+    }
+    else if (savedShown > 0 && --savedShown > 0) text = "Saved";
+    if (text != record.getButtonText()) record.setButtonText (text);
+    record.setToggleState (rec.isRecording(), juce::dontSendNotification);
+
     const auto midi = host.midiCount.load();
     const auto active = midi != lastMidi;
     lastMidi = midi;
@@ -88,6 +109,10 @@ void TopBar::resized()
     save.setBounds (r.removeFromRight (64).withSizeKeepingCentre (64, 36));
     r.removeFromRight (6);
     learn.setBounds (r.removeFromRight (88).withSizeKeepingCentre (88, 36));
+    r.removeFromRight (6);
+    recordMenu.setBounds (r.removeFromRight (28).withSizeKeepingCentre (28, 36));
+    r.removeFromRight (2);
+    record.setBounds (r.removeFromRight (78).withSizeKeepingCentre (78, 36));
     if (inputs.isVisible())
     {
         r.removeFromRight (6);

@@ -28,6 +28,8 @@ struct ParamControl
 {
     virtual ~ParamControl() = default;
     virtual Param& controlled() = 0;
+    virtual bool canLearn() { return true; }
+    virtual bool hasMenuOfItsOwn() { return false; } // which then offers to learn
 };
 
 /** Leaves the right mouse button for the menu. */
@@ -211,5 +213,18 @@ private:
 };
 
 std::unique_ptr<juce::Component> makeControl (Param&, const juce::String& label, juce::Colour accent);
+
+/** A button that does something once for each press, and can be connected to a pedal or pad. */
+class StepButton final : public juce::TextButton, public ParamControl
+{
+public:
+    StepButton (Param& p, juce::String text) : TextButton (std::move (text)), param (p) {}
+    Param& controlled() override { return param; }
+    void mouseDown (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) TextButton::mouseDown (e); }
+    void mouseUp (const juce::MouseEvent& e) override   { if (! e.mods.isPopupMenu()) TextButton::mouseUp (e); }
+
+private:
+    Param& param;
+};
 
 } // namespace ek

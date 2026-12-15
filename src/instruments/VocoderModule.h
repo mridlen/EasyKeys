@@ -13,6 +13,10 @@ struct VoiceFeed
     std::array<const float*, max> signal {}; // in the song's order, one block each
     int count = 0;
     bool live = false; // signals are missing while inputs are switched off
+
+    // The song's clock at the start of the block, for arpeggiators. Without a song the beat is below 0.
+    double tempo = 120.0, beat = -1.0;
+    bool isPlayed = true; // false for a layout that has been switched away from, and only rings out
 };
 
 /** Gives the keys the words of an audio input. Both the voice and a small synth go through a

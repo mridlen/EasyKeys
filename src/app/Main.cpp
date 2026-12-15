@@ -1,4 +1,5 @@
 #include "../ui/MainView.h"
+#include "../plugins/PluginWorker.h"
 
 namespace ek
 {
@@ -34,10 +35,16 @@ class Application final : public juce::JUCEApplication
 public:
     const juce::String getApplicationName() override    { return "EasyKeys"; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override          { return false; }
+    bool moreThanOneInstanceAllowed() override          { return PluginWorker::isWorker (getCommandLineParameterArray()); }
 
     void initialise (const juce::String&) override
     {
+        if (const auto arguments = getCommandLineParameterArray(); PluginWorker::isWorker (arguments))
+        {
+            worker = PluginWorker::start (arguments); // not the program itself, but the one that runs a plugin for it
+            return;
+        }
+
         juce::PropertiesFile::Options o;
         o.applicationName = "EasyKeys";
        #if JUCE_LINUX || JUCE_BSD
@@ -49,8 +56,9 @@ public:
         o.osxLibrarySubFolder = "Application Support";
         settings = std::make_unique<juce::PropertiesFile> (o);
 
-        song = std::make_unique<Song>();
         const auto folder = settings->getFile().getParentDirectory();
+        PluginList::settings = folder.getChildFile ("Plugins.xml");
+        song = std::make_unique<Song>();
         library = std::make_unique<PatchLibrary> (folder.getChildFile ("Sounds"));
         songs = std::make_unique<SongLibrary> (folder.getChildFile ("Songs"));
         host = std::make_unique<AudioHost> (*song);
@@ -60,6 +68,7 @@ public:
         auto* view = new MainView (*song, *host, *library, *songs, settings.get());
         window = std::make_unique<Window> (view, *settings);
         view->setAudioProblem (host->start (device.get()));
+        juce::SharedResourcePointer<PluginList>()->scan();
     }
 
     void shutdown() override
@@ -76,6 +85,7 @@ public:
     void systemRequestedQuit() override { quit(); }
 
 private:
+    std::unique_ptr<PluginWorker> worker;
     std::unique_ptr<juce::PropertiesFile> settings;
     std::unique_ptr<Song> song;
     std::unique_ptr<PatchLibrary> library;

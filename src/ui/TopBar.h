@@ -10,11 +10,12 @@ namespace ek
 class TopBar final : public juce::Component, private juce::Timer
 {
 public:
-    TopBar (AudioHost&, Param& songVolume);
+    TopBar (AudioHost&, Param& songVolume, Param& record);
 
     std::function<void (int)> onStep; // -1 previous, +1 next
     std::function<void()> onInputs; // switch them on or off
-    std::function<void()> onSave, onAudioSettings, onCredits, onLearn;
+    std::function<void()> onSave, onAudioSettings, onCredits, onLearn, onRecord, onRecordMenu;
+    juce::Component& recordMenuButton() { return recordMenu; }
 
     void setSound (juce::String name, juce::String category, bool edited);
     juce::Component& saveButton() { return save; }
@@ -28,6 +29,9 @@ private:
     void timerCallback() override;
 
     AudioHost& host;
+    StepButton record;
+    juce::TextButton recordMenu { juce::String::fromUTF8 ("\xe2\x96\xbe") };
+    int savedShown = 0, lastFinished = 0; // ticks the button still says "Saved"
     juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, audio { "Audio" }, panic { "Panic" }, credits { "Credits" }, learn { "MIDI learn" }, inputs;
     LevelSlider volume, songVolume;
     juce::String name, category, problem, keyboards;

@@ -1,20 +1,29 @@
 #include "ChainStrip.h"
+#include "Controls.h"
+#include "../instruments/PluginModule.h"
+#include "../effects/Arpeggiator.h"
 #include <map>
 
 namespace ek
 {
 
-class ChainStrip::Tile final : public juce::Component, private juce::Timer
+class ChainStrip::Tile final : public juce::Component, public ParamControl, private juce::Timer
 {
 public:
+    // Its lamp can follow a button or pedal, as can the arpeggiator's; an instrument isn't switched off
+    Param& controlled() override { return module.onOff; }
+    bool canLearn() override { return ! module.info.isInstrument; }
+    bool hasMenuOfItsOwn() override { return isEffect(); }
+
     Tile (ChainStrip& s, Module& m) : module (m), strip (s)
     {
         setRepaintsOnMouseActivity (true);
-        setTitle (m.info.name);
+        setTitle (m.displayName());
     }
 
     Module& module;
     bool shownEnabled = false;
+    bool isEffect() const { return ! module.info.isInstrument && &module != (Module*) strip.chain.arpeggiator(); }
     int number = 0; // when there are several of the same kind
 
     void paint (juce::Graphics& g) override
@@ -52,7 +61,7 @@ public:
         {
             g.setFont (theme::body (15.0f, true));
             const auto isTight = getWidth() < 96 && module.info.brief.isNotEmpty();
-            g.drawText ((isTight ? module.info.brief : module.info.name) + (number > 0 ? " " + juce::String (number) : juce::String()),
+            g.drawText ((isTight ? module.info.brief : module.displayName()) + (number > 0 ? " " + juce::String (number) : juce::String()),
                         getLocalBounds().withTrimmedTop (lamp().getBottom() - 2).withTrimmedBottom (4), juce::Justification::centred);
         }
     }
@@ -63,11 +72,11 @@ public:
         {
             pressedLamp = dragging = false;
             isForMenu = true;
-            if (! module.info.isInstrument) strip.showMenu (*this);
+            if (isEffect()) strip.showMenu (*this);
             return;
         }
         isForMenu = false;
-        if (! module.info.isInstrument) startTimer (600); // as a right click, for fingers
+        if (isEffect()) startTimer (600); // as a right click, for fingers
         pressedLamp = lamp().contains (e.getPosition());
         startX = getX();
         dragging = false;
@@ -78,7 +87,7 @@ public:
     void mouseDrag (const juce::MouseEvent& e) override
     {
         if (e.getDistanceFromDragStart() >= 6) stopTimer();
-        if (module.info.isInstrument || isForMenu || pressedLamp || (! dragging && std::abs (e.getDistanceFromDragStartX()) < 6)) return;
+        if (! isEffect() || isForMenu || pressedLamp || (! dragging && std::abs (e.getDistanceFromDragStartX()) < 6)) return;
         dragging = true;
         strip.dragTile (*this, startX + e.getEventRelativeTo (&strip).getDistanceFromDragStartX());
     }
@@ -116,6 +125,11 @@ ChainStrip::ChainStrip (Chain& c) : chain (c), selected (&c.instrument())
 {
     tiles.push_back (std::make_unique<Tile> (*this, c.instrument()));
     addAndMakeVisible (*tiles.front());
+    if (auto* a = c.arpeggiator())
+    {
+        arpTile = std::make_unique<Tile> (*this, *a);
+        addAndMakeVisible (*arpTile);
+    }
     add.setTitle ("Add an effect");
     add.setWantsKeyboardFocus (false);
     add.onClick = [this] { showAddMenu(); };
@@ -137,7 +151,7 @@ void ChainStrip::update()
         if (chain.positionOf (tiles[i]->module) < 0) { tiles.erase (tiles.begin() + (int) i); changed = true; }
 
     std::map<juce::String, int> total, soFar;
-    for (int i = 0; i < chain.numEffects(); ++i) ++total[chain.effectAt (i).info.id];
+    for (int i = 0; i < chain.numEffects(); ++i) ++total[chain.effectAt (i).displayName()];
     for (int i = 0; i < chain.numEffects(); ++i)
     {
         auto& m = chain.effectAt (i);
@@ -150,7 +164,7 @@ void ChainStrip::update()
             (*tile)->setBounds (slotBounds (i + 1));
             changed = true;
         }
-        const auto number = total[m.info.id] > 1 ? ++soFar[m.info.id] : 0;
+        const auto number = total[m.displayName()] > 1 ? ++soFar[m.displayName()] : 0;
         if ((*tile)->number != number) { (*tile)->number = number; (*tile)->repaint(); }
     }
     if (! changed) return;
@@ -165,8 +179,10 @@ void ChainStrip::timerCallback()
     update();
     for (auto& t : tiles)
         if (t->shownEnabled != t->module.enabled.load()) { t->shownEnabled = t->module.enabled; t->repaint(); }
+    if (arpTile != nullptr && arpTile->shownEnabled != arpTile->module.enabled.load()) { arpTile->shownEnabled = arpTile->module.enabled; arpTile->repaint(); }
     layout (true);
-    if (isCurrent() && selected != &chain.instrument() && chain.positionOf (*selected) < 0) open (&chain.instrument()); // what was open has gone
+    if (isCurrent() && selected != &chain.instrument() && selected != (Module*) chain.arpeggiator() && chain.positionOf (*selected) < 0)
+        open (&chain.instrument()); // what was open has gone
 }
 
 void ChainStrip::open (Module* m)
@@ -176,12 +192,34 @@ void ChainStrip::open (Module* m)
     if (onSelect) onSelect (*m);
 }
 
-/** One item for each kind of effect, numbered from here. */
+/** One item for each kind of effect, numbered from here, and then one to find a plugin. */
+static constexpr int pluginItem = 99;
 static juce::PopupMenu effectMenu (int firstId)
 {
     juce::PopupMenu m;
     for (const auto& t : Chain::effectTypes()) m.addItem (firstId++, t.name);
+    m.addSeparator();
+    m.addItem (firstId - (int) Chain::effectTypes().size() + pluginItem, "Plugins...");
     return m;
+}
+
+void ChainStrip::pickPlugin (int position, bool replaces)
+{
+    if (! onPickPlugin) return;
+    juce::Component::SafePointer<ChainStrip> self (this);
+    const auto* was = replaces && juce::isPositiveAndBelow (position, chain.numEffects()) ? &chain.effectAt (position) : nullptr;
+    onPickPlugin ([self, position, replaces, was] (const juce::PluginDescription& d)
+    {
+        if (self == nullptr) return;
+        auto& c = self->chain;
+        if (replaces && (! juce::isPositiveAndBelow (position, c.numEffects()) || &c.effectAt (position) != was)) return; // it has changed meanwhile
+        auto* m = dynamic_cast<PluginModule*> (replaces ? c.swapEffect (position, "plugin-effect") : c.addEffect ("plugin-effect", position));
+        if (m == nullptr) return;
+        m->choose (d);
+        m->openWindow();
+        self->update();
+        self->open (m);
+    });
 }
 
 void ChainStrip::showAddMenu()
@@ -190,7 +228,9 @@ void ChainStrip::showAddMenu()
     juce::Component::SafePointer<ChainStrip> self (this);
     effectMenu (1).showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [self] (int r)
     {
-        if (self != nullptr && r > 0) self->open (self->chain.addEffect (Chain::effectTypes()[(size_t) r - 1].id, self->chain.numEffects()));
+        if (self == nullptr || r <= 0) return;
+        if (r == 1 + pluginItem) return self->pickPlugin (self->chain.numEffects(), false);
+        self->open (self->chain.addEffect (Chain::effectTypes()[(size_t) r - 1].id, self->chain.numEffects()));
     });
 }
 
@@ -199,20 +239,29 @@ void ChainStrip::showMenu (Tile& t)
     constexpr int swapFrom = 100, addFrom = 200;
     const auto hasRoom = chain.numEffects() < Chain::maxEffects;
     juce::PopupMenu m;
-    m.addSectionHeader (t.module.info.name);
+    m.addSectionHeader (t.module.displayName());
+    if (auto* p = dynamic_cast<PluginModule*> (&t.module); p != nullptr && p->hasWindow()) m.addItem (4, "Open its window");
     m.addItem (1, t.module.enabled ? "Switch off" : "Switch on");
+    m.addItem (5, "Switch with a button or pedal...");
+    if (t.module.onOff.learned.code >= 0) m.addItem (6, "Stop following " + Param::nameOfController (t.module.onOff.learned.code));
     m.addSubMenu ("Swap for", effectMenu (swapFrom));
     m.addSubMenu ("Add after this", effectMenu (addFrom), hasRoom);
     m.addItem (2, "Make a copy", hasRoom);
     m.addSeparator();
     m.addItem (3, "Remove");
     juce::Component::SafePointer<ChainStrip> self (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (t), [self, module = &t.module] (int r)
+    juce::Component::SafePointer<juce::Component> tile (&t);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (t), [self, tile, module = &t.module] (int r)
     {
         if (self == nullptr || r == 0) return;
+        if (r == 5) { if (tile != nullptr && self->onLearn) self->onLearn (*tile); return; }
+        if (r == 6) { module->onOff.forget(); return; }
         auto& c = self->chain;
         const auto at = c.positionOf (*module);
         if (at < 0) return; // another sound was loaded in the meantime
+        if (r == addFrom + pluginItem)       return self->pickPlugin (at + 1, false);
+        if (r == swapFrom + pluginItem)      return self->pickPlugin (at, true);
+        if (r == 4)                          return static_cast<PluginModule&> (*module).openWindow();
         if (r >= addFrom)       self->open (c.addEffect (Chain::effectTypes()[(size_t) (r - addFrom)].id, at + 1));
         else if (r >= swapFrom) self->open (c.swapEffect (at, Chain::effectTypes()[(size_t) (r - swapFrom)].id));
         else if (r == 1)        module->enabled = ! module->enabled;
@@ -230,18 +279,20 @@ void ChainStrip::mouseDown (const juce::MouseEvent& e) { if (e.mods.isPopupMenu(
 
 juce::Rectangle<int> ChainStrip::slotBounds (int position) const
 {
-    constexpr int gap = 13, first = 176, plus = 44;
-    if (position == 0) return { 0, 0, first, getHeight() };
+    constexpr int first = 176, plus = 44;
+    const auto lead = arpTile != nullptr ? arpWidth + gap : 0;
+    if (position == 0) return { lead, 0, first, getHeight() };
     const auto n = chain.numEffects();
-    const auto room = getWidth() - first - (n < Chain::maxEffects ? gap + plus : 0);
+    const auto room = getWidth() - lead - first - (n < Chain::maxEffects ? gap + plus : 0);
     const auto w = juce::jmin (112, n > 0 ? room / n - gap : 0);
-    return { first + gap + (position - 1) * (w + gap), 0, position > n ? plus : w, getHeight() };
+    return { lead + first + gap + (position - 1) * (w + gap), 0, position > n ? plus : w, getHeight() };
 }
 
 void ChainStrip::layout (bool animate, Tile* except)
 {
     auto& animator = juce::Desktop::getInstance().getAnimator();
     add.setBounds (slotBounds (chain.numEffects() + 1));
+    if (arpTile != nullptr) arpTile->setBounds (0, 0, arpWidth, getHeight());
     for (auto& t : tiles)
     {
         const auto target = slotBounds (chain.positionOf (t->module) + 1);
@@ -269,7 +320,7 @@ void ChainStrip::resized() { layout (false); }
 void ChainStrip::paint (juce::Graphics& g)
 {
     g.setColour (theme::line);
-    for (int i = 1; i <= chain.numEffects(); ++i)
+    for (int i = arpTile != nullptr ? 0 : 1; i <= chain.numEffects(); ++i)
     {
         const auto y = (float) getHeight() * 0.5f, x = (float) slotBounds (i).getX() - 3.0f;
         juce::Path p;

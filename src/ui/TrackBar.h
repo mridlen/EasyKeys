@@ -11,7 +11,7 @@ namespace ek
 class TrackBar final : public juce::Component, private juce::Timer, private juce::ChangeListener
 {
 public:
-    explicit TrackBar (BackingTrack&);
+    TrackBar (BackingTrack&, Param& play); // the latter for a button or pedal that plays it
     ~TrackBar() override;
 
     std::function<void()> onChoose, onRemove;
@@ -33,7 +33,8 @@ private:
     juce::AudioThumbnailCache cache { 1 };
     juce::AudioThumbnail picture;
     juce::File shown;
-    juce::TextButton play { "Play" }, back { "Start over" }, loop { "Loop" }, options { "Options" };
+    StepButton play;
+    juce::TextButton back { "Start over" }, loop { "Loop" }, options { "Options" };
     LevelSlider volume;
     juce::Rectangle<int> text, wave, time;
     double dragging = -1.0; // where to, or -1

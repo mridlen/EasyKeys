@@ -3,9 +3,18 @@
 namespace ek
 {
 
-LayoutBar::LayoutBar (Song& s) : song (s)
+LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t) : song (s), back (b, "Back"), next (n, "Next"), tap (t, "Tap")
 {
+    tempo.setTitle ("Tempo and click");
+    tempo.setTooltip ("The song's tempo, and the click");
+    tap.setTooltip ("Tap the tempo, four times or more");
+    tempo.onClick = [this] { if (onTempo) onTempo (tempo); };
+    tap.onClick = [this] { if (onTap) onTap(); };
     songButton.setTitle ("Song");
+    back.setTooltip ("The layout before, or the song before in a set");
+    next.setTooltip ("The next layout, and after the last one the next song in a set");
+    back.onClick = [this] { if (onStep) onStep (-1); };
+    next.onClick = [this] { if (onStep) onStep (1); };
     options.setTitle ("Layout options");
     songButton.onClick = [this] { if (onSongMenu) onSongMenu (songButton); };
     add.onClick = [this]
@@ -37,15 +46,35 @@ LayoutBar::LayoutBar (Song& s) : song (s)
         });
     };
     mixer.onClick = [this] { if (onMixer) onMixer(); };
-    for (auto* b : { &songButton, &add, &options, &mixer }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    notes.onClick = [this] { if (onNotes) onNotes(); };
+    notes.setTooltip ("The song's notes: lyrics, chords, cues");
+    notes.setClickingTogglesState (false);
+    notes.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.35f));
+    addAndMakeVisible (notes);
+    notes.setWantsKeyboardFocus (false);
+    for (juce::Button* b : { (juce::Button*) &songButton, (juce::Button*) &back, (juce::Button*) &next, (juce::Button*) &add, (juce::Button*) &tempo, (juce::Button*) &tap, (juce::Button*) &options, (juce::Button*) &mixer })
+    {
+        b->setWantsKeyboardFocus (false);
+        addAndMakeVisible (b);
+    }
 }
 
 void LayoutBar::update()
 {
-    songButton.setButtonText (song.name.isEmpty() ? "Untitled song" : song.name);
+    const auto name = song.name.isEmpty() ? juce::String ("Untitled song") : song.name;
+    songButton.setButtonText (setCount > 0 ? juce::String (setAt + 1) + "/" + juce::String (setCount) + "  " + name : name);
     add.setEnabled ((int) song.layouts().size() < Song::maxLayouts && song.room() > 0);
+    tempo.setButtonText (song.tempo.text());
     resized();
     repaint();
+}
+
+void LayoutBar::showBeat (double beat)
+{
+    if (const auto text = song.tempo.text(); text != tempo.getButtonText()) tempo.setButtonText (text);
+    const auto whole = (int) std::floor (beat);
+    const auto on = beat - whole < 0.12 && song.click.isOn();
+    if (on != lit || whole != lastBeat) { lit = on; lastBeat = whole; repaint (tempo.getBounds().expanded (2)); }
 }
 
 void LayoutBar::setEdited (bool e)
@@ -56,8 +85,8 @@ void LayoutBar::setEdited (bool e)
 juce::Rectangle<int> LayoutBar::tab (int i) const
 {
     const auto n = (int) song.layouts().size();
-    const auto w = juce::jmin (150, (getWidth() - 250 - 82 - 76 - 134) / n);
-    return juce::Rectangle<int> (250 + i * w, 0, w, getHeight()).withTrimmedRight (4);
+    const auto w = juce::jmin (150, (getWidth() - firstTab - 82 - tempoWidth - 76 - 76 - 134) / n);
+    return juce::Rectangle<int> (firstTab + i * w, 0, w, getHeight()).withTrimmedRight (4);
 }
 
 int LayoutBar::tabAt (juce::Point<int> p) const
@@ -70,9 +99,14 @@ int LayoutBar::tabAt (juce::Point<int> p) const
 void LayoutBar::resized()
 {
     songButton.setBounds (0, 0, 240, getHeight());
+    back.setBounds (songButton.getRight() + 6, 0, 54, getHeight());
+    next.setBounds (back.getRight() + 4, 0, 54, getHeight());
     add.setBounds (tab ((int) song.layouts().size() - 1).getRight() + 4, 0, 78, getHeight());
     mixer.setBounds (getWidth() - 128, 0, 128, getHeight());
     options.setBounds (mixer.getX() - 76, 0, 70, getHeight());
+    notes.setBounds (options.getX() - 76, 0, 70, getHeight());
+    tap.setBounds (notes.getX() - 6 - 50, 0, 50, getHeight());
+    tempo.setBounds (tap.getX() - 4 - 84, 0, 84, getHeight());
 }
 
 void LayoutBar::mouseDown (const juce::MouseEvent& e)
@@ -119,6 +153,14 @@ void LayoutBar::paintOverChildren (juce::Graphics& g)
     p.startNewSubPath (x - 4, y - 2); p.lineTo (x, y + 2); p.lineTo (x + 4, y - 2);
     g.setColour (theme::dim);
     g.strokePath (p, juce::PathStrokeType (1.6f));
+    if (song.click.isOn()) // a lamp on the tempo, that lights on each beat while the click is on
+    {
+        const auto first = lastBeat % (song.beatsInBar.choiceIndex() + 2) == 0;
+        const auto t = tempo.getBounds().toFloat();
+        const auto dot = juce::Rectangle<float> (7.0f, 7.0f).withCentre ({ t.getX() + 10.0f, t.getCentreY() });
+        g.setColour (lit ? (first ? theme::amber : theme::text) : theme::line);
+        g.fillEllipse (dot);
+    }
     if (edited) // has changes that are not in the song's file
     {
         g.setColour (theme::amber);

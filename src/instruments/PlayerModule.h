@@ -29,6 +29,7 @@ public:
     Key* key (int note) const { return juce::isPositiveAndBelow (note, 128) ? keys[(size_t) note].load() : nullptr; }
     bool isUsed (int note) const { const auto* k = key (note); return k != nullptr && k->file.isNotEmpty(); }
     juce::String nameOf (int note) const;
+    std::vector<Param*> extraParams() const override; // of the keys in use
     void remove (int note);
     void move (int from, int to); // with its settings. What was there goes the other way.
     void copy (int from, int to);

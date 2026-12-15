@@ -1,10 +1,12 @@
 #pragma once
 
-#include "Theme.h"
+#include "Controls.h"
 #include "../core/Song.h"
 
 namespace ek
 {
+
+/** A button that a pedal, or a button of the keyboard, can be connected to, by its parameter. */
 
 /** The song and its layouts. The layouts are numbered, as those are the keys and the program
     numbers that pick them. */
@@ -13,16 +15,23 @@ class LayoutBar final : public juce::Component
 public:
     enum class Action { addNew, addCopy, rename, moveLeft, moveRight, remove };
 
-    explicit LayoutBar (Song&);
+    LayoutBar (Song&, Param& back, Param& next, Param& tap);
 
+    std::function<void (int)> onStep; // through the layouts, and those of the set's songs
     std::function<void (Layout&)> onSelect;
     std::function<void (Action)> onAction; // about the current layout
     std::function<void (juce::Component&)> onSongMenu;
-    std::function<void()> onMixer;
+    std::function<void()> onMixer, onNotes;
+    std::function<void (juce::Component&)> onTempo;
+    std::function<void()> onTap;
+    void showBeat (double beat); // lights on each, and shows the tempo when it has changed
 
     void update(); // after anything here has changed
     void setEdited (bool);
+    void showSet (int position, int count) { setAt = position; setCount = count; update(); } // count 0 when no set plays
+    juce::Component& stepButton (int direction) { return direction < 0 ? back : next; }
     void setMixerShown (bool shown) { mixer.setButtonText (shown ? "Back to sound" : "Song mixer"); }
+    void setNotesShown (bool shown) { notes.setToggleState (shown, juce::dontSendNotification); }
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
@@ -30,13 +39,19 @@ public:
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
+    static constexpr int firstTab = 240 + 6 + 54 + 4 + 54 + 10, tempoWidth = 84 + 4 + 50 + 6;
     juce::Rectangle<int> tab (int i) const;
     int tabAt (juce::Point<int>) const;
     void act (Action a) { if (onAction) onAction (a); }
 
     Song& song;
     bool edited = false;
-    juce::TextButton songButton, add { "+ Layout" }, options { "Options" }, mixer { "Song mixer" };
+    int setAt = -1, setCount = 0;
+    StepButton back, next, tap;
+    juce::TextButton tempo;
+    int lastBeat = -1;
+    bool lit = false;
+    juce::TextButton songButton, add { "+ Layout" }, options { "Options" }, mixer { "Song mixer" }, notes { "Notes" };
 };
 
 } // namespace ek

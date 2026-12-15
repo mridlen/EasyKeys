@@ -1,5 +1,6 @@
 #include "Keysplit.h"
 #include "../instruments/PlayerModule.h"
+#include "../instruments/PluginModule.h"
 
 namespace ek
 {
@@ -253,6 +254,7 @@ void Part::loadExtra (const juce::XmlElement& xml)
     if (auto* c = xml.getChildByName ("Chain"))
     {
         chain.forgetLearned(); // also by instruments that aren't in use
+        if (c->getChildByAttribute ("id", "plugin") == nullptr) chain.plugin().unload();
         chain.player().clear(); // or a kit from before would still be there when the sample player is chosen
         chain.loadState (*c);
     }
@@ -299,6 +301,7 @@ void Keysplit::removePart (Part& p)
     const auto it = std::find (playing.begin(), playing.end(), &p);
     if (it == playing.end() || playing.size() == 1) return;
     playing.erase (it);
+    p.chain.suspendPlugins(); // their memory is wanted for others
     p.state = Part::State::retiring;
     if (! running) p.state = Part::State::free;
 }

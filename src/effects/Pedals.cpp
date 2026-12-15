@@ -357,13 +357,21 @@ public:
         rate = &add (Param::logarithmic ("rate", "Speed", 0.3f, 14.0f, 4.8f, "Hz"));
         depth = &add (Param::percent ("depth", "Depth", 0.55f));
         shape = &add (Param::percent ("shape", "Edge", 0.0f));
+        follow = &add (choice ("follow", "Follow tempo", { "Off", "1/2", "1/4", "1/4 triplet", "1/8", "1/8 triplet", "1/16", "1/16 triplet" }, 0));
+    }
+
+    /** Beats for one pulse, or 0 when the Speed knob sets it. */
+    double pulseBeats() const
+    {
+        static constexpr double beats[] { 0.0, 2.0, 1.0, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0 };
+        return beats[(size_t) juce::jlimit (0, 7, follow->choiceIndex())];
     }
 
     std::vector<Page> panel() override
     {
         auto g = curveGraph ([this] (float x) { return 0.5f + 0.45f * depth->get() * wave (x * 3.0f, hardness (shape->get())); }, { "depth", "shape" }, "rate", "depth", true);
         return { { "Tremolo", { { { "Tremolo", 1.0f,
-            { { { "kind", "" } }, { { "rate", "Speed" }, { "depth", "Depth" }, { "shape", "Edge" } } }, g } } } } };
+            { { { "kind", "" }, { "follow", "Tempo" } }, { { "rate", "Speed" }, { "depth", "Depth" }, { "shape", "Edge" } } }, g } } } } };
     }
 
     void prepareToPlay (double sr, int) override
@@ -381,13 +389,27 @@ public:
         d.setTargetValue (depth->get()); e.setTargetValue (shape->get());
         for (int i = 0; i < 3; ++i) use[i].setTargetValue (kind->choiceIndex() == i ? 1.0f : 0.0f);
         for (auto& f : split) f.setCutoff (700.0f, getSampleRate());
-        const auto step = rate->natural() / (float) getSampleRate();
+        // Following the tempo, each pulse is pulled gently into place on the song's beat, so that
+        // the beat starting again moves it without a jump
+        const auto sr = getSampleRate();
+        const auto pulse = pulseBeats(), tempo = juce::jmax (1.0, clock.tempo.load (std::memory_order_relaxed));
+        const auto beat = clock.beat.load (std::memory_order_relaxed);
+        const auto step = pulse > 0.0 ? (float) (tempo / 60.0 / pulse / sr) : rate->natural() / (float) sr;
+        const auto beatStep = tempo / 60.0 / sr;
+        const auto locked = pulse > 0.0 && beat >= 0.0;
 
         auto* l = buffer.getWritePointer (0);
         auto* r = buffer.getWritePointer (1);
         for (int i = 0; i < buffer.getNumSamples(); ++i)
         {
             turn += step;
+            if (locked)
+            {
+                const auto target = (float) std::fmod ((beat + i * beatStep) / pulse, 1.0);
+                auto off = target - turn;
+                off -= std::round (off);
+                turn += off * 0.002f;
+            }
             turn -= std::floor (turn);
             const auto deep = d.getNextValue(), s = wave (turn, hardness (e.getNextValue()));
             const auto volume = use[0].getNextValue(), sides = use[1].getNextValue(), tone = use[2].getNextValue();
@@ -405,7 +427,7 @@ private:
     static float hardness (float edge) { return 0.02f + 8.0f * edge * edge; }
     static float wave (float turn, float hard) { return std::tanh (hard * std::sin (twoPi * turn)) / std::tanh (hard); }
 
-    Param *kind, *rate, *depth, *shape;
+    Param *kind, *rate, *depth, *shape, *follow;
     Smooth d, e, use[3];
     OnePole split[2];
     float turn = 0.0f;

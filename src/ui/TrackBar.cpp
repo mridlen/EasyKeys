@@ -3,7 +3,7 @@
 namespace ek
 {
 
-TrackBar::TrackBar (BackingTrack& t) : track (t), picture (1024, t.formats, cache), volume (t.level, "Volume", theme::amber)
+TrackBar::TrackBar (BackingTrack& t, Param& playing) : track (t), picture (1024, t.formats, cache), play (playing, "Play"), volume (t.level, "Volume", theme::amber)
 {
     picture.addChangeListener (this);
     play.onClick = [this] { if (track.isPlaying()) track.pause(); else track.play(); timerCallback(); };
@@ -23,12 +23,12 @@ TrackBar::TrackBar (BackingTrack& t) : track (t), picture (1024, t.formats, cach
     };
     play.setTooltip ("Space bar");
     options.setTitle ("Backing track options");
-    for (auto* b : { &play, &loop })
+    for (juce::TextButton* b : { static_cast<juce::TextButton*> (&play), &loop })
     {
         b->setColour (juce::TextButton::buttonOnColourId, theme::amber);
         b->setColour (juce::TextButton::textColourOnId, theme::background);
     }
-    for (auto* b : { &play, &back, &loop, &options }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    for (juce::TextButton* b : { static_cast<juce::TextButton*> (&play), &back, &loop, &options }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
     addAndMakeVisible (volume);
     update();
     startTimerHz (30);
@@ -45,7 +45,7 @@ juce::String TrackBar::clock (double s)
 void TrackBar::update()
 {
     const auto works = track.exists() && track.problem().isEmpty();
-    for (auto* b : { &play, &back, &loop }) b->setEnabled (works);
+    for (juce::TextButton* b : { static_cast<juce::TextButton*> (&play), &back, &loop }) b->setEnabled (works);
     if (const auto now = works ? track.file() : juce::File(); now != shown)
     {
         shown = now;

@@ -94,8 +94,11 @@ void PatchBrowser::refresh()
     instruments.clear (juce::dontSendNotification);
     instruments.addItem ("All instruments", 1);
     instruments.addSeparator();
-    instruments.addItemList (library.instruments(), 2);
-    const auto i = library.instruments().indexOf (chosen);
+    // Plugins can be thousands. The one being played is shown, the others are found with "Plugins..."
+    const auto& names = library.instruments();
+    for (int k = 0; k < names.size(); ++k)
+        if (! library.isPlugin (names[k]) || names[k] == shownPlugin) instruments.addItem (names[k], k + 2);
+    const auto i = names.indexOf (chosen) >= 0 && (! library.isPlugin (chosen) || chosen == shownPlugin) ? names.indexOf (chosen) : -1;
     instruments.addSeparator();
     auto id = downloadId;
     auto anyMissing = false;
@@ -105,6 +108,7 @@ void PatchBrowser::refresh()
     download.setVisible (anyMissing);
     resized();
     instruments.addItem ("Import DX7 sounds...", importId);
+    instruments.addItem ("Plugins...", pluginsId);
     chosenId = i >= 0 ? i + 2 : 1;
     instruments.setSelectedId (chosenId, juce::dontSendNotification);
     rebuild();
@@ -112,15 +116,16 @@ void PatchBrowser::refresh()
 
 bool PatchBrowser::lists (int entry) const
 {
+    if (library.entries()[(size_t) entry].plugin.isNotEmpty() && library.entries()[(size_t) entry].instrument != instruments.getText()) return false;
     return instruments.getSelectedId() <= 1 || library.entries()[(size_t) entry].instrument == instruments.getText();
 }
 
 void PatchBrowser::chooseInstrument()
 {
-    if (const auto id = instruments.getSelectedId(); id >= importId) // an action, not a choice
+    if (const auto id = instruments.getSelectedId(); id >= pluginsId) // an action, not a choice
     {
         instruments.setSelectedId (chosenId, juce::dontSendNotification);
-        if (auto& act = id == importId ? onImport : onDownload) act();
+        if (auto& act = id == pluginsId ? onPlugins : id == importId ? onImport : onDownload) act();
         return;
     }
     chosenId = instruments.getSelectedId();
@@ -174,7 +179,9 @@ void PatchBrowser::setCurrent (int entry)
     if (changed && juce::isPositiveAndBelow (entry, (int) library.entries().size()) && (! started || ! lists (entry)))
     {
         // Always show what is being played. "All" stays, once it has been chosen.
-        if (const auto i = library.instruments().indexOf (library.entries()[(size_t) entry].instrument); i >= 0)
+        const auto& name = library.entries()[(size_t) entry].instrument;
+        if (library.isPlugin (name) && shownPlugin != name) { shownPlugin = name; refresh(); }
+        if (const auto i = library.instruments().indexOf (name); i >= 0)
         {
             chosenId = i + 2;
             instruments.setSelectedId (chosenId, juce::dontSendNotification);

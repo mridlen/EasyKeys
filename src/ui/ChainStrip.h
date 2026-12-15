@@ -2,6 +2,7 @@
 
 #include "Theme.h"
 #include "../core/Chain.h"
+#include <juce_audio_processors/juce_audio_processors.h>
 
 namespace ek
 {
@@ -16,6 +17,9 @@ public:
     ~ChainStrip() override;
 
     std::function<void (Module&)> onSelect;
+    std::function<void (juce::Component&)> onLearn; // asked for a tile, from its menu
+    using PluginChosen = std::function<void (const juce::PluginDescription&)>;
+    std::function<void (PluginChosen)> onPickPlugin; // lets the player find a plugin effect, and says which
     void select (Module&);
     bool isCurrent() const; // false once the chain has changed to another instrument
     void paint (juce::Graphics&) override;
@@ -31,10 +35,13 @@ private:
     void dragTile (Tile&, int x);
     void showMenu (Tile&);
     void showAddMenu();
+    void pickPlugin (int position, bool replaces);
     void open (Module*);
 
     Chain& chain;
     std::vector<std::unique_ptr<Tile>> tiles; // the instrument first, then in any order
+    std::unique_ptr<Tile> arpTile; // before the instrument, and never moved
+    static constexpr int arpWidth = 70, gap = 13;
     juce::TextButton add { "+" };
     Module* selected = nullptr;
 };

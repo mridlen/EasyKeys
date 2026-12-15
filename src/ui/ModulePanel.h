@@ -19,6 +19,7 @@ public:
 
     void showPage (int);
     int currentPage() const noexcept { return page; }
+    const Module& shows() const noexcept { return module; }
 
 private:
     class SectionView;

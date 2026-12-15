@@ -1,6 +1,6 @@
 #pragma once
 
-#include <juce_audio_processors/juce_audio_processors.h>
+#include "../plugins/PluginList.h"
 
 namespace ek
 {
@@ -27,8 +27,9 @@ public:
         int clav = -1;       // factory, played by the clav
         int wave = -1;       // factory, played by the wavetable synth
         int player = -1;     // factory, for the player's own recordings
+        juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && player < 0; }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -42,6 +43,8 @@ public:
 
     /** Everything that can be played, in the order to offer it. */
     const juce::StringArray& instruments() const noexcept { return instrumentNames; }
+    bool isPlugin (const juce::String& instrument) const { return pluginNames.contains (instrument); }
+    int indexOfPlugin (const juce::PluginDescription&) const; // its entry, -1 if it isn't there
     int defaultSound (const juce::String& instrument) const; // an index, or -1
 
     /** Factory sounds replace the instrument only. The player's own sounds were saved with
@@ -58,6 +61,7 @@ public:
     static constexpr const char* clavName = "Electric Clav";
     static constexpr const char* waveName = "Wavetable Synth";
     static constexpr const char* playerName = "Sample Player";
+    static constexpr const char* pluginCategory = "Plugins";
     static constexpr const char* vocoderName = "Vocoder";
 
     /** Saves under a name, replacing one of the same kind with the same name. */
@@ -73,7 +77,8 @@ private:
     juce::File folder;
     std::unique_ptr<juce::ZipFile> factory;
     std::vector<Entry> list;
-    juce::StringArray instrumentNames;
+    juce::StringArray instrumentNames, pluginNames;
+    juce::SharedResourcePointer<PluginList> plugins; // stays for as long as this does
 };
 
 } // namespace ek

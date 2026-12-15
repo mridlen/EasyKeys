@@ -26,6 +26,22 @@
 #include "instruments/WaveModule.h"
 #include "ui/PlayerPanel.h"
 #include "instruments/PlayerModule.h"
+#include "instruments/PluginModule.h"
+#include "plugins/PluginWorker.h"
+#include "plugins/ClapFormat.h"
+#include "plugins/PluginList.h"
+#include "ui/PluginPanel.h"
+#include "ui/PluginPicker.h"
+#include "TestPlugin.h"
+#include "effects/Arpeggiator.h"
+#include "core/Recorder.h"
+#include "core/MidiClock.h"
+#include <mutex>
+#include "library/SongPack.h"
+#include "library/SamplePacks.h"
+#include "ui/PatternGrid.h"
+#include "ui/SongsView.h"
+#include <set>
 #include "ui/SamplePacksView.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include "library/SamplePacks.h"
@@ -254,7 +270,17 @@ int main (int argc, char** argv)
     const juce::ScopedNoDenormals noDenormals;
     const juce::ArgumentList args (argc, argv);
 
+    // Plugins run in another copy of this very program
+    PluginWorker::extraFormats = [] (juce::AudioPluginFormatManager& m) { m.addFormat (std::make_unique<TestFormat>()); };
+    if (const juce::StringArray all (argv + 1, argc - 1); PluginWorker::isWorker (all))
+    {
+        const auto worker = PluginWorker::start (all);
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        return 0;
+    }
+
     auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-test", "");
+    deletedGoToTrash = false; // the tests leave the player's Trash alone
     makeTestBank (temp.getChildFile ("samples/test"));
    #if JUCE_WINDOWS
     _putenv_s ("EASYKEYS_SAMPLES", temp.getChildFile ("samples").getFullPathName().toRawUTF8());
@@ -262,6 +288,8 @@ int main (int argc, char** argv)
     setenv ("EASYKEYS_SAMPLES", temp.getChildFile ("samples").getFullPathName().toRawUTF8(), 1);
    #endif
     SampleStore::patient = BackingTrack::patient = true;
+    PluginLink::patient = true;
+    PluginList::settings = temp.getChildFile ("Plugins.xml");
     PatchLibrary library (temp);
 
     const auto tablesFrom = juce::Time::getMillisecondCounterHiRes();
@@ -291,6 +319,169 @@ int main (int argc, char** argv)
         follow (0.3f);
         follow (2.0f);
         return pack.isInstalled() ? 0 : 1;
+    }
+
+    if (args.containsOption ("--probe")) // one plugin file, loaded here rather than in another program, to see what it is like
+    {
+        juce::AudioPluginFormatManager formats;
+        PluginWorker::addFormats (formats);
+        for (auto* f : formats.getFormats())
+        {
+            juce::OwnedArray<juce::PluginDescription> found;
+            f->findAllTypesForFile (found, args.getValueForOption ("--probe"));
+            for (auto* d : found)
+            {
+                juce::String problem;
+                auto p = formats.createPluginInstance (*d, 48000.0, 256, problem);
+                std::cout << d->name << ": " << (p == nullptr ? "not loaded, " + problem : juce::String()) << std::endl;
+                if (p == nullptr) continue;
+                std::cout << "  parameters " << p->getParameters().size() << ", editor " << p->hasEditor() << ", in " << p->getTotalNumInputChannels() << ", out " << p->getTotalNumOutputChannels()
+                          << ", programs " << p->getNumPrograms() << ", tail " << p->getTailLengthSeconds() << ", latency " << p->getLatencySamples() << std::endl;
+                if (args.containsOption ("--editor"))
+                {
+                    std::cout << "  making its window" << std::endl;
+                    juce::DocumentWindow w (d->name, juce::Colours::grey, 0);
+                    w.setUsingNativeTitleBar (true);
+                    auto* e = p->createEditorAndMakeActive();
+                    std::cout << "  editor " << (e != nullptr) << std::endl;
+                    if (e != nullptr) { w.setContentOwned (e, true); w.setVisible (true); }
+                    juce::MessageManager::getInstance()->runDispatchLoopUntil (3000);
+                    std::cout << "  shown for 3 s" << std::endl;
+                }
+                for (auto* x : p->getParameters()) std::cout << "  " << x->getName (40) << " = " << x->getCurrentValueAsText() << (x->isAutomatable() ? "" : " (not automatable)") << std::endl;
+            }
+        }
+        return 0;
+    }
+
+    if (args.containsOption ("--windows")) // plugin files of yours, all started as in a song, then their windows opened one at a time
+    {
+        juce::SharedResourcePointer<PluginList> list;
+        juce::StringArray folders;
+        const auto files = juce::StringArray::fromTokens (args.getValueForOption ("--windows"), ";", {});
+        for (const auto& f : files) folders.addIfNotAlreadyThere (juce::File (f).getParentDirectory().getFullPathName());
+        list->setFolders (folders);
+        while (list->isScanning()) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        std::vector<std::unique_ptr<Chain>> chains;
+        for (const auto& f : files)
+            for (const auto& d : list->instruments())
+                if (d.fileOrIdentifier == f)
+                {
+                    auto& c = *chains.emplace_back (std::make_unique<Chain>());
+                    effectsOff (c);
+                    c.prepare (48000.0, 256);
+                    c.plugin().choose (d);
+                    c.use (c.plugin());
+                }
+        juce::AudioBuffer<float> b (2, 256);
+        const auto play = [&] (int ms)
+        {
+            for (const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms; juce::Time::getMillisecondCounter() < end;)
+            {
+                for (auto& c : chains) { juce::MidiBuffer midi; c->render (b, midi); }
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
+            }
+        };
+        play (3000);
+        for (size_t i = 0; i < chains.size(); ++i)
+        {
+            auto& m = chains[i]->plugin();
+            std::cout << i << ": " << m.status() << (m.isRunning() ? " running" : "") << ", window " << m.hasWindow() << std::endl;
+            m.openWindow();
+            play (2500);
+            std::cout << "window " << i << " open: " << m.status() << (m.isRunning() ? " running" : "") << ", wanted " << m.isWindowWanted() << std::endl;
+            play (3000);
+        }
+        return 0;
+    }
+
+    if (args.containsOption ("--plugins")) // the real ones in a folder of yours: what is there, and how the instruments sound
+    {
+        juce::SharedResourcePointer<PluginList> list;
+        list->setFolders ({ args.getFileForOption ("--plugins").getFullPathName() });
+        while (list->isScanning()) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+        for (const auto& f : list->files()) std::cout << f.path << ": " << f.plugins.size() << " plugins" << std::endl;
+        for (const auto& d : list->instruments())
+        {
+            Chain c; effectsOff (c);
+            auto& m = c.plugin();
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            c.prepare (48000.0, 256);
+            m.choose (d);
+            c.use (m);
+            for (int i = 0; i < 2000 && m.status().startsWith ("Starting"); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            std::cout << d.name << " by " << d.manufacturerName << ", " << (m.isRunning() ? "running" : m.status()) << " after " << juce::Time::getMillisecondCounterHiRes() - from << " ms, "
+                      << m.extraParams().size() << " controls" << std::endl;
+            for (size_t i = 0; i < juce::jmin<size_t> (12, m.extraParams().size()); ++i) std::cout << "  " << m.extraParams()[i]->spec.name << ": " << m.extraParams()[i]->text() << std::endl;
+            const auto r = render (c, 1.0, 2.0);
+            std::cout << "  a chord: peak " << r.peak << ", loudness " << r.rms << ", tail " << r.tail << ", finite " << r.finite << std::endl;
+
+            // As fast as a sound card asks for it, to see whether it answers in time
+            PluginLink::patient = false;
+            juce::AudioBuffer<float> b (2, 256);
+            int silent = 0; double longest = 0, sum = 0;
+            for (int i = 0; i < 1000; ++i)
+            {
+                juce::MidiBuffer midi;
+                if (i == 0) for (int n : { 48, 60, 64, 67 }) midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 0);
+                const auto t = juce::Time::getMillisecondCounterHiRes();
+                c.render (b, midi);
+                const auto took = juce::Time::getMillisecondCounterHiRes() - t;
+                longest = juce::jmax (longest, took); sum += took;
+                if (i > 20 && b.getMagnitude (0, 256) == 0.0f) ++silent;
+                juce::Thread::sleep (juce::jmax (0, (int) (5.33 - took)));
+            }
+            std::cout << "  in time with a sound card: " << sum / 1000 << " ms for a block of 5.3, at most " << longest << ", late " << silent << " times in 1000" << std::endl;
+            PluginLink::patient = true;
+            if (args.containsOption ("--window"))
+            {
+                m.openWindow();
+                for (int i = 0; i < 300; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                std::cout << "  its window: " << (m.hasWindow() ? "has one" : "has none") << ", " << (m.isWindowWanted() ? "open" : "closed") << std::endl;
+                juce::File (args.getValueForOption ("--window")).getChildFile (d.name + ".shown").create();
+                for (int i = 0; i < 400; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10); // for a picture of it
+            }
+        }
+        for (const auto& d : list->effects())
+        {
+            Chain c; effectsOff (c);
+            c.prepare (48000.0, 256);
+            c.use (c.wave());
+            const auto dryChord = render (c, 0.5, 2.0);
+            auto* m = dynamic_cast<PluginModule*> (c.addEffect ("plugin-effect", 0));
+            m->choose (d);
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < 2000 && m->status().startsWith ("Starting"); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            std::cout << d.name << " by " << d.manufacturerName << " (" << d.category << "), " << (m->isRunning() ? "running" : m->status()) << " after " << juce::Time::getMillisecondCounterHiRes() - from << " ms, "
+                      << m->extraParams().size() << " controls, " << (m->hasWindow() ? "a window" : "no window") << std::endl;
+            for (size_t i = 0; i < juce::jmin<size_t> (16, m->extraParams().size()); ++i) std::cout << "  " << m->extraParams()[i]->spec.name << ": " << m->extraParams()[i]->text() << std::endl;
+            const auto r = render (c, 0.5, 2.0);
+            std::cout << "  a chord without it: peak " << dryChord.peak << ", tail " << dryChord.tail << "; with it: peak " << r.peak << ", loudness " << r.rms << ", tail " << r.tail << ", finite " << r.finite << std::endl;
+            PluginLink::patient = false;
+            juce::AudioBuffer<float> b (2, 256);
+            double longest = 0, sum = 0;
+            for (int i = 0; i < 1000; ++i)
+            {
+                juce::MidiBuffer midi;
+                if (i == 0) for (int n : { 48, 60, 64, 67 }) midi.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 0);
+                const auto t = juce::Time::getMillisecondCounterHiRes();
+                c.render (b, midi);
+                const auto took = juce::Time::getMillisecondCounterHiRes() - t;
+                longest = juce::jmax (longest, took); sum += took;
+                juce::Thread::sleep (juce::jmax (0, (int) (5.33 - took)));
+            }
+            std::cout << "  in time with a sound card: " << sum / 1000 << " ms for a block of 5.3 with the synth, at most " << longest << std::endl;
+            PluginLink::patient = true;
+            if (args.containsOption ("--window"))
+            {
+                m->openWindow();
+                for (int i = 0; i < 300; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+                std::cout << "  its window: " << (m->isWindowWanted() ? "open" : "closed") << ", " << m->status() << std::endl;
+                juce::File (args.getValueForOption ("--window")).getChildFile (d.name + ".shown").create();
+                for (int i = 0; i < 400; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            }
+        }
+        return 0;
     }
 
     if (args.containsOption ("--track")) // plays a file of your own, such as an MP3, and says what came out
@@ -373,6 +564,54 @@ int main (int argc, char** argv)
             c.wave().param ("volume").forget(); host.mainVolume.forget();
             c.player().clear();
             SampleStore::onlyIn = juce::File();
+        }
+        {
+            const auto place = folder.getChildFile ("plugins");
+            for (auto* n : { "Glass Bells", "Warm Strings", "Crashes when looked at", "Shimmer effect", "Tape effect" }) place.getChildFile (juce::String (n) + ".testplugin").create();
+            juce::SharedResourcePointer<PluginList> list;
+            list->setFolders ({ place.getFullPathName(), "/usr/lib64/vst3", "/home/somebody/Plugins" });
+            const auto turn = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (20); };
+            while (list->isScanning()) turn();
+            PluginsView plugins;
+            plugins.setLookAndFeel (&view.getLookAndFeel());
+            {
+                folder.getChildFile ("plugins.png").deleteFile();
+                juce::FileOutputStream out (folder.getChildFile ("plugins.png"));
+                juce::PNGImageFormat().writeImageToStream (plugins.createComponentSnapshot (plugins.getLocalBounds()), out);
+            }
+            plugins.setLookAndFeel (nullptr);
+            {
+                PluginPicker picker (true, {}, {});
+                picker.setLookAndFeel (&view.getLookAndFeel());
+                folder.getChildFile ("picker.png").deleteFile();
+                juce::FileOutputStream out (folder.getChildFile ("picker.png"));
+                juce::PNGImageFormat().writeImageToStream (picker.createComponentSnapshot (picker.getLocalBounds()), out);
+                picker.setLookAndFeel (nullptr);
+            }
+            auto& m = c.plugin();
+            m.choose (list->instruments()[0]);
+            c.use (m);
+            while (m.extraParams().empty()) turn();
+            view.show (m); save ("plugin");
+            m.extraParams()[1]->learn (Param::codeOf (1, 7));
+            PluginPanel page (m);
+            page.setLookAndFeel (&view.getLookAndFeel());
+            page.setSize (1000, 420);
+            for (auto* x : page.getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (x); b != nullptr && b->getButtonText() == "All controls") b->setToggleState (true, juce::sendNotificationSync);
+            {
+                folder.getChildFile ("plugin-all.png").deleteFile();
+                juce::FileOutputStream out (folder.getChildFile ("plugin-all.png"));
+                juce::PNGImageFormat().writeImageToStream (page.createComponentSnapshot (page.getLocalBounds()), out);
+            }
+            page.setLookAndFeel (nullptr);
+            m.extraParams()[1]->forget();
+            auto* fx = dynamic_cast<PluginModule*> (c.addEffect ("plugin-effect", c.numEffects()));
+            fx->choose (list->effects()[0]);
+            while (fx->extraParams().empty()) turn();
+            view.show (*fx); save ("plugin-effect");
+            c.removeEffect (c.numEffects() - 1);
+            m.unload(); list->setFolders ({});
+            while (list->isScanning()) turn();
         }
         view.show (c.instrument());
         c.use (c.sampler());
@@ -473,6 +712,49 @@ int main (int argc, char** argv)
         song.name = "Into Cinemas";
         view.selectLayout (1);
         save ("layouts");
+        {
+            auto& arp = *view.selectedPart().chain.arpeggiator();
+            arp.enabled = true;
+            arp.param ("mode").set (2.0f / 6.0f);
+            arp.param ("octaves").set (1.0f / 3.0f);
+            arp.param ("swing").set (0.4f);
+            song.click.set (1.0f);
+            view.show (arp);
+            save ("arpeggiator");
+            arp.usePattern (Arpeggiator::readyMade()[4]);
+            arp.setPatternLength (24);
+            arp.setStep (17, { 0b1001, 140, true, 1, 50 });
+            arp.setStep (19, { 0b110, 60, false, -1, 100 });
+            view.show (arp);
+            save ("arpeggiator-pattern");
+            {
+                std::function<PatternGrid* (juce::Component&)> find = [&] (juce::Component& c) -> PatternGrid*
+                {
+                    for (auto* x : c.getChildren()) { if (auto* p = dynamic_cast<PatternGrid*> (x)) return p; if (auto* p = find (*x)) return p; }
+                    return nullptr;
+                };
+                if (auto* grid = find (view))
+                {
+                    grid->showPage (1);
+                    grid->showLane (PatternGrid::Lane::octave);
+                }
+                save ("arpeggiator-page2");
+            }
+            MidiClock clock; clock.follows = true;
+            TempoView tempo (song, clock, {}, {});
+            tempo.setLookAndFeel (&view.getLookAndFeel());
+            juce::FileOutputStream out (folder.getChildFile ("tempo.png"));
+            out.setPosition (0); out.truncate();
+            juce::PNGImageFormat().writeImageToStream (tempo.createComponentSnapshot (tempo.getLocalBounds()), out);
+            tempo.setLookAndFeel (nullptr);
+            arp.loadState (*Arpeggiator().saveState());
+            song.click.set (0.0f);
+            view.show (view.selectedPart().chain.instrument());
+        }
+        song.notes = "Intro: 4 bars of pads, then in on the keys\n\nVerse\n  Am        F           C        G\n  Walking down the river, the lights are going on\n\nChorus (twice, louder the second time)\n  F   G   Am   Am\n\nEnd: hold the last chord, fade with the volume pedal";
+        view.showScreen (MainView::Screen::notes);
+        save ("notes");
+        song.notes = {};
         view.addInput (AudioInput::Kind::voice);
         view.showScreen (MainView::Screen::mixer);
         save ("mixer");
@@ -506,6 +788,40 @@ int main (int argc, char** argv)
             view.setSize (800, 600); save ("track-small"); view.setSize (1280, 800);
             f.deleteFile();
             view.setTrack (f); save ("track-missing");
+        }
+        {
+            // Last, as the song is replaced
+            for (auto* n : { "Opening", "Ballad" }) { Song s; songs.save (n, s); }
+            songs.save ("Into Cinemas", song);
+            SetLists sets (temp.getChildFile ("Set lists"));
+            sets.save ({ "Friday at the Anchor", { "Opening", "Into Cinemas", "Ballad", "Gone missing", "Opening" } });
+            sets.save ({ "Wedding", { "Opening" } });
+            view.setPlayer().start (*sets.read ("Friday at the Anchor"), 1);
+            view.stepThrough (0);
+            save ("layouts-set");
+            SetListsView v (sets, songs);
+            v.setLookAndFeel (&view.getLookAndFeel());
+            v.choose ("Friday at the Anchor");
+            v.showPlaying ("Friday at the Anchor", 1);
+            {
+                juce::FileOutputStream out (folder.getChildFile ("setlists.png"));
+                out.setPosition (0); out.truncate();
+                juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+            }
+            v.setLookAndFeel (nullptr);
+            {
+                SongsView sv (songs, sets);
+                sv.setLookAndFeel (&view.getLookAndFeel());
+                sv.openSong = [] { return juce::String ("Into Cinemas"); };
+                sv.reload ({ "Ballad", "Opening" });
+                juce::FileOutputStream out (folder.getChildFile ("songs.png"));
+                out.setPosition (0); out.truncate();
+                juce::PNGImageFormat().writeImageToStream (sv.createComponentSnapshot (sv.getLocalBounds()), out);
+                sv.setLookAndFeel (nullptr);
+            }
+            view.setPlayer().stop();
+            temp.getChildFile ("Set lists").deleteRecursively();
+            for (auto* n : { "Opening", "Ballad", "Into Cinemas" }) temp.getChildFile (juce::String (n) + ".song").deleteFile();
         }
         return 0;
     }
@@ -2404,13 +2720,428 @@ int main (int argc, char** argv)
         place.deleteRecursively();
     }
 
+    section ("plugins");
+    {
+        const auto place = temp.getChildFile ("plugins"), first = place.getChildFile ("first"), second = place.getChildFile ("second");
+        for (auto* n : { "Sine", "Refuses", "Some effect", "Crashes when looked at", "Hangs when looked at" }) first.getChildFile (juce::String (n) + ".testplugin").create();
+        second.getChildFile ("deeper/Other.testplugin").create();
+        second.getChildFile ("Sine.testplugin").create(); // in both
+        const auto turn = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        const auto until = [&] (auto isSo) { for (int i = 0; i < 3000 && ! isSo(); ++i) turn (10); return isSo(); };
+
+        juce::SharedResourcePointer<PluginList> list;
+        PluginList::patience = 3;
+        list->setFolders ({ first.getFullPathName(), second.getFullPathName(), place.getChildFile ("not there").getFullPathName() });
+        check (list->isScanning() && until ([&] { return ! list->isScanning(); }), "looks in several folders");
+        check (list->files().size() == 7, "finds every file: " + juce::String (list->files().size()));
+        juce::StringArray names;
+        for (const auto& d : list->instruments()) names.add (d.name);
+        check (names.joinIntoString (",") == "Refuses,Sine,Other", "those that crash or hang are passed over, effects aren't instruments, and nothing is there twice: " + names.joinIntoString (","));
+        const auto sineOf = [&] { for (const auto& d : list->instruments()) if (d.name == "Sine") return d; return juce::PluginDescription(); };
+        check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == first, "the first folder goes first");
+        list->setFolders ({ second.getFullPathName(), first.getFullPathName() });
+        const auto from = juce::Time::getMillisecondCounter();
+        until ([&] { return ! list->isScanning(); });
+        check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == second && juce::Time::getMillisecondCounter() - from < 2500, "in the order of the player, and what is known isn't looked at again");
+        {
+            PluginList again; // as the program finds it when it is started
+            check (again.folders() == list->folders() && again.files().size() == 7 && again.instruments().size() == 3, "all of it is remembered");
+        }
+        library.rescan();
+        check (library.instruments().contains ("Sine") && library.defaultSound ("Sine") >= 0 && library.isPlugin ("Sine") && ! library.isPlugin ("FM Digital"), "they are known with the other instruments");
+        {
+            PatchBrowser b (library);
+            int items = 0;
+            for (int i = 0; i < 10000; ++i) if (b.getChildren().size() > 0) break;
+            juce::StringArray menu;
+            for (auto* x : b.getChildren()) if (auto* box = dynamic_cast<juce::ComboBox*> (x)) for (int i = 0; i < box->getNumItems(); ++i) menu.add (box->getItemText (i));
+            items = menu.size();
+            check (items > 5 && ! menu.contains ("Sine") && menu.contains ("Plugins..."), "but aren't all in the menu, which can find them: " + menu.joinIntoString (","));
+            int listed = 0;
+            for (size_t i = 0; i < library.entries().size(); ++i) listed += library.entries()[i].plugin.isNotEmpty() && b.lists ((int) i);
+            check (listed == 0, "nor among all sounds");
+        }
+        {
+            PluginPicker picker (true, {}, {});
+            check (picker.shown.size() == 3, "the plugin browser has them all");
+            for (auto* x : picker.getChildren()) if (auto* t = dynamic_cast<juce::TextEditor*> (x)) t->setText ("nobody sin", true);
+            turn (50);
+            check (picker.shown.size() == 1 && picker.shown[0].name == "Sine", "and finds one by name and maker");
+            for (auto* x : picker.getChildren()) if (auto* t = dynamic_cast<juce::TextEditor*> (x)) t->setText ({}, true);
+            turn (50);
+            PluginPicker effects (false, {}, {});
+            check (effects.shown.size() == 1, "or effects only");
+        }
+
+        Chain c; effectsOff (c);
+        c.prepare (48000.0, 256);
+        auto& m = c.plugin();
+        const auto isUp = [&] { return m.isRunning() && m.extraParams().size() == 2; };
+        check (library.load (library.defaultSound ("Sine"), c) && &c.instrument() == &m && m.status().startsWith ("Starting"), "one is chosen");
+        check (until (isUp) && m.status().isEmpty(), "and starts: " + m.status());
+        juce::AudioBuffer<float> b (2, 256);
+        std::vector<float> heard;
+        const auto run = [&] (double seconds, std::vector<juce::MidiMessage> begin = {}, int size = 256)
+        {
+            auto peak = 0.0f;
+            heard.clear();
+            for (int done = 0; done < (int) (seconds * 48000.0); done += size)
+            {
+                juce::MidiBuffer midi;
+                if (done == 0) for (auto& e : begin) midi.addEvent (e, 3);
+                b.setSize (2, size, false, false, true);
+                c.render (b, midi);
+                peak = b.getMagnitude (0, size);
+                for (int i = 0; i < size; ++i) heard.push_back (b.getSample (0, i));
+            }
+            return peak;
+        };
+        const auto hertz = [&] { int n = 0; for (size_t i = 1; i < heard.size(); ++i) n += heard[i - 1] < 0.0f && heard[i] >= 0.0f; return n / ((double) heard.size() / 48000.0); };
+        const auto on = [] (int n) { return juce::MidiMessage::noteOn (1, n, 0.8f); };
+        const auto off = [] (int n) { return juce::MidiMessage::noteOff (1, n); };
+        run (0.1);
+        check (std::abs (run (0.5, { on (69) }) - 0.5f) < 0.02f && std::abs (hertz() - 440.0) < 4.0, "it plays: " + juce::String (hertz()));
+        check (run (0.2, { off (69) }) == 0.0f, "and stops");
+        juce::MidiBuffer exact; exact.addEvent (on (69), 100);
+        b.setSize (2, 256); c.render (b, exact);
+        check (b.getMagnitude (0, 100) == 0.0f && b.getMagnitude (101, 155) > 0.1f, "without any delay");
+        run (0.1, { off (69) });
+        check (run (0.0001, { on (69) }, 5000) > 0.4f && std::abs (hertz() - 440.0) < 20.0, "in blocks longer than it can take at once");
+        run (0.1, { off (69) });
+
+        // Its controls
+        auto* level = m.extraParams()[0]; auto* high = m.extraParams()[1];
+        check (level->spec.name == "Level" && level->get() == 0.5f && high->spec.kind == Param::Kind::toggle, "it has controls");
+        const auto before = c.saveState()->toString();
+        turn (500);
+        check (c.saveState()->toString() == before, "nothing counts as changed yet");
+        level->set (0.25f); high->set (1.0f);
+        turn (700);
+        check (std::abs (run (0.3, { on (69) }) - 0.25f) < 0.02f && std::abs (hertz() - 880.0) < 8.0, "they do what they say");
+        check (level->text().contains ("0.25") && c.saveState()->toString() != before, "it says so itself, and it is kept: " + level->text());
+        run (0.1, { off (69) });
+        check (m.recentlyMoved().empty(), "what EasyKeys moves isn't news");
+        check (! m.hasWindow() && ! m.isWindowWanted(), "one without a window of its own doesn't open one");
+        run (0.05, { on (TestPlugin::turnsItself) });
+        turn (300);
+        check (m.recentlyMoved().size() == 1 && m.recentlyMoved()[0] == high && ! high->isOn(), "what is moved in its window is shown");
+        {
+            PluginPanel panel (m);
+            panel.setSize (900, 400);
+            int knobs = 0;
+            for (auto* c : panel.getChildren()) if (auto* v = dynamic_cast<juce::Viewport*> (c)) knobs = v->getViewedComponent()->getNumChildComponents();
+            check (knobs == 2, "and nothing else on its page: " + juce::String (knobs)); // a heading and the switch
+            for (auto* c : panel.getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "All controls") b->setToggleState (! b->getToggleState(), juce::sendNotificationSync);
+            for (auto* c : panel.getChildren()) if (auto* v = dynamic_cast<juce::Viewport*> (c)) knobs = v->getViewedComponent()->getNumChildComponents();
+            check (knobs == 4, "unless all are asked for: " + juce::String (knobs)); // and another heading and the knob
+            for (auto* c : panel.getChildren()) if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "All controls") b->setToggleState (! b->getToggleState(), juce::sendNotificationSync);
+        }
+        high->set (1.0f);
+        turn (500);
+        level->learn (Param::codeOf (1, 7));
+        level->follow (0.1f); level->follow (0.6f);
+        turn (700);
+        check (std::abs (run (0.2, { on (69) }) - 0.6f) < 0.02f, "a slider on the keyboard moves them");
+        run (0.1, { off (69) });
+
+        const auto saved = c.saveState();
+        {
+            Chain other; effectsOff (other);
+            other.prepare (44100.0, 128);
+            other.loadState (*saved);
+            auto& o = other.plugin();
+            check (until ([&] { return o.isRunning() && o.extraParams().size() == 2; }), "a saved one starts");
+            check (std::abs (o.extraParams()[0]->get() - 0.6f) < 0.001f && o.extraParams()[1]->isOn() && o.extraParams()[0]->learned.code == Param::codeOf (1, 7), "with its settings and what moves them");
+            juce::AudioBuffer<float> x (2, 128); juce::MidiBuffer midi;
+            for (int i = 0; i < 40; ++i) other.render (x, midi); // past the change of instrument
+            midi.addEvent (on (60), 0);
+            other.render (x, midi); midi.clear(); for (int i = 0; i < 20; ++i) other.render (x, midi);
+            check (x.getMagnitude (0, 128) > 0.5f, "and plays");
+        }
+
+        // What goes wrong in it stays there
+        check (run (0.1, { on (TestPlugin::isBroken) }) == 0.0f && [&] { for (auto v : heard) if (! std::isfinite (v)) return false; return true; }(), "nonsense in its sound is taken out");
+        PluginLink::patient = false;
+        run (0.0001, { on (TestPlugin::isSlow) });
+        run (0.0001, { on (69) });
+        check (b.getMagnitude (0, 256) == 0.0f, "when it is late there is silence");
+        juce::Thread::sleep (500);
+        PluginLink::patient = true;
+        check (run (0.2) > 0.5f, "but no note is lost");
+        run (0.2, { off (69) });
+        run (0.0001, { on (TestPlugin::crashes) });
+        check (until ([&] { return m.remedy() == Module::Remedy::restartPlugin; }) && m.status().contains ("stopped working"), "a crash is noticed: " + m.status());
+        check (run (0.2, { on (69) }) == 0.0f, "and silent");
+        m.restart();
+        check (until (isUp) && std::abs (m.extraParams()[0]->get() - 0.6f) < 0.001f, "it comes back as it was");
+        run (0.1);
+        check (std::abs (run (0.2, { on (69) }) - 0.6f) < 0.02f, "and plays on");
+
+        // As an effect
+        check (list->effects().size() == 1 && list->effects()[0].name == "Some effect", "effects are found");
+        auto* fx = dynamic_cast<PluginModule*> (c.addEffect ("plugin-effect", 0));
+        check (fx != nullptr && fx->displayName() == "Plugin" && ! fx->info.isInstrument, "an effect can be a plugin");
+        fx->choose (list->effects()[0]);
+        check (fx->displayName() == "Some effect", "and goes by its name");
+        const auto fxUp = [&] { return fx->isRunning() && fx->extraParams().size() == 2; };
+        check (until (fxUp), "it starts: " + fx->status());
+        check (std::abs (run (0.3) - 0.6f) < 0.02f, "and lets the sound through");
+        fx->extraParams()[0]->set (0.25f);
+        turn (700);
+        check (std::abs (run (0.3) - 0.3f) < 0.02f, "and does what it does to it");
+        {
+            Chain other; effectsOff (other);
+            other.loadState (*c.saveState());
+            auto* o = dynamic_cast<PluginModule*> (&other.effectAt (0));
+            check (o != nullptr && until ([&] { return o->isRunning() && o->extraParams().size() == 2 && std::abs (o->extraParams()[0]->get() - 0.25f) < 0.001f; }), "it is kept in a sound");
+        }
+        fx->extraParams()[1]->set (1.0f);
+        turn (100);
+        check (until ([&] { run (0.01); return fx->remedy() == Module::Remedy::restartPlugin; }), "a crash is noticed: " + fx->status());
+        check (std::abs (run (0.3) - 0.6f) < 0.02f, "and the sound goes on as it was");
+        check (m.isRunning(), "the instrument is left alone");
+        fx->restart();
+        check (until (fxUp) && ! fx->extraParams()[1]->isOn() && std::abs (run (0.3) - 0.3f) < 0.02f, "it comes back as it was before");
+        c.removeEffect (0);
+        check (until ([&] { return ! fx->isRunning(); }), "it ends once it is taken out");
+        check (std::abs (run (0.3) - 0.6f) < 0.02f, "and the sound is as before");
+        run (0.1, { off (69) });
+        PluginLink::patient = false;
+        {
+            const auto t = juce::Time::getMillisecondCounterHiRes();
+            run (0.5, { on (TestPlugin::hangs) });
+            check (juce::Time::getMillisecondCounterHiRes() - t < 2000.0, "one that hangs holds nothing up");
+        }
+        PluginLink::patient = true;
+        check (until ([&] { return m.remedy() == Module::Remedy::restartPlugin; }), "and is noticed: " + m.status());
+        m.restart();
+        check (until (isUp), "and can be restarted");
+
+        // Only while it is wanted
+        c.use (c.wave());
+        check (until ([&] { return ! m.isRunning(); }), "it ends when another instrument is chosen");
+        c.use (m);
+        check (until (isUp) && std::abs (m.extraParams()[0]->get() - 0.6f) < 0.001f, "and is as it was afterwards");
+        library.load (library.defaultSound ("Refuses"), c);
+        check (until ([&] { return m.remedy() == Module::Remedy::restartPlugin; }) && m.status().contains ("doesn't want to"), "one that can't be loaded says why: " + m.status());
+        {
+            auto strange = *saved;
+            for (auto* e : strange.getChildWithTagNameIterator ("Module"))
+                if (e->getStringAttribute ("id") == "plugin") for (auto* d : e->getChildIterator()) if (d->hasTagName ("PLUGIN")) { d->setAttribute ("name", "Evil"); d->setAttribute ("file", first.getChildFile ("Sine.testplugin").getFullPathName()); }
+            c.loadState (strange);
+            check (m.remedy() == Module::Remedy::findPlugin && ! m.isRunning() && c.saveState()->toString().contains ("Evil"), "a song can't start what isn't in the folders, but keeps what it had: " + m.status());
+        }
+        {
+            Song song; AudioHost host (song); SongLibrary songs (temp);
+            MainView view (song, host, library, songs, nullptr);
+            for (const auto& d : list->instruments()) if (d.name == "Sine") view.playPlugin (d);
+            auto& p = view.selectedPart().chain.plugin();
+            check (until ([&] { return p.isRunning() && p.extraParams().size() == 2; }), "chosen on screen");
+            int controls = 0;
+            song.forEachControl ([&] (Param& x) { controls += x.spec.name == "Octave up"; });
+            check (controls == 1, "its controls can be learned");
+            auto* extra = view.addLayout (true);
+            auto& copy = extra->keysplit.parts().front()->chain.plugin();
+            check (until ([&] { return copy.isRunning(); }), "a copied layout has one of its own");
+            list->setFolders ({ first.getFullPathName() });
+            until ([&] { return ! list->isScanning(); }); turn (50);
+            check (! library.instruments().contains ("Other") && p.isRunning(), "a folder can be taken away while playing");
+        }
+        list->setFolders ({});
+        until ([&] { return ! list->isScanning(); });
+        library.rescan();
+        check (library.instruments().indexOf ("Sine") < 0, "without folders there are none");
+       #if JUCE_LINUX
+        c.use (c.wave()); turn (500);
+        check (juce::File ("/dev/shm").findChildFiles (juce::File::findFiles, false, "*ek*").isEmpty(), "no shared memory is left behind");
+       #endif
+        place.deleteRecursively();
+    }
+
+    section ("CLAP and LV2 plugins");
+    {
+        const auto turn = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        const auto until = [&] (auto isSo) { for (int i = 0; i < 3000 && ! isSo(); ++i) turn (10); return isSo(); };
+        const auto place = temp.getChildFile ("clap"), file = place.getChildFile ("deeper/Test.clap");
+        file.getParentDirectory().createDirectory();
+        check (juce::File (EK_TEST_CLAP).copyFileTo (file), "the test plugin is there");
+        place.getChildFile ("Not a plugin.clap").replaceWithText ("nothing");
+        place.getChildFile ("A folder.clap").createDirectory();
+
+        {
+            juce::AudioPluginFormatManager all;
+            PluginWorker::addFormats (all);
+            juce::StringArray names;
+            for (auto* f : all.getFormats()) names.add (f->getName());
+            check (names.contains ("VST3") && names.contains ("LV2") && names.contains ("CLAP"), "VST3, LV2 and CLAP plugins can be used: " + names.joinIntoString (","));
+            const auto kept = PluginList::settings;
+            PluginList::settings = temp.getChildFile ("Older plugins.xml");
+            PluginList::settings.replaceWithText ("<Plugins><Folder path=\"/somewhere/vst3\"/></Plugins>");
+            {
+                PluginList older;
+                check (older.folders()[0] == "/somewhere/vst3" && older.folders().contains (juce::File ("~/.clap").getFullPathName()) == JUCE_LINUX, "a list of folders from before LV2 and CLAP gains their usual ones: " + older.folders().joinIntoString (";"));
+                older.setFolders ({ "/somewhere/vst3", "/elsewhere" });
+            }
+            {
+                PluginList later;
+                check (later.folders().joinIntoString (";") == "/somewhere/vst3;/elsewhere", "but only once, so they can be taken away: " + later.folders().joinIntoString (";"));
+            }
+            PluginList::settings = kept;
+           #if JUCE_LINUX
+            check (PluginList::usualFolders().contains (juce::File ("~/.clap").getFullPathName()) && PluginList::usualFolders().contains (juce::File ("~/.lv2").getFullPathName()), "and are looked for where they are usually put");
+           #endif
+        }
+
+        ClapFormat format;
+        const auto paths = format.searchPathsForPlugins (juce::FileSearchPath (place.getFullPathName()), true, false);
+        check (paths.size() == 2 && paths.contains (file.getFullPathName()), "CLAP files are found, and folders named so aren't: " + paths.joinIntoString (","));
+        juce::OwnedArray<juce::PluginDescription> found;
+        format.findAllTypesForFile (found, place.getChildFile ("Not a plugin.clap").getFullPathName());
+        check (found.isEmpty(), "a file that isn't one is passed over");
+        format.findAllTypesForFile (found, file.getFullPathName());
+        check (found.size() == 2 && found[0]->name == "Test sine" && found[0]->isInstrument && found[0]->category == "Instrument|Synth" && found[0]->manufacturerName == "Nobody"
+                   && found.getLast()->name == "Test louder" && ! found.getLast()->isInstrument && found.getLast()->category == "Fx|Delay" && found[0]->uniqueId != found.getLast()->uniqueId,
+               "each plugin in a file is known");
+
+        // Played here, on threads like those of the program plugins run in
+        juce::AudioPluginFormatManager formats;
+        formats.addFormat (std::make_unique<ClapFormat>());
+        juce::String problem;
+        auto sine = formats.createPluginInstance (*found[0], 48000.0, 256, problem);
+        check (sine != nullptr, "one starts: " + problem);
+        const auto savedBy = [] (juce::AudioPluginInstance& p)
+        {
+            juce::MemoryBlock m;
+            p.getStateInformation (m);
+            std::array<float, 5> v {};
+            if (m.getSize() == sizeof (v)) memcpy (v.data(), m.getData(), sizeof (v));
+            return v;
+        };
+        if (sine != nullptr)
+        {
+            const auto& ps = sine->getParameters();
+            check (ps.size() == 2 && ps[0]->getName (32) == "Level" && ps[1]->isBoolean() && dynamic_cast<juce::HostedAudioProcessorParameter*> (ps[0])->getParameterID() == "7", "with its controls");
+            check (ps[0]->getCurrentValueAsText() == "50 %" && ps[1]->getText (1.0f, 16) == "On", "which are set as it says, in its words: " + ps[0]->getCurrentValueAsText());
+            check (sine->getTotalNumInputChannels() == 0 && sine->getTotalNumOutputChannels() == 2 && sine->acceptsMidi() && ! sine->hasEditor(), "an instrument has an output only");
+            sine->prepareToPlay (48000.0, 256);
+            juce::AudioBuffer<float> b (2, 256);
+            std::vector<float> heard;
+            const auto play = [&] (juce::AudioPluginInstance& p, int blocks, std::vector<juce::MidiMessage> begin = {}, float input = 0.0f)
+            {
+                auto peak = 0.0f;
+                heard.clear();
+                std::thread ([&]
+                {
+                    for (int i = 0; i < blocks; ++i)
+                    {
+                        juce::MidiBuffer midi;
+                        if (i == 0) for (auto& e : begin) midi.addEvent (e, 3);
+                        for (int ch = 0; ch < 2; ++ch) juce::FloatVectorOperations::fill (b.getWritePointer (ch), input, 256);
+                        const juce::ScopedLock l (p.getCallbackLock());
+                        p.processBlock (b, midi);
+                        peak = b.getMagnitude (0, 256);
+                        for (int s = 0; s < 256; ++s) heard.push_back (b.getSample (0, s));
+                    }
+                }).join();
+                return peak;
+            };
+            const auto hertz = [&] { int n = 0; for (size_t i = 1; i < heard.size(); ++i) n += heard[i - 1] < 0.0f && heard[i] >= 0.0f; return n / ((double) heard.size() / 48000.0); };
+            const auto on = [] (int n) { return juce::MidiMessage::noteOn (1, n, 0.8f); };
+            const auto firstPeak = play (*sine, 100, { on (69) }); // half a second, to count the waves in
+            check (std::abs (firstPeak - 0.5f) < 0.02f && std::abs (hertz() - 440.0) < 4.0, "it plays: " + juce::String (firstPeak) + ", " + juce::String (hertz()) + " Hz");
+            check (play (*sine, 4, { juce::MidiMessage::noteOff (1, 69) }) == 0.0f, "and stops");
+            ps[0]->setValueNotifyingHost (0.25f);
+            check (std::abs (play (*sine, 40, { on (69) }) - 0.25f) < 0.02f, "its controls are passed on");
+            struct Heard final : juce::AudioProcessorParameter::Listener
+            {
+                void parameterValueChanged (int, float v) override { last = v; ++times; }
+                void parameterGestureChanged (int, bool) override {}
+                std::atomic<float> last { -1.0f };
+                std::atomic<int> times { 0 };
+            } heardMoving;
+            ps[1]->addListener (&heardMoving);
+            play (*sine, 2, { on (5) });
+            check (heardMoving.times == 1 && heardMoving.last == 1.0f && ps[1]->getValue() == 1.0f, "what it moves itself is heard");
+            ps[1]->removeListener (&heardMoving);
+            check (std::abs (play (*sine, 40, { on (69) }) - 0.25f) < 0.02f && std::abs (hertz() - 880.0) < 8.0, "and is what it plays: " + juce::String (hertz()));
+            turn (300);
+            const auto v = savedBy (*sine);
+            check (v[0] == 0.25f && v[1] == 1.0f, "its settings are saved");
+            check (v[2] == 0.0f, "everything is asked of it from the thread CLAP says: " + juce::String (v[2]) + " mistakes");
+            check (v[3] > 2.0f && v[4] >= 1.0f, "it is given the timers and calls it asks for: " + juce::String (v[3]) + " ticks, " + juce::String (v[4]) + " calls");
+            {
+                juce::MemoryBlock m;
+                sine->getStateInformation (m);
+                auto again = formats.createPluginInstance (*found[0], 48000.0, 256, problem);
+                again->setStateInformation (m.getData(), (int) m.getSize());
+                check (again->getParameters()[0]->getValue() == 0.25f && again->getParameters()[1]->getValue() == 1.0f, "and come back in another");
+                again->prepareToPlay (44100.0, 128);
+                again->releaseResources();
+                again->prepareToPlay (48000.0, 256);
+                again = nullptr;
+            }
+            sine->releaseResources();
+            check (savedBy (*sine)[2] == 0.0f, "and when it stops");
+            sine = nullptr;
+        }
+        if (auto louder = formats.createPluginInstance (*found.getLast(), 48000.0, 256, problem))
+        {
+            check (louder->getTotalNumInputChannels() == 2 && ! louder->acceptsMidi(), "an effect has an input");
+            louder->prepareToPlay (48000.0, 256);
+            juce::AudioBuffer<float> b (2, 256);
+            juce::MidiBuffer none;
+            std::thread ([&]
+            {
+                for (int ch = 0; ch < 2; ++ch) juce::FloatVectorOperations::fill (b.getWritePointer (ch), 0.3f, 256);
+                louder->processBlock (b, none);
+            }).join();
+            check (std::abs (b.getSample (1, 100) - 0.3f) < 0.001f, "and does what it does to it");
+            check (savedBy (*louder)[2] == 0.0f, "on the right threads");
+        }
+        else check (false, "an effect starts: " + problem);
+
+        // In the program plugins run in, as the player would choose one
+        {
+            juce::SharedResourcePointer<PluginList> list;
+            list->setFolders ({ place.getFullPathName() });
+            check (until ([&] { return ! list->isScanning(); }), "the folder is looked in");
+            check (list->instruments().size() == 1 && list->instruments()[0].name == "Test sine" && list->effects().size() == 1, "CLAP plugins are in the plugin list");
+            library.rescan();
+            Chain c; effectsOff (c);
+            c.prepare (48000.0, 256);
+            auto& m = c.plugin();
+            check (library.load (library.defaultSound ("Test sine"), c) && until ([&] { return m.isRunning() && m.extraParams().size() == 2; }), "one starts in its own program: " + m.status());
+            juce::AudioBuffer<float> b (2, 256);
+            auto peak = 0.0f;
+            for (int i = 0; i < 80; ++i)
+            {
+                juce::MidiBuffer midi;
+                if (i == 20) midi.addEvent (juce::MidiMessage::noteOn (1, 69, 0.8f), 0);
+                c.render (b, midi);
+                peak = b.getMagnitude (0, 256);
+            }
+            check (std::abs (peak - 0.5f) < 0.02f, "and plays: " + juce::String (peak));
+            const auto before = c.saveState()->toString();
+            m.extraParams()[0]->set (0.25f);
+            turn (700);
+            check (c.saveState()->toString() != before && m.extraParams()[0]->text() == "25 %", "and its settings are kept: " + m.extraParams()[0]->text());
+            c.use (c.wave());
+            check (until ([&] { return ! m.isRunning(); }), "and ends when it isn't wanted");
+            list->setFolders ({});
+            until ([&] { return ! list->isScanning(); });
+            library.rescan();
+        }
+        place.deleteRecursively();
+    }
+
     section ("MIDI learn");
     {
         const auto cc = [] (int c, int v, int channel = 1) { return juce::MidiMessage::controllerEvent (channel, c, v); };
         {
             float v = -1;
             check (Param::codeOf (cc (7, 127), v) == Param::codeOf (1, 7) && v == 1.0f, "a volume slider");
-            check (Param::codeOf (cc (64, 127), v) < 0 && Param::codeOf (cc (123, 0), v) < 0 && Param::codeOf (juce::MidiMessage::noteOn (1, 60, 1.0f), v) < 0, "pedals, commands and keys aren't learned");
+            check (Param::codeOf (cc (123, 0), v) < 0 && Param::codeOf (juce::MidiMessage::noteOn (1, 60, 1.0f), v) < 0, "commands and keys aren't learned");
+            check (Param::codeOf (cc (64, 127), v) == Param::codeOf (1, 64) && Param::isSustainPedal (Param::codeOf (1, 64)) && ! Param::isSustainPedal (Param::codeOf (1, 7)), "the sustain pedal is, for buttons and switches");
             const juce::uint8 master[] { 0x7f, 0x7f, 4, 1, 0, 127 }, other[] { 0x7e, 0x7f, 9, 1, 0, 0 };
             check (Param::codeOf (juce::MidiMessage::createSysExMessage (master, 6), v) == Param::codeOf (1, Param::masterVolume) && v == 1.0f, "nor is a master volume slider forgotten");
             check (Param::codeOf (juce::MidiMessage::createSysExMessage (other, 6), v) < 0, "but no other message of that kind");
@@ -2526,6 +3257,67 @@ int main (int argc, char** argv)
         juce::XmlElement bad ("x"); bad.setAttribute ("cc", 99999999);
         Param p (Param::percent ("x", "X", 0.5f)); p.loadLearned (bad, "cc");
         check (p.learned.code < 0, "nonsense in a file is ignored");
+
+        // The sustain pedal as a footswitch
+        const auto pedal = [&] (int v) { host.receive (cc (64, v)); turn (60); };
+        view.selectLayout (0);
+        auto& first = view.selectedPart();
+        juce::Component* firstKnob = nullptr;
+        for (int page = 0; page < (int) first.chain.wave().panel().size() && firstKnob == nullptr; ++page)
+        {
+            view.show (first.chain.wave(), page);
+            firstKnob = find (view, first.chain.wave().param ("volume"));
+        }
+        learn.open (firstKnob);
+        pedal (127); pedal (0);
+        check (! Param::isSustainPedal (first.chain.wave().param ("volume").learned.code) && ! host.pedalIsSwitch, "a knob doesn't take the sustain pedal, which sustains as before");
+        auto* nextButton = find (view, view.stepParam (1));
+        check (nextButton != nullptr, "Next is on screen");
+        learn.choose (nextButton);
+        pedal (127);
+        learn.close();
+        pedal (0);
+        check (view.stepParam (1).learned.code == Param::codeOf (1, 64) && host.pedalIsSwitch, "Next can follow it, and then it doesn't sustain");
+        host.hasQueued(); // what it let go of
+        const auto layoutBefore = song.indexOf (song.current());
+        host.receive (cc (64, 127));
+        check (! host.hasQueued(), "nothing of it reaches the sounds");
+        host.receive (cc (1, 10));
+        check (host.hasQueued(), "unlike the rest of the keyboard");
+        host.receive (cc (64, 0)); turn (60);
+        check (song.indexOf (song.current()) == layoutBefore + 1, "a press steps on");
+
+        auto& fx = view.selectedPart().chain.effectAt (0);
+        view.show (fx);
+        auto* lamp = find (view, fx.onOff);
+        check (lamp != nullptr, "an effect's switch can be connected");
+        learn.open (lamp);
+        pedal (127);
+        learn.close();
+        pedal (0);
+        const auto wasOn = fx.enabled.load();
+        pedal (127);
+        check (fx.onOff.learned.code == Param::codeOf (1, 64) && fx.enabled != wasOn, "and the pedal switches it");
+        pedal (0);
+        check (fx.enabled != wasOn, "once for each press");
+        check (fx.saveState()->hasAttribute ("onCc"), "which is kept with the sound");
+        {
+            auto copy = view.selectedPart().chain.effectAt (0).saveState();
+            fx.forgetLearned();
+            check (fx.onOff.learned.code < 0, "it can be forgotten");
+            fx.loadState (*copy);
+            check (fx.onOff.learned.code == Param::codeOf (1, 64), "and comes back with it");
+        }
+        auto* arp = view.selectedPart().chain.arpeggiator();
+        arp->param ("hold").learn (Param::codeOf (1, 21));
+        host.noteMoved (cc (21, 127)); turn (60); host.noteMoved (cc (21, 0)); turn (60);
+        check (arp->param ("hold").isOn(), "the arpeggiator's hold follows a button");
+        arp->param ("hold").forget(); arp->param ("hold").set (0.0f);
+
+        view.stepParam (1).forget();
+        fx.onOff.forget();
+        turn (60);
+        check (! host.pedalIsSwitch, "with nothing following it, the pedal sustains again");
     }
 
     section ("keysplit and mixer on screen");
@@ -3136,12 +3928,1010 @@ int main (int argc, char** argv)
         play (k, { M::controllerEvent (1, 1, 60), M::pitchWheel (1, 9000) }, 1.0); lap();
         const auto chord = play (k, { on (48), on (52), on (55), on (60) }, 5.0);
         std::cout << "64 sounds at rest: " << rest << "% of one core, with four keys down " << lap() / 50.0 << "%" << std::endl;
-        check (most (chord) > 0.01f && rest < 10.0, "and only those that play cost anything");
+       #if EASYKEYS_THREAD_CHECK
+        constexpr auto restLimit = 40.0; // everything runs tens of times slower under the thread check
+       #else
+        constexpr auto restLimit = 10.0;
+       #endif
+        check (most (chord) > 0.01f && rest < restLimit, "and only those that play cost anything");
         int awake = 0; for (auto* p : k.parts()) awake += ! p->isAsleep();
         check (awake == 4, "four are awake: " + juce::String (awake));
         Keysplit wide;
         check (wide.divide (*wide.parts()[0], 4) && wide.parts()[0]->lowKey() == 0 && wide.parts()[3]->highKey() == 127
                    && wide.parts()[1]->lowKey() == 51 && wide.parts()[2]->lowKey() == 66, "zones are even on an ordinary keyboard");
+    }
+
+    section ("arpeggiator, tempo and click");
+    {
+        using M = juce::MidiMessage;
+        using Notes = std::vector<std::vector<int>>;
+        enum { up, down, upAndDown, asPlayed, randomly, chord };
+        check (Arpeggiator::pattern ({ 64, 60, 67 }, up, 1, 4) == Notes { { 60 }, { 64 }, { 67 }, { 60 } }, "up");
+        check (Arpeggiator::pattern ({ 64, 60, 67 }, down, 1, 4) == Notes { { 67 }, { 64 }, { 60 }, { 67 } }, "down");
+        check (Arpeggiator::pattern ({ 64, 60, 67 }, upAndDown, 1, 6) == Notes { { 60 }, { 64 }, { 67 }, { 64 }, { 60 }, { 64 } }, "up and down, without playing the ends twice");
+        check (Arpeggiator::pattern ({ 67, 60, 64 }, asPlayed, 1, 3) == Notes { { 67 }, { 60 }, { 64 } }, "as played");
+        check (Arpeggiator::pattern ({ 60, 64, 67 }, up, 2, 6) == Notes { { 60 }, { 64 }, { 67 }, { 72 }, { 76 }, { 79 } }, "over two octaves");
+        check (Arpeggiator::pattern ({ 60, 64 }, chord, 1, 2) == Notes { { 60, 64 }, { 60, 64 } }, "all at once");
+        check (Arpeggiator::pattern ({ 120, 125 }, up, 2, 3) == Notes { { 120 }, { 125 }, { 120 } }, "never above the top key");
+        {
+            const auto r = Arpeggiator::pattern ({ 60, 64, 67 }, randomly, 1, 30);
+            bool repeats = false; std::set<int> seen;
+            for (size_t i = 0; i < r.size(); ++i) { seen.insert (r[i][0]); repeats = repeats || (i > 0 && r[i] == r[i - 1]); }
+            check (! repeats && seen.size() == 3, "random, without the same note twice in a row");
+        }
+
+        // In time: one note on each sixteenth at 120 beats a minute, which is 6000 samples
+        constexpr int block = 256;
+        struct Heard { int at, note; bool on; bool operator== (const Heard&) const = default; };
+        Arpeggiator a;
+        a.prepare (48000, block);
+        a.enabled = true;
+        std::vector<Heard> heard;
+        std::vector<int> loudnesses;
+        bool pedalPassed = false;
+        int now = 0;
+        double beat = 0.3;
+        const auto runTo = [&] (int until, std::vector<std::pair<int, M>> events = {}, double tempo = 120.0)
+        {
+            std::vector<bool> sent (events.size());
+            for (; now < until; now += block)
+            {
+                juce::MidiBuffer m;
+                for (size_t i = 0; i < events.size(); ++i) // any that fall before the first block arrive at its start
+                    if (! sent[i] && events[i].first < now + block) { m.addEvent (events[i].second, juce::jmax (0, events[i].first - now)); sent[i] = true; }
+                VoiceFeed f;
+                f.tempo = tempo;
+                f.beat = beat;
+                a.run (m, block, f);
+                for (const auto e : m)
+                {
+                    const auto x = e.getMessage();
+                    if (x.isNoteOnOrOff()) heard.push_back ({ now + e.samplePosition, x.getNoteNumber(), x.isNoteOn() });
+                    if (x.isNoteOn()) loudnesses.push_back (x.getVelocity());
+                    if (x.isControllerOfType (64)) pedalPassed = true;
+                }
+                beat += block * tempo / 60.0 / 48000.0;
+            }
+        };
+        const auto ons = [&] { std::vector<Heard> v; for (auto& h : heard) if (h.on) v.push_back (h); return v; };
+        const auto told = [&] { juce::String t; for (auto& h : heard) t << " " << h.at << (h.on ? "+" : "-") << h.note; return t; };
+        const auto last = [&] { return heard.empty() ? Heard { -1, -1, true } : heard.back(); };
+        runTo (1000);
+        runTo (20000, { { 1100, M::noteOn (1, 60, 0.8f) }, { 1100, M::noteOn (1, 64, 0.8f) }, { 1100, M::noteOn (1, 67, 0.8f) } });
+        // The keys go down at beat 0.3458. The step at 0.5 is far enough away to have its own note.
+        check (ons() == std::vector<Heard> { { 1100, 60, true }, { 4800, 64, true }, { 10800, 67, true }, { 16800, 60, true } },
+               "the first note at once, then on the beat: " + juce::String (ons().size()) + (ons().empty() ? juce::String() : " from " + juce::String (ons()[0].at)));
+        check (heard.size() > 1 && heard[1] == Heard { 4100, 60, false }, "each lasts half a step");
+        runTo (40000, { { 20000, M::noteOff (1, 60) }, { 20000, M::noteOff (1, 64) }, { 20000, M::noteOff (1, 67) } });
+        check (! last().on && last().at <= 20224 && ! a.isBusy(), "letting go ends it");
+
+        heard.clear();
+        a.param ("hold").set (1.0f);
+        runTo (60000, { { 40500, M::noteOn (1, 60, 0.8f) }, { 40500, M::noteOn (1, 64, 0.8f) }, { 41000, M::noteOff (1, 60) }, { 41000, M::noteOff (1, 64) } });
+        check (ons().size() > 3 && ons().back().at > 50000 && a.isBusy(), "Hold keeps it going after the keys are let go");
+        heard.clear();
+        runTo (80000, { { 60100, M::noteOn (1, 72, 0.8f) } });
+        {
+            const auto o = ons();
+            check (! o.empty() && std::all_of (o.begin(), o.end(), [] (auto& h) { return h.note == 72; }), "and new keys replace those:" + told());
+        }
+        runTo (81000, { { 80000, M::noteOff (1, 72) } });
+        a.param ("hold").set (0.0f);
+        runTo (82000);
+        check (! a.isBusy(), "switching Hold off lets them go:" + told());
+
+        heard.clear();
+        runTo (100000, { { 80100, M::controllerEvent (1, 64, 127) }, { 80200, M::noteOn (1, 62, 0.8f) }, { 80300, M::noteOff (1, 62) } });
+        check (ons().size() > 2 && ! pedalPassed, "the pedal holds keys for it, and isn't passed on to blur the notes");
+        runTo (120000, { { 100000, M::controllerEvent (1, 64, 0) } });
+        check (! a.isBusy() && ! last().on, "until it comes up:" + told());
+
+        // Swung, every second step is late
+        heard.clear();
+        a.param ("swing").set (1.0f);
+        beat = 0.0;
+        runTo (150000, { { 120000, M::noteOn (1, 60, 0.8f) }, { 120000, M::noteOn (1, 67, 0.8f) } });
+        {
+            const auto o = ons();
+            const auto gap = [&] (size_t i) { return o[i + 1].at - o[i].at; };
+            check (o.size() > 4 && ((gap (1) == 9000 && gap (2) == 3000) || (gap (1) == 3000 && gap (2) == 9000)),
+                   "swing: " + juce::String (o.size() > 4 ? gap (1) : 0) + " then " + juce::String (o.size() > 4 ? gap (2) : 0));
+        }
+        a.param ("swing").set (0.0f);
+
+        // The clock going back to the start, as when the backing track starts again
+        heard.clear();
+        beat = 0.0;
+        runTo (169000);
+        check (ons().size() >= 3, "carries on when the song's beat starts again");
+        runTo (170000, { { 169000, M::noteOff (1, 60) }, { 169000, M::noteOff (1, 67) } });
+
+        // Switched off, keys pass as they are, and switching on takes over those that are down
+        a.enabled = false;
+        heard.clear();
+        runTo (180000, { { 171000, M::noteOn (1, 50, 0.8f) } });
+        check (! ons().empty() && ons().back() == Heard { 171000, 50, true } && ons().size() == 1, "switched off it lets keys through:" + told());
+        a.enabled = true;
+        heard.clear();
+        const auto switchedOn = now;
+        runTo (200000);
+        check (heard.size() > 2 && heard[0] == Heard { switchedOn, 50, false } && heard[1].on && heard[1].note == 50, "switched on, a key that is down goes into the pattern:" + told());
+        runTo (210000, { { 200000, M::noteOff (1, 50) } });
+
+        // The player's own pattern. Keys go down on a step, so the steps are 6000 samples apart.
+        using Step = Arpeggiator::Step;
+        const auto play = [&] (std::vector<int> notes, int steps)
+        {
+            heard.clear();
+            loudnesses.clear();
+            beat = 0.0;
+            const auto from = now;
+            std::vector<std::pair<int, M>> e;
+            for (auto n : notes) e.push_back ({ from, M::noteOn (1, n, (juce::uint8) 100) });
+            for (auto n : notes) e.push_back ({ from + steps * 6000 - 1, M::noteOff (1, n) }); // just before the next step
+            runTo (from + steps * 6000 + 12000, e);
+            return from;
+        };
+        const auto onNotes = [&] { std::vector<int> v; for (auto& h : ons()) v.push_back (h.note); return v; };
+        check (a.isUntouched() == false && Arpeggiator().isUntouched(), "an arpeggiator as it first is is untouched");
+        a.param ("mode").set (1.0f);
+        check (a.param ("mode").text() == "My pattern" && a.patternLength() == 4, "my pattern starts as four steps up");
+        play ({ 64, 60, 67 }, 6);
+        check (onNotes() == std::vector<int> { 60, 64, 67, 72, 60, 64 }, "rows go up the held notes, and round again an octave up:" + told());
+        {
+            heard.clear();
+            beat = 0.0;
+            const auto t = now;
+            runTo (t + 15000, { { t, M::noteOn (1, 64, 0.8f) }, { t + 240, M::noteOn (1, 60, 0.8f) }, { t + 480, M::noteOn (1, 67, 0.8f) },
+                                { t + 14000, M::noteOff (1, 60) }, { t + 14000, M::noteOff (1, 64) }, { t + 14000, M::noteOff (1, 67) } });
+            check (ons() == std::vector<Heard> { { t, 64, true }, { t + 240, 60, true }, { t + 6000, 64, true }, { t + 12000, 67, true } }
+                       && heard[1] == Heard { t + 240, 64, false }, "keys a moment late join the first step:" + told());
+            runTo (now + 12000);
+        }
+        play ({ 50 }, 4);
+        check (onNotes() == std::vector<int> { 50, 62, 74, 86 }, "so that one key plays it too:" + told());
+
+        a.usePattern ({ "test", 2, { Step { 0b101, 50 }, Step { 0b10, 100, false, 1 } } });
+        play ({ 60, 64, 67 }, 4);
+        check (onNotes() == std::vector<int> { 60, 67, 76, 60, 67, 76 } || onNotes() == std::vector<int> { 67, 60, 76, 67, 60, 76 }, "notes of a step together, and an octave up:" + told());
+        check (loudnesses.size() == 6 && loudnesses[0] == 50 && loudnesses[2] == 100, "each step as loud as it says: " + juce::String (loudnesses.empty() ? -1 : loudnesses[0]));
+
+        a.usePattern ({ "test", 2, { Step { 1, 100, true }, Step { 1 } } });
+        auto from = play ({ 60 }, 4);
+        check (ons().size() == 2 && heard.size() > 1 && heard[1] == Heard { from + 9000, 60, false }, "a tie holds the note into the next step:" + told());
+        a.usePattern ({ "test", 2, { Step { 1, 100, true }, Step { 0 } } });
+        from = play ({ 60 }, 2);
+        check (ons().size() == 1 && heard.size() > 1 && heard[1] == Heard { from + 9000, 60, false }, "and through a rest:" + told());
+        a.usePattern ({ "test", 3, { Step { 1 }, Step { 0 }, Step { 2 } } });
+        from = play ({ 60, 64 }, 3);
+        check (ons() == std::vector<Heard> { { from, 60, true }, { from + 12000, 64, true } } && heard[1] == Heard { from + 3000, 60, false }, "a rest is quiet:" + told());
+
+        a.usePattern ({ "test", 2, { Step { 1 }, Step { 2, 100, false, 0, 0 } } });
+        play ({ 60, 64 }, 8);
+        check (onNotes() == std::vector<int> { 60, 60, 60, 60 }, "a step with no chance never plays:" + told());
+        a.usePattern ({ "test", 2, { Step { 1 }, Step { 2, 100, false, 0, 50 } } });
+        play ({ 60, 64 }, 200);
+        {
+            const auto o = onNotes();
+            const auto n = std::count (o.begin(), o.end(), 64);
+            check (n > 25 && n < 75, "half a chance plays about half the time: " + juce::String ((int) n));
+        }
+        a.usePattern ({ "test", 2, { Step { 1 }, Step { 2 } } });
+        a.param ("octaves").set (1.0f / 3.0f);
+        play ({ 60, 64 }, 6);
+        check (onNotes() == std::vector<int> { 60, 64, 72, 76, 60, 64 }, "Octaves plays it again higher up:" + told());
+        a.param ("octaves").set (0.0f);
+
+        {
+            a.usePattern ({ "test", 40, { Step { 0b11, 70, true, -2, 30 } } });
+            a.setStep (39, Step { 0b10000000 });
+            const auto xml = a.saveState();
+            Arpeggiator b;
+            b.loadState (*xml);
+            check (b.patternLength() == 40 && b.getStep (0) == Step { 0b11, 70, true, -2, 30 } && b.getStep (39) == Step { 0b10000000 } && b.getStep (1) == Step { 0 }
+                       && b.param ("mode").choiceIndex() == Arpeggiator::patternMode && ! b.isUntouched(), "the pattern is saved with it");
+            auto old = Arpeggiator().saveState();
+            old->deleteAllChildElementsWithTagName ("Pattern");
+            for (auto* e : old->getChildWithTagNameIterator ("Param")) if (e->getStringAttribute ("id") == "mode") e->setAttribute ("value", 0.6);
+            b.loadState (*old);
+            check (b.param ("mode").text() == "As played" && b.getStep (0) == Arpeggiator::readyMade()[0].steps[0], "one saved before there were patterns keeps its order");
+        }
+        for (auto& r : Arpeggiator::readyMade())
+        {
+            a.usePattern (r);
+            play ({ 60, 64, 67 }, 16);
+            check (r.name == "Empty" ? ons().empty() : ! ons().empty(), "ready-made: " + r.name);
+        }
+        a.loadState (*Arpeggiator().saveState());
+        a.enabled = true;
+
+        // In a song: the tempo, the click and arpeggiators that follow them
+        Song s;
+        check (s.tempo.text() == "120 BPM" && s.saveState()->getStringAttribute ("tempo").isEmpty(), "a song starts at 120 beats a minute, which isn't written");
+        s.prepare (48000, block);
+        s.click.set (1.0f);
+        juce::AudioBuffer<float> out (2, block);
+        std::vector<int> clicks;
+        std::vector<float> loudest;
+        int lastLoud = -100000;
+        for (int b = 0; b < 400; ++b)
+        {
+            s.render (out, {});
+            for (int i = 0; i < block; ++i)
+            {
+                const auto v = std::abs (out.getSample (0, i));
+                if (v <= 0.01f) continue;
+                if (b * block + i - lastLoud > 4800) { clicks.push_back (b * block + i); loudest.push_back (0.0f); }
+                loudest.back() = juce::jmax (loudest.back(), v);
+                lastLoud = b * block + i;
+            }
+        }
+        check (clicks.size() == 5 && clicks[1] - clicks[0] == 24000 && clicks[4] - clicks[0] == 96000, "a click on each beat: " + juce::String (clicks.size()));
+        check (loudest.size() == 5 && loudest[0] > loudest[1] * 1.3f && loudest[4] > loudest[3] * 1.3f, "louder on the first of each bar of four");
+        s.click.set (0.0f);
+        s.tempo.set ((140.0f - 40.0f) / 200.0f);
+        s.beatsInBar.set (1.0f / 5.0f);
+        const auto saved = s.saveState();
+        {
+            Song t;
+            check (t.loadState (*saved) && t.tempo.natural() == 140.0f && t.beatsInBar.choiceIndex() == 1, "saved with the song");
+            t.clear();
+            check (t.tempo.natural() == 120.0f && t.beatsInBar.choiceIndex() == 2, "and a new song starts afresh");
+        }
+        temp.createDirectory();
+        const auto file = temp.getChildFile ("beat.wav");
+        makeTone (file, 2.0, 220.0, 48000.0);
+        check (s.track.open (file).wasOk(), "a backing track");
+        s.track.play();
+        s.render (out, {});
+        check (s.beatNow() < 0.1, "starting it from the beginning starts the beat again: " + juce::String (s.beatNow()));
+        s.track.close();
+        file.deleteFile();
+
+        // An arpeggiator in a sound of the song, which keeps sounding when held
+        auto& chain = s.current().keysplit.parts()[0]->chain;
+        auto* arp = chain.arpeggiator();
+        check (arp != nullptr && ! arp->enabled && arp->isUntouched(), "every sound has one, switched off");
+        check (chain.saveState()->getChildByAttribute ("id", "arpeggiator") == nullptr, "which isn't saved, so that sounds from before compare equal");
+        arp->enabled = true;
+        arp->param ("hold").set (1.0f);
+        const auto with = chain.saveState();
+        check (with->getChildByAttribute ("id", "arpeggiator") != nullptr, "switched on, it is saved with the sound");
+        juce::MidiBuffer m;
+        m.addEvent (M::noteOn (1, 60, 0.8f), 0);
+        s.render (out, m);
+        m.clear();
+        m.addEvent (M::noteOff (1, 60), 0);
+        s.render (out, m);
+        float after = 0.0f;
+        for (int b = 0; b < 200; ++b) { s.render (out, {}); if (b > 100) after = juce::jmax (after, out.getMagnitude (0, block)); }
+        check (after > 0.01f && s.current().keysplit.isKeyHeld(), "held, it plays on after the key is let go");
+        {
+            auto* other = s.addLayout();
+            s.select (*other);
+            for (int b = 0; b < 1000; ++b) s.render (out, {}); // longer than an echo may ring
+            check (! s.current().keysplit.isKeyHeld() && ! chain.isBusy(), "what Hold keeps ends with a switch to another layout");
+            s.select (*s.layouts()[0]);
+            s.removeLayout (*other);
+        }
+        chain.loadState (*Chain().saveState());
+        check (! arp->enabled && arp->isUntouched(), "a sound without one switches it off");
+        chain.loadState (*with);
+        check (arp->enabled && arp->param ("hold").isOn(), "and one with it brings it back");
+        chain.loadState (*Chain().saveState());
+    }
+
+    section ("song notes");
+    {
+        Song s;
+        s.clear();
+        const auto before = s.saveState()->toString();
+        check (s.notes.isEmpty() && ! before.contains ("Notes"), "a song starts without notes, saved as before");
+        s.notes = "Verse: Am F C G\nChorus x2 <loud> & \"high\"";
+        const auto saved = s.saveState();
+        {
+            Song t;
+            check (t.loadState (*saved) && t.notes == s.notes, "saved with the song, every character: " + t.notes);
+            t.clear();
+            check (t.notes.isEmpty(), "and a new song starts afresh");
+        }
+        NotesView view (s);
+        view.setSize (900, 400);
+        int edits = 0;
+        view.onEdited = [&] { ++edits; };
+        view.update();
+        view.setEditing (true);
+        check (view.isEditing() && view.textEditor().getText() == s.notes, "opened for typing");
+        view.textEditor().setText ("Bridge", true);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50); // the editor says so afterwards
+        check (s.notes == "Bridge", "what is typed is kept at once");
+        view.setEditing (false);
+        check (! view.isEditing() && edits == 1, "and done says so");
+        view.setEditing (true); view.setEditing (false);
+        check (edits == 1, "unless nothing changed");
+        view.setEditing (true);
+        s.notes = "Another song";
+        view.update();
+        check (! view.isEditing(), "another song closes the typing");
+        view.setTextSize (200.0f);
+        check (view.textSize() == 72.0f, "text can be large, within reason");
+        s.notes = juce::String::repeatedString ("A long line of words to wrap. ", 400);
+        view.update();
+        check (view.getChildren().size() > 0, "a long page");
+    }
+
+    section ("MIDI clock");
+    {
+        using M = juce::MidiMessage;
+        std::mutex lock;
+        std::vector<std::pair<double, M>> sent;
+        MidiClock clock;
+        clock.sendInstead ([&] (const M& m) { const std::scoped_lock l (lock); sent.push_back ({ juce::Time::getMillisecondCounterHiRes(), m }); });
+        const auto taken = [&] { const std::scoped_lock l (lock); auto v = sent; sent.clear(); return v; };
+        const auto count = [] (const std::vector<std::pair<double, M>>& v, std::function<bool (const M&)> is) { int n = 0; for (auto& [t, m] : v) n += is (m); return n; };
+        const auto isTick = [] (const M& m) { return m.isMidiClock(); };
+
+        // As a song plays at 120 beats a minute, blocks of about 10 milliseconds
+        auto run = [&] (double fromBeat, double seconds, bool plays)
+        {
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            for (auto t = t0; t - t0 < seconds * 1000.0; t = juce::Time::getMillisecondCounterHiRes())
+            {
+                clock.heard (fromBeat + (t - t0) / 500.0, 120.0, plays, t);
+                juce::Thread::sleep (10);
+            }
+            return fromBeat + (juce::Time::getMillisecondCounterHiRes() - t0) / 500.0;
+        };
+        auto beat = run (0.0, 0.2, false);
+        taken();
+        beat = run (beat, 1.0, false);
+        auto heard = taken();
+        const auto ticks = count (heard, isTick);
+        check (ticks >= 42 && ticks <= 54, "24 ticks a beat, two beats a second: " + juce::String (ticks));
+        if (ticks > 10)
+        {
+            double first = -1, last = 0;
+            for (auto& [t, m] : heard) if (m.isMidiClock()) { if (first < 0) first = t; last = t; }
+            const auto each = (last - first) / (ticks - 1);
+            check (std::abs (each - 500.0 / 24.0) < 2.0, "evenly, about 21 ms apart: " + juce::String (each, 2));
+        }
+        check (count (heard, [] (const M& m) { return m.isMidiStart() || m.isMidiStop(); }) == 0, "nothing starts by itself");
+
+        beat = run (0.0, 0.3, true);
+        heard = taken();
+        check (! heard.empty() && heard.front().second.isMidiStart(), "Start, from the first beat, before any tick");
+        beat = run (beat, 0.1, false);
+        check (count (taken(), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
+        run (5.0, 0.1, true);
+        heard = taken();
+        check (heard.size() >= 2 && heard[0].second.isSongPositionPointer() && heard[1].second.isMidiContinue(), "from the middle, where it was and Continue");
+        if (! heard.empty() && heard[0].second.isSongPositionPointer())
+        {
+            const auto* d = heard[0].second.getRawData();
+            const auto at = d[1] | (d[2] << 7);
+            check (at == 20 || at == 21, "five beats are 20 sixteenths, then the next: " + juce::String (at));
+        }
+        run (5.0, 0.1, false);
+        taken();
+        clock.sendInstead ({});
+        juce::Thread::sleep (100);
+        check (taken().empty(), "nothing is sent with nowhere to send it");
+
+        // Following
+        const auto now = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 48; ++i) clock.received (M::midiClock(), now - (47 - i) * 25.0);
+        check (clock.followedTempo() == 0.0, "a clock that comes in isn't followed unless asked");
+        clock.follows = true;
+        for (int i = 0; i < 48; ++i) clock.received (M::midiClock(), now - (47 - i) * 25.0);
+        check (std::abs (clock.followedTempo() - 100.0) < 0.5, "followed: " + juce::String (clock.followedTempo()));
+        check (clock.received (M::midiStart(), now) && clock.starts() == 1 && ! clock.received (M::noteOn (1, 60, 1.0f), now), "Start is taken, a key isn't");
+
+        Song s; AudioHost host (s);
+        juce::AudioBuffer<float> out (2, 256);
+        s.prepare (48000, 256);
+        for (int i = 0; i < 100; ++i) s.render (out, {});
+        check (! s.transportRuns() && s.beatNow() > 1.0, "the song's beat runs");
+        host.clock.follows = true;
+        host.receive (M::midiStart());
+        s.render (out, {});
+        check (s.transportRuns() && s.beatNow() < 0.1, "Start from elsewhere starts it again: " + juce::String (s.beatNow()));
+        host.receive (M::midiStop());
+        s.render (out, {});
+        check (! s.transportRuns(), "Stop stops it");
+        check (! host.hasQueued(), "clock messages don't reach the sounds");
+        s.startBeat(); s.clockRuns = true;
+        s.render (out, {});
+        check (s.transportRuns() && s.beatNow() < 0.1, "so does Start on screen");
+        s.clockRuns = false;
+    }
+
+    section ("effects that follow the tempo");
+    {
+        constexpr int block = 256;
+        const auto echoAt = [&] (Module& d, double tempo)
+        {
+            d.prepare (48000, block);
+            d.clock.tempo = tempo;
+            d.clock.beat = 0.0;
+            d.prepare (48000, block); // the time starts where it is going, not gliding there
+            juce::AudioBuffer<float> b (2, block);
+            juce::MidiBuffer m;
+            int loudestAt = -1; float loudest = 0.0f;
+            for (int n = 0; n < 400; ++n)
+            {
+                b.clear();
+                if (n == 0) { b.setSample (0, 0, 1.0f); b.setSample (1, 0, 1.0f); }
+                d.process (b, m);
+                for (int i = 0; i < block; ++i)
+                    if (const auto v = std::abs (b.getSample (0, i)) + std::abs (b.getSample (1, i)); n * block + i > 100 && v > loudest) { loudest = v; loudestAt = n * block + i; }
+            }
+            return loudestAt;
+        };
+        auto delay = createDelay();
+        delay->apply ({ { "wobble", 0.0f }, { "pingpong", 0.0f } });
+        check (std::abs (echoAt (*delay, 120.0) - 18000) < 30, "the delay keeps its own time while not following: " + juce::String (echoAt (*delay, 120.0)));
+        delay->param ("follow").set (3.0f / 6.0f);
+        check (delay->param ("follow").text() == "1/8" && std::abs (echoAt (*delay, 120.0) - 12000) < 30, "an eighth at 120 is 250 ms: " + juce::String (echoAt (*delay, 120.0)));
+        check (std::abs (echoAt (*delay, 100.0) - 14400) < 30, "and follows the tempo: " + juce::String (echoAt (*delay, 100.0)));
+        delay->param ("follow").set (2.0f / 6.0f);
+        check (std::abs (echoAt (*delay, 40.0) - 72000) < 30, "but no longer than the delay can be: " + juce::String (echoAt (*delay, 40.0)));
+
+        auto trem = createTremolo();
+        trem->apply ({ { "depth", 1.0f } });
+        trem->param ("follow").set (2.0f / 7.0f);
+        check (trem->param ("follow").text() == "1/4", "the tremolo follows quarters");
+        trem->prepare (48000, block);
+        juce::AudioBuffer<float> b (2, block);
+        juce::MidiBuffer m;
+        std::vector<float> level;
+        double beat = 0.0;
+        float jump = 0.0f, last = -1.0f;
+        for (int n = 0; n < 1500; ++n)
+        {
+            if (n == 900) beat = 0.37; // the backing track starting again, off the beat
+            trem->clock.tempo = 120.0;
+            trem->clock.beat = beat;
+            for (int c = 0; c < 2; ++c) juce::FloatVectorOperations::fill (b.getWritePointer (c), 0.5f, block);
+            trem->process (b, m);
+            for (int i = 0; i < block; ++i)
+            {
+                const auto v = b.getSample (0, i);
+                if (last >= 0.0f) jump = juce::jmax (jump, std::abs (v - last));
+                last = v;
+                if (i == 0) level.push_back (v);
+            }
+            beat += block * 2.0 / 48000.0;
+        }
+        // Each block starts 1/93.75 of a beat later. Look for the loudest points between blocks 300 and 700.
+        std::vector<double> peaks;
+        for (size_t i = 301; i + 1 < 700; ++i)
+            if (level[i] > level[i - 1] && level[i] >= level[i + 1] && level[i] > 0.4f) peaks.push_back (std::fmod (i * block * 2.0 / 48000.0, 1.0));
+        bool onTheBeat = peaks.size() >= 4;
+        for (auto p : peaks) onTheBeat = onTheBeat && std::abs (p - 0.25) < 0.03; // its loudest is a quarter of the way through each beat
+        check (onTheBeat, "the tremolo pulses with the beat: " + juce::String (peaks.size()) + (peaks.empty() ? juce::String() : " at " + juce::String (peaks[0], 3)));
+        check (jump < 0.01f, "and moves to a new beat without a jump: " + juce::String (jump));
+        peaks.clear();
+        for (size_t i = 1201; i + 1 < level.size(); ++i)
+            if (level[i] > level[i - 1] && level[i] >= level[i + 1] && level[i] > 0.4f) peaks.push_back (std::fmod ((double) (i - 900) * block * 2.0 / 48000.0 + 0.37, 1.0));
+        onTheBeat = peaks.size() >= 3;
+        for (auto p : peaks) onTheBeat = onTheBeat && std::abs (p - 0.25) < 0.03;
+        check (onTheBeat, "but soon is on it: " + juce::String (peaks.size()) + (peaks.empty() ? juce::String() : " at " + juce::String (peaks[0], 3)));
+
+        // A song tells them
+        Song s;
+        s.prepare (48000, block);
+        s.tempo.set ((90.0f - 40.0f) / 200.0f);
+        auto& chain = s.current().keysplit.parts()[0]->chain;
+        auto* added = chain.addEffect ("delay", 0);
+        juce::AudioBuffer<float> out (2, block);
+        juce::MidiBuffer note;
+        note.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+        s.render (out, note);
+        for (int n = 0; n < 50; ++n) s.render (out, {}); // the new order fades in first
+        check (added != nullptr && added->clock.tempo == 90.0 && added->clock.beat > 0.0, "a song gives its tempo to the effects: "
+               + juce::String (added == nullptr ? -1.0 : added->clock.tempo.load()) + " " + juce::String (added == nullptr ? -1.0 : added->clock.beat.load()) + " " + juce::String (chain.numEffects()));
+    }
+
+    section ("recording");
+    {
+        const auto folder = temp.getChildFile ("Recordings");
+        const auto wave = [] (juce::int64 i) { return 0.5f * (float) std::sin ((double) i * 0.01) + 0.0001f * (float) (i % 7); };
+        juce::int64 played = 0;
+        std::vector<float> l (480), r (480);
+        const auto play = [&] (Recorder& rec, int frames)
+        {
+            for (int done = 0; done < frames; done += 480)
+            {
+                const auto n = juce::jmin (480, frames - done);
+                for (int i = 0; i < n; ++i) { l[(size_t) i] = wave (played + i); r[(size_t) i] = -wave (played + i); }
+                rec.push (l.data(), r.data(), n);
+                played += n;
+                if ((played / 480) % 100 == 0) rec.flush(); // every second, as the disk would
+            }
+        };
+        const auto read = [] (const juce::File& f, juce::AudioBuffer<float>& into)
+        {
+            juce::FlacAudioFormat flac;
+            std::unique_ptr<juce::AudioFormatReader> reader (flac.createReaderFor (f.createInputStream().release(), true));
+            if (reader == nullptr) return std::pair<double, int> { 0.0, 0 };
+            into.setSize (2, (int) reader->lengthInSamples);
+            reader->read (&into, 0, (int) reader->lengthInSamples, 0, true, true);
+            return std::pair<double, int> { reader->sampleRate, (int) reader->bitsPerSample };
+        };
+        const auto matches = [&] (const juce::AudioBuffer<float>& b, juce::int64 from)
+        {
+            float worst = 0.0f;
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                worst = juce::jmax (worst, std::abs (b.getSample (0, i) - wave (from + i)), std::abs (b.getSample (1, i) + wave (from + i)));
+            return worst < 1.0e-6f;
+        };
+
+        Recorder rec;
+        rec.prepare (48000.0);
+        play (rec, 1000);
+        check (! rec.isRecording() && rec.keptSeconds() == 0.0, "nothing is kept while it isn't asked for");
+        const auto file = folder.getChildFile ("one.flac");
+        check (rec.start (file) && rec.isRecording(), "starts");
+        const auto startedAt = played;
+        play (rec, 48000 * 3 + 123);
+        check (std::abs (rec.seconds() - 3.0026) < 0.001, "counts the time: " + juce::String (rec.seconds()));
+        rec.stop();
+        play (rec, 5000); // after it stopped
+        rec.flush();
+        juce::AudioBuffer<float> got;
+        const auto [rate, bits] = read (file, got);
+        check (rate == 48000.0 && bits == 24 && got.getNumSamples() == 48000 * 3 + 123, "a 24-bit FLAC file of exactly what came between start and stop: " + juce::String (got.getNumSamples()));
+        check (matches (got, startedAt), "with the sound as it was");
+        check (rec.lastSaved() == file && rec.problem().isEmpty() && rec.finishedCount() == 1, "and says it is finished");
+
+        check (! rec.start (juce::File ("/proc/no-such-place/x.flac")) && rec.problem().isNotEmpty() && ! rec.isRecording(), "a file that can't be written is said so");
+
+        // The last minutes
+        rec.keepLast (1);
+        play (rec, 48000 * 70);
+        check (std::abs (rec.keptSeconds() - 60.0) < 0.01, "keeps the last minute: " + juce::String (rec.keptSeconds()));
+        const auto kept = folder.getChildFile ("kept.flac");
+        const auto keptFrom = played - 48000 * 60;
+        check (rec.saveKept (kept), "saves it");
+        play (rec, 48000 * 2); // the music goes on meanwhile
+        rec.flush();
+        got.setSize (2, 0);
+        read (kept, got);
+        check (got.getNumSamples() == 48000 * 60 && matches (got, keptFrom), "as it was: " + juce::String (got.getNumSamples()));
+        check (rec.finishedCount() == 2, "and says so");
+        {
+            const auto again = folder.getChildFile ("both.flac");
+            rec.start (again);
+            const auto from = played;
+            play (rec, 24000);
+            rec.stop();
+            rec.flush();
+            read (again, got);
+            check (got.getNumSamples() == 24000 && matches (got, from), "recording while keeping");
+        }
+        rec.keepLast (0);
+        check (rec.keptSeconds() == 0.0 && ! rec.saveKept (kept), "not keeping lets it go");
+
+        rec.start (folder.getChildFile ("cut.flac"));
+        play (rec, 4800);
+        rec.prepare (44100.0);
+        check (! rec.isRecording(), "a change of sample rate ends a recording");
+        rec.flush();
+        read (folder.getChildFile ("cut.flac"), got);
+        check (got.getNumSamples() == 4800, "with what it had");
+
+        // Played into from another thread, as by the sound card, while the buttons are pressed
+        {
+            Recorder busy;
+            busy.prepare (48000.0);
+            std::atomic<bool> done { false };
+            std::thread card ([&]
+            {
+                std::vector<float> a (256, 0.25f), b (256, -0.25f);
+                while (! done.load()) { busy.push (a.data(), b.data(), 256); std::this_thread::sleep_for (std::chrono::microseconds (500)); }
+            });
+            juce::Random pick (3);
+            for (int i = 0; i < 60; ++i)
+            {
+                switch (pick.nextInt (5))
+                {
+                    case 0: busy.start (folder.getChildFile ("busy" + juce::String (i) + ".flac")); break;
+                    case 1: busy.stop(); break;
+                    case 2: busy.keepLast (pick.nextInt (2)); break;
+                    case 3: busy.saveKept (folder.getChildFile ("busy-kept" + juce::String (i) + ".flac")); break;
+                    default: busy.flush(); break;
+                }
+                std::this_thread::sleep_for (std::chrono::milliseconds (10));
+            }
+            done = true;
+            card.join();
+            busy.stop();
+            busy.flush();
+            check (! busy.isRecording() && ! busy.isSaving(), "starting, stopping and saving while it plays");
+        }
+
+        // The click is kept apart
+        Song song;
+        song.prepare (48000, 256);
+        song.click.set (1.0f);
+        juce::AudioBuffer<float> out (2, 256), clicks (2, 256);
+        float inClicks = 0.0f, inOut = 0.0f;
+        for (int b = 0; b < 200; ++b)
+        {
+            song.render (out, {}, {}, &clicks);
+            inClicks = juce::jmax (inClicks, clicks.getMagnitude (0, 256));
+            inOut = juce::jmax (inOut, out.getMagnitude (0, 256));
+        }
+        check (inClicks > 0.1f && inOut == 0.0f, "the click can be kept out of what is recorded");
+
+        // From the window
+        {
+            Song s; AudioHost host (s);
+            SongLibrary songs (temp.getChildFile ("Songs"));
+            PatchLibrary sounds (temp.getChildFile ("rec-sounds"));
+            MainView view (s, host, sounds, songs, nullptr);
+            s.name = "Gig: night/one";
+            const auto f = view.recordingFile();
+            check (f.getParentDirectory() == temp.getChildFile ("Recordings") && f.getFileName().startsWith ("Gig night") && f.hasFileExtension ("flac"),
+                   "recordings are named after the song, in the Recordings folder: " + f.getFileName());
+            view.toggleRecording();
+            check (host.recorder.isRecording() && host.recorder.file().existsAsFile(), "the Record button starts one");
+            view.toggleRecording();
+            host.recorder.flush();
+            check (! host.recorder.isRecording() && host.recorder.lastSaved().existsAsFile(), "and stops it");
+        }
+    }
+
+    section ("exporting songs");
+    {
+        const auto before = SampleStore::onlyIn;
+        const auto here = temp.getChildFile ("Export here"), there = temp.getChildFile ("Export there");
+        SampleStore::onlyIn = here;
+        const auto own = SampleStore::ownFolder();
+        own.createDirectory();
+        own.getChildFile ("Hum-0123456789ab.flac").replaceWithText ("the hum");
+        temp.getChildFile ("Elsewhere").createDirectory();
+        const auto track = makeTone (temp.getChildFile ("Elsewhere").getChildFile ("beat.wav"), 0.2, 220.0, 48000.0);
+
+        // A song as it is saved: a backing track, a recording on a key, a sample pack and a plugin
+        Song a;
+        a.track.open (track);
+        a.name = "Opener";
+        auto opener = a.saveState();
+        {
+            // Put in by hand, as these need files and plugins the tests don't have
+            auto* extra = opener->createNewChildElement ("Extra"); // anywhere in the song counts
+            auto* p = extra->createNewChildElement ("Module");
+            p->setAttribute ("id", "player");
+            p->createNewChildElement ("Key")->setAttribute ("file", "Hum-0123456789ab.flac");
+            p->createNewChildElement ("Key")->setAttribute ("file", "Gone-0123456789ab.flac");
+            auto* sampler = extra->createNewChildElement ("Module");
+            sampler->setAttribute ("id", "sampler");
+            sampler->setAttribute ("bank", SamplePack::all().empty() ? juce::String ("strings") : SamplePack::all()[0].id);
+            extra->createNewChildElement ("Module")->setAttribute ("plugin", "Fancy Verb");
+        }
+        SongPack::Uses uses;
+        uses.add (*opener);
+        check (uses.tracks.size() == 1 && uses.tracks[0] == track && uses.recordings.size() == 2 && uses.packs.size() == 1 && uses.plugins == juce::StringArray { "Fancy Verb" },
+               "finds what a song uses: " + uses.recordings.joinIntoString (", "));
+
+        Song b;
+        b.name = "Closer";
+        std::vector<std::pair<juce::String, std::unique_ptr<juce::XmlElement>>> list;
+        list.emplace_back ("Opener", std::move (opener));
+        list.emplace_back ("Closer", b.saveState());
+        const SetList gig { "Gig", { "Opener", "Closer" } };
+        const auto packed = temp.getChildFile ("gig.easykeys");
+        juce::StringArray leftOut;
+        const auto written = SongPack::write (packed, list, &gig, leftOut);
+        check (written.wasOk() && packed.existsAsFile(), "writes one file: " + written.getErrorMessage());
+        check (leftOut.size() == 1 && leftOut[0].contains ("Gone"), "and says what had to be left out: " + leftOut.joinIntoString ("; "));
+
+        // On another computer, where nothing is
+        SampleStore::onlyIn = there;
+        juce::String problem;
+        auto pack = SongPack::open (packed, problem);
+        check (pack != nullptr && pack->songNames() == juce::StringArray { "Opener", "Closer" } && pack->setList() && pack->setList()->name == "Gig", "opens: " + problem);
+        check (pack != nullptr && pack->pluginsUsed() == juce::StringArray { "Fancy Verb" }, "names the plugins");
+        if (pack != nullptr && ! SamplePack::all().empty())
+            check (pack->missingPacks().contains (SamplePack::all()[0].name) != SamplePack::all()[0].isInstalled(), "and sample packs that aren't here");
+        SongLibrary theirSongs (there.getChildFile ("Songs"));
+        SetLists theirSets (there.getChildFile ("Set lists"));
+        const auto theirTracks = there.getChildFile ("Backing tracks");
+        juce::StringArray added;
+        check (pack != nullptr && pack->clashes (theirSongs, theirSets).isEmpty(), "no names are taken there");
+        const auto put = pack != nullptr ? pack->install (theirSongs, theirSets, theirTracks, false, added) : juce::Result::fail ("not open");
+        check (put.wasOk() && added == juce::StringArray { "Opener", "Closer", "Gig (set list)" }, "puts it all in: " + put.getErrorMessage() + " " + added.joinIntoString (", "));
+        check (SampleStore::ownFolder().getChildFile ("Hum-0123456789ab.flac").loadFileAsString() == "the hum", "the recordings go with the player's own");
+        check (theirTracks.getChildFile ("beat.wav").getSize() == track.getSize(), "the backing track goes in its folder");
+        {
+            Song c;
+            const auto xml = theirSongs.read ("Opener");
+            check (xml != nullptr && c.loadState (*xml) && c.track.exists() && c.track.file() == theirTracks.getChildFile ("beat.wav"), "the song finds its backing track there");
+        }
+        check (theirSets.read ("Gig") && theirSets.read ("Gig")->songs == gig.songs, "and the set list its songs");
+
+        // Again: the names are taken now
+        juce::StringArray clash = pack != nullptr ? pack->clashes (theirSongs, theirSets) : juce::StringArray();
+        check (clash == juce::StringArray { "Opener", "Closer", "Gig (set list)" }, "says which names are taken: " + clash.joinIntoString (", "));
+        added.clear();
+        if (pack != nullptr) pack->install (theirSongs, theirSets, theirTracks, false, added);
+        check (added == juce::StringArray { "Opener 2", "Closer 2", "Gig 2 (set list)" } && theirSets.read ("Gig 2") && theirSets.read ("Gig 2")->songs == juce::StringArray { "Opener 2", "Closer 2" },
+               "keeping both numbers the new ones, and the set list follows: " + added.joinIntoString (", "));
+        check (theirTracks.findChildFiles (juce::File::findFiles, false).size() == 1, "the same backing track isn't copied twice");
+        added.clear();
+        if (pack != nullptr) pack->install (theirSongs, theirSets, theirTracks, true, added);
+        check (added == juce::StringArray { "Opener", "Closer", "Gig (set list)" } && theirSongs.names().size() == 4, "or they replace them");
+
+        // What isn't one
+        temp.getChildFile ("not.easykeys").replaceWithText ("hello");
+        check (SongPack::open (temp.getChildFile ("not.easykeys"), problem) == nullptr && problem.contains ("isn't"), "something else is said so: " + problem);
+
+        // One made to write where it shouldn't
+        {
+            juce::ZipFile::Builder z;
+            const auto add = [&] (const juce::String& path, const juce::String& text)
+            {
+                z.addEntry (new juce::MemoryInputStream (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()), true), 0, path, juce::Time::getCurrentTime());
+            };
+            add ("EasyKeys pack.xml", "<EasyKeysPack version=\"1\"><Recording file=\"../../evil.flac\"/><Track name=\"../../evil.wav\" entry=\"t\"/>"
+                                      "<Song name=\"../Evil\" entry=\"s\"/></EasyKeysPack>");
+            add ("recordings/../../evil.flac", "x");
+            add ("t", "x");
+            add ("s", "<Song><Track file=\"packed:0\"/></Song>");
+            const auto bad = temp.getChildFile ("bad.easykeys");
+            { juce::FileOutputStream out (bad); out.setPosition (0); out.truncate(); z.writeToStream (out, nullptr); }
+            auto evil = SongPack::open (bad, problem);
+            const auto into = temp.getChildFile ("Evil target");
+            SongLibrary evilSongs (into.getChildFile ("a").getChildFile ("Songs"));
+            SetLists evilSets (into.getChildFile ("a").getChildFile ("Set lists"));
+            added.clear();
+            if (evil != nullptr) evil->install (evilSongs, evilSets, into.getChildFile ("a").getChildFile ("Tracks"), false, added);
+            const auto all = temp.findChildFiles (juce::File::findFiles, true, "evil*");
+            bool outside = false;
+            for (auto& f : all) outside = outside || ! f.isAChildOf (into.getChildFile ("a"));
+            check (! outside, "a pack can't write outside its places: " + juce::String (all.size()));
+        }
+        SampleStore::onlyIn = before;
+    }
+
+    section ("renaming and deleting songs");
+    {
+        const auto folder = temp.getChildFile ("Manage");
+        SongLibrary lib (folder.getChildFile ("Songs"));
+        SetLists lists (folder.getChildFile ("Set lists"));
+        Song a;
+        for (auto* n : { "Alpha", "Beta", "Gamma" }) lib.save (n, a);
+        lists.save ({ "Gig", { "Alpha", "Beta", "Alpha" } });
+        lists.save ({ "Other", { "Gamma" } });
+
+        check (lib.rename ("Alpha", "Beta").failed() && lib.exists ("Alpha"), "a name that is taken is refused");
+        check (lib.rename ("Alpha", "First").wasOk() && ! lib.exists ("Alpha") && lib.exists ("First") && lib.read ("First")->getStringAttribute ("name") == "First", "renames a song");
+        check (lists.renameSong ("Alpha", "First") == juce::StringArray { "Gig" } && lists.read ("Gig")->songs == juce::StringArray { "First", "Beta", "First" }, "and in the set lists");
+        check (lists.containing ("Beta") == juce::StringArray { "Gig" } && lists.containing ("Gamma") == juce::StringArray { "Other" }, "knows which set lists have a song");
+        check (lib.rename ("Beta", "beta").wasOk() && lib.names().contains ("beta") && ! lib.names().contains ("Beta"), "only the spelling can change too");
+        check (lib.remove ("Gamma") && ! lib.exists ("Gamma") && ! lib.remove ("Gamma"), "deletes a song");
+        check (lists.remove ("Other") && ! lists.exists ("Other"), "and a set list");
+
+        // In the window, and with the song that is open
+        {
+            Song s; AudioHost host (s);
+            PatchLibrary sounds (temp.getChildFile ("manage-sounds"));
+            MainView view (s, host, sounds, lib, nullptr);
+            view.openSong ("First");
+            SongsView songsView (lib, lists);
+            songsView.openSong = [&] { return s.name; };
+            songsView.isInPlayingSet = [&] (const juce::String& n) { return view.setPlayer().isRunning() && view.setPlayer().list().songs.contains (n); };
+            songsView.onRenamed = [&] (const juce::String& from, const juce::String& to) { view.songRenamed (from, to); };
+            songsView.onDeleted = [&] (const juce::StringArray& gone) { view.songsDeleted (gone); };
+            songsView.select ({ "First" });
+            songsView.rename ("Opener");
+            check (s.name == "Opener" && lib.exists ("Opener") && lists.read ("Gig")->songs[0] == "Opener" && ! view.isEdited(), "renaming the open song keeps it open, unchanged");
+            songsView.select ({ "Opener" });
+            songsView.removeNow ({ "Opener" });
+            check (! lib.exists ("Opener") && s.name == "Opener" && view.isEdited(), "deleting it leaves it open, to be saved again");
+
+            lib.save ("Opener", s);
+            view.openSong ("Opener");
+            view.playSet (*lists.read ("Gig"), 0);
+            songsView.reload ({ "Opener" });
+            songsView.rename ("Elsewhere");
+            songsView.removeNow ({ "Opener" });
+            check (lib.exists ("Opener") && ! lib.exists ("Elsewhere"), "a song of the set that is playing stays as it is");
+            view.leaveSet();
+        }
+    }
+
+    section ("set lists");
+    {
+        constexpr int block = 256;
+        using M = juce::MidiMessage;
+        const auto folder = temp.getChildFile ("Set test");
+        SetLists lists (folder.getChildFile ("Set lists"));
+        check (lists.names().isEmpty() && lists.unusedName() == "Set 1", "none at first");
+        check (lists.save ({ "Friday", { "One", "Two" } }).wasOk() && lists.names() == juce::StringArray { "Friday" } && lists.unusedName() == "Set 1", "saves one");
+        check (lists.save ({ "Set 1", {} }).wasOk() && lists.unusedName() == "Set 2", "new ones get a free name");
+        auto read = lists.read ("Friday");
+        check (read && read->name == "Friday" && read->songs == juce::StringArray { "One", "Two" }, "reads it back");
+        check (lists.rename ("Friday", "Set 1").failed() && lists.rename ("Friday", "Saturday").wasOk() && lists.names() == juce::StringArray { "Saturday", "Set 1" }, "renames, but not onto another");
+        check (lists.remove ("Set 1") && lists.names().size() == 1 && ! lists.read ("Set 1"), "deletes");
+        check (lists.save ({ " / ", {} }).failed(), "a name needs letters");
+
+        // Songs to play: their layouts are named after them
+        SongLibrary songs (folder.getChildFile ("Songs"));
+        {
+            Song maker;
+            for (const auto& [name, count] : { std::pair<const char*, int> { "One", 2 }, { "Two", 3 }, { "Three", 1 } })
+            {
+                maker.clear();
+                maker.current().name = juce::String (name) + " 1";
+                for (int i = 2; i <= count; ++i) { auto* l = maker.addLayout(); l->name = juce::String (name) + " " + juce::String (i); maker.select (*l); }
+                check (songs.save (name, maker).wasOk(), juce::String ("saves ") + name);
+            }
+        }
+
+        Song song;
+        song.prepare (48000, block);
+        juce::AudioBuffer<float> out (2, block);
+        const auto run = [&] (std::vector<M> events, int blocks)
+        {
+            juce::MidiBuffer m;
+            for (auto& e : events) m.addEvent (e, 3);
+            float peak = 0.0f;
+            for (int i = 0; i < blocks; ++i) { song.render (out, m); m.clear(); peak = juce::jmax (peak, out.getMagnitude (0, block)); }
+            song.sync();
+            return peak;
+        };
+        const auto where = [&] { return song.name + ": " + song.current().name; };
+        {
+            SetPlayer set (song, songs);
+            juce::String problem;
+            const auto ready = [&] (int p) { for (int i = 0; i < 50 && ! set.isReady (p); ++i) set.work(); return set.isReady (p); };
+            const auto step = [&] (int d) { problem = {}; return set.step (d, problem); };
+            using Step = SetPlayer::Step;
+
+            check (set.start ({ "Gig", {} }).isNotEmpty() && ! set.isRunning(), "an empty set doesn't start");
+            check (set.start ({ "Gig", { "Gone", "One", "Missing", "Two", "Three", "Two" } }).contains ("Gone") && set.isRunning() && set.position() == 1 && where() == "One: One 1",
+                   "starts at the first song that can be read: " + where());
+            check (step (1) == Step::layout && where() == "One: One 2", "steps through the layouts");
+            check (ready (3) && ! set.isReady (2), "the next song is made ready while this one plays, passing over a missing one");
+            run ({ M::noteOn (1, 60, 0.8f) }, 20);
+            check (step (1) == Step::song && where() == "Two: Two 1" && problem.contains ("Missing") && set.position() == 3, "after the last layout, the next song, passing over a missing one: " + problem);
+            check (run ({}, 20) > 0.01f, "a key held across the change of song sounds on");
+            run ({ M::noteOff (1, 60) }, 400);
+            check (run ({}, 20) < 1.0e-3f, "until it is let go");
+            check (set.isReady (1), "the song just left is kept, to step back to");
+
+            check (ready (4), "and then the one after");
+            step (1); step (1);
+            check (where() == "Two: Two 3" && ! set.isAtEnd(), "its last layout");
+            auto t = juce::Time::getMillisecondCounterHiRes();
+            check (step (1) == Step::song && where() == "Three: Three 1", "the next song");
+            const auto readied = juce::Time::getMillisecondCounterHiRes() - t;
+            {
+                Song other;
+                other.prepare (48000, block);
+                const auto state = songs.read ("Two");
+                t = juce::Time::getMillisecondCounterHiRes();
+                check (state != nullptr && other.loadState (*state), "opens a song as usual");
+                const auto opened = juce::Time::getMillisecondCounterHiRes() - t;
+                std::cout << "switching to a song made ready: " << readied << " ms, opening one: " << opened << " ms" << std::endl;
+                check (readied < opened, "a song made ready is switched to sooner");
+            }
+
+            check (step (-1) == Step::song && where() == "Two: Two 3", "back steps into the last layout of the song before");
+            check (step (-1) == Step::layout && step (-1) == Step::layout && step (-1) == Step::song && where() == "One: One 2" && problem.contains ("Missing"), "and so on, back to the first");
+            check (step (-1) == Step::layout && step (-1) == Step::none && where() == "One: One 1", "which is where it ends");
+
+            // Changes are kept for the rest of the set, and only saved when asked
+            song.level.set (0.3f);
+            check (set.editedSongs() == juce::StringArray { "One" }, "a change is noticed");
+            step (1); step (1);
+            check (where() == "Two: Two 1" && set.editedSongs() == juce::StringArray { "One" }, "and remembered when the song is left");
+            song.keysLevel.set (0.4f);
+            step (1); step (1); step (1);
+            check (where() == "Three: Three 1" && set.editedSongs() == juce::StringArray { "One", "Two" }, "a second song changed");
+            check (ready (5) && step (1) == Step::song && where() == "Two: Two 1" && std::abs (song.keysLevel.get() - 0.4f) < 1.0e-6f, "a song twice in the set has its changes the second time too");
+            check (set.jump (1).isEmpty() && where() == "One: One 1" && std::abs (song.level.get() - 0.3f) < 1.0e-6f, "and a song far back gets them again");
+            const auto file = songs.read ("One");
+            check (file != nullptr && ! file->hasAttribute ("level"), "its file is as it was");
+
+            const auto session = set.saveState();
+            {
+                SetPlayer again (song, songs);
+                again.restoreState (*session);
+                check (again.isRunning() && again.position() == 1 && again.list().songs.size() == 6 && again.editedSongs() == juce::StringArray { "One", "Two" }, "a set and its changes come back with the session");
+            }
+            check (set.saveEdits().wasOk() && set.editedSongs().isEmpty(), "saves the changes");
+            const auto saved = songs.read ("Two");
+            check (songs.read ("One")->hasAttribute ("level") && saved != nullptr && saved->hasAttribute ("keysLevel") && saved->getStringAttribute ("name") == "Two", "to their files");
+
+            // The set list changed while it plays
+            set.update ({ "Gig", { "Three", "Two", "One" } });
+            check (set.position() == 2 && where() == "One: One 1", "the song playing is found again");
+            check (step (-1) == Step::song && where() == "Two: Two 3", "and steps follow the new order");
+            set.update ({ "Gig", { "Three" } });
+            check (set.list().songs == juce::StringArray { "Three", "Two" } && set.position() == 1, "the song playing stays in it");
+            set.renamed ("Gig", "Show");
+            check (set.list().name == "Show", "renamed");
+
+            // Too much to keep in memory
+            set.start ({ "Small", { "One", "Two", "Three" } });
+            set.budget = 5;
+            check (ready (1), "two songs of two and three sounds fit");
+            step (1); step (1);
+            check (where() == "Two: Two 1" && set.isReady (0), "the one left is kept while it fits");
+            check (ready (2) && ! set.isReady (0), "but gives way to the next");
+            set.start ({ "Small", { "Two", "One" } });
+            set.budget = 4;
+            check (! ready (1), "a song that doesn't fit isn't readied");
+            step (1); step (1);
+            check (step (1) == Step::song && where() == "One: One 1", "it opens when stepped to");
+            step (1);
+            check (set.isAtEnd() && step (1) == Step::none, "and the set ends with its last layout");
+
+            set.stop();
+            check (! set.isRunning() && where() == "One: One 2", "stopping leaves the song playing");
+            check (step (1) == Step::none && step (-1) == Step::layout && step (-1) == Step::none && where() == "One: One 1", "out of a set, steps stay in the song");
+        }
+        run ({}, 1000); // longer than an echo may ring
+        check (song.numLoaded() == 2, "nothing is left behind: " + juce::String (song.numLoaded()));
+
+        // From the window, the keys and a pedal
+        {
+            Song s; AudioHost host (s);
+            PatchLibrary sounds (temp.getChildFile ("set-sounds"));
+            MainView view (s, host, sounds, songs, nullptr);
+            view.setSize (1280, 800);
+            const auto turn = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+            view.playSet ({ "Gig", { "One", "Two" } }, 0);
+            turn (50);
+            check (view.setPlayer().isRunning() && s.name == "One", "a set starts");
+            view.keyPressed (juce::KeyPress (juce::KeyPress::pageDownKey));
+            view.keyPressed (juce::KeyPress (juce::KeyPress::pageDownKey));
+            check (s.name == "Two" && s.current().name == "Two 1", "Page Down steps through layouts and songs");
+            view.keyPressed (juce::KeyPress (juce::KeyPress::pageUpKey));
+            check (s.name == "One" && s.current().name == "One 2", "Page Up steps back");
+
+            auto& next = view.stepParam (1);
+            next.learn (Param::codeOf (1, 80));
+            for (int v : { 127, 0 }) host.noteMoved (M::controllerEvent (1, 80, v));
+            turn (60);
+            check (s.name == "Two" && s.current().name == "Two 1", "a pedal steps once for each press");
+            next.learned.isLatching = true;
+            for (int v : { 127, 0 }) { host.noteMoved (M::controllerEvent (1, 80, v)); turn (60); }
+            check (s.current().name == "Two 3", "or for each change, if it says itself whether it is down");
+
+            for (int i = 0; i < 4; ++i) { if (i > 0) juce::Thread::sleep (400); view.tapTempo(); }
+            check (std::abs (s.tempo.natural() - 150.0f) <= 4.0f, "tapped at 150 beats a minute: " + s.tempo.text());
+
+            auto* arp = view.selectedPart().chain.arpeggiator();
+            view.show (*arp);
+            turn (600); // the strip looks a few times a second for what has gone
+            {
+                const ModulePanel* shown = nullptr;
+                std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+                {
+                    for (auto* x : c.getChildren()) { if (auto* p = dynamic_cast<ModulePanel*> (x)) shown = p; find (*x); }
+                };
+                find (view);
+                check (shown != nullptr && &shown->shows() == arp, "the arpeggiator's panel stays open");
+            }
+            arp->enabled = true;
+            arp->param ("mode").set (1.0f);
+            for (int i = 0; i < 3; ++i) view.keyPressed (juce::KeyPress (juce::KeyPress::rightKey));
+            check (arp->enabled && arp->param ("mode").get() == 1.0f, "the arpeggiator stays while trying other sounds");
+
+            s.level.set (0.7f);
+            view.leaveSet();
+            turn (50);
+            check (view.setPlayer().isRunning(), "leaving a set with changes asks first");
+            juce::ModalComponentManager::getInstance()->cancelAllModalComponents();
+            turn (50);
+            check (view.setPlayer().isRunning(), "and cancelling stays in it");
+            view.setPlayer().stop();
+            view.saveSession();
+        }
     }
 
     section ("songs and layouts");
@@ -3323,14 +5113,33 @@ int main (int argc, char** argv)
                     if (! std::isfinite (x.getMagnitude (0, block))) finite = false;
                 }
             });
-            juce::Random r (2);
+            juce::Random r (2), sets (3);
+            std::unique_ptr<Song::Spare> spare;
             int mostLoaded = 0;
             for (int i = 0; i < 300; ++i)
             {
                 s.sync();
                 // Replaced layouts ring out first, but here they are replaced far faster than by any player
                 mostLoaded = juce::jmax (mostLoaded, s.numLoaded());
-                for (int wait = 0; s.numLoaded() > 12 && wait < 2000; ++wait) { juce::Thread::sleep (5); s.sync(); }
+                for (int wait = 0; s.numLoaded() > 18 && wait < 2000; ++wait) { juce::Thread::sleep (5); s.sync(); }
+                // Arpeggiators and the tempo, changed while they play
+                if (auto* arp = s.current().keysplit.parts()[0]->chain.arpeggiator(); sets.nextInt (3) == 0)
+                {
+                    arp->enabled = sets.nextBool();
+                    arp->param (sets.nextBool() ? "rate" : "mode").set (sets.nextFloat());
+                    arp->param ("hold").set (sets.nextBool() ? 1.0f : 0.0f);
+                    s.tempo.set (sets.nextFloat());
+                    s.click.set (sets.nextBool() ? 1.0f : 0.0f);
+                }
+                // Another song made ready, a layout at a time, and switched to, as in a set
+                if (spare == nullptr && sets.nextInt (8) == 0) spare = s.spare (*s.saveState());
+                else if (spare != nullptr && ! spare->isReady())   s.build (*spare);
+                else if (spare != nullptr && sets.nextInt (4) == 0)
+                {
+                    auto old = s.switchTo (std::move (spare), sets.nextInt (3));
+                    check (old != nullptr, "switches to a song made ready");
+                    if (sets.nextBool()) spare = std::move (old);
+                }
                 auto& c = s.current();
                 switch (r.nextInt (4))
                 {
@@ -3392,6 +5201,7 @@ int main (int argc, char** argv)
                 check (s.indexOf (s.current()) >= 0, "the current layout is always in the song");
                 juce::Thread::sleep (2);
             }
+            spare = nullptr;
             stop = true;
             audio.join();
             s.crew = nullptr;

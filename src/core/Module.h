@@ -17,7 +17,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope, picture, drawbars };
+    enum class Type { none, curve, envelope, picture, drawbars, arpeggio }; // arpeggio: the arpeggiator's own grid
 
     Type type = Type::none;
 
@@ -79,7 +79,7 @@ public:
     virtual juce::String status() const { return {}; }
 
     /** What would put that right, where one press can do it. */
-    enum class Remedy { none, addVoice, inputsLive, getSamples };
+    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin };
     virtual Remedy remedy() const { return Remedy::none; }
 
     /** Whether it makes sound, or is about to, without a key being held. Audio thread. */
@@ -100,6 +100,15 @@ public:
     /** Switching is crossfaded on the audio thread, so it never clicks. */
     std::atomic<bool> enabled { true };
 
+    /** What switches it on and off from the player's keyboard or a pedal: only what it learned, as the
+        switch itself is the one above. Each press switches; one learned as "on while down" holds it on. */
+    Param onOff { Param::toggle ("onOff", "Switch on or off", false) };
+
+    /** The song's tempo, and where it is in beats (below 0 without a song), for effects that keep
+        time. Set by the chain before each block; panels read the tempo too. */
+    struct Clock { std::atomic<double> tempo { 120.0 }, beat { -1.0 }; };
+    Clock clock;
+
     /** Goes up whenever a setting changes, so that a sound that is asleep can tell. */
     juce::uint32 changeCount() const noexcept { return changes.load (std::memory_order_acquire); }
 
@@ -111,7 +120,18 @@ public:
     /** What the player's keyboard controls is replaced too, or with the second argument only if something
         is said about that, as for a sound that is chosen for a part that has been set up already. */
     void loadState (const juce::XmlElement&, bool keepsLearned = false);
-    void forgetLearned() { for (auto* p : paramList) p->forget(); }
+    void forgetLearned()
+    {
+        for (auto* p : paramList) p->forget();
+        for (auto* p : extraParams()) p->forget();
+        onOff.forget();
+    }
+
+    /** Settings that come and go, such as those of a plugin. They are saved by whoever has them. Message thread. */
+    virtual std::vector<Param*> extraParams() const { return {}; }
+
+    /** As shown to the player: a plugin goes by its own name. */
+    virtual juce::String displayName() const { return info.name; }
 
     // juce::AudioProcessor
     const juce::String getName() const override             { return info.name; }

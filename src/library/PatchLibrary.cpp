@@ -7,6 +7,7 @@
 #include "../instruments/ObxfModule.h"
 #include "../instruments/OrganModule.h"
 #include "../instruments/PlayerModule.h"
+#include "../instruments/PluginModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/Samples.h"
 #include "../instruments/VocoderModule.h"
@@ -74,6 +75,7 @@ juce::String instrumentIn (const juce::XmlElement& chain)
         if (m->getStringAttribute ("id") == "organ")   return PatchLibrary::organName;
         if (m->getStringAttribute ("id") == "clav")    return PatchLibrary::clavName;
         if (m->getStringAttribute ("id") == "wave")    return PatchLibrary::waveName;
+        if (m->getStringAttribute ("id") == "plugin")  return m->getStringAttribute ("plugin");
         if (m->getStringAttribute ("id") == "player")  return PatchLibrary::playerName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
         if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
@@ -180,6 +182,7 @@ void PatchLibrary::rescan()
     }
 
     instrumentNames.clear();
+    pluginNames.clear();
     for (const auto& s : sampledSounds())
         if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
     instrumentNames.add (clavName);
@@ -190,6 +193,17 @@ void PatchLibrary::rescan()
     instrumentNames.add (fmName);
     instrumentNames.add (playerName);
     instrumentNames.add (vocoderName);
+    for (const auto& d : juce::SharedResourcePointer<PluginList>()->instruments())
+    {
+        Entry e { d.name, pluginCategory };
+        if (instrumentNames.contains (e.name)) e.name << " (" << (d.manufacturerName.isEmpty() ? juce::String ("plugin") : d.manufacturerName) << ")";
+        for (int n = 2; instrumentNames.contains (e.name); ++n) e.name = d.name + " (" + juce::String (n) + ")";
+        e.instrument = e.name;
+        e.plugin = PluginList::identify (d);
+        instrumentNames.add (e.name);
+        pluginNames.add (e.name);
+        list.push_back (std::move (e));
+    }
 
     std::stable_sort (list.begin(), list.end(), [] (const Entry& a, const Entry& b)
     {
@@ -223,6 +237,13 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
     if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
+}
+
+int PatchLibrary::indexOfPlugin (const juce::PluginDescription& d) const
+{
+    const auto id = PluginList::identify (d);
+    for (size_t i = 0; i < list.size(); ++i) if (list[i].plugin == id && ! list[i].isUser()) return (int) i;
+    return -1;
 }
 
 bool PatchLibrary::load (int index, Chain& chain) const
@@ -294,6 +315,19 @@ bool PatchLibrary::load (int index, Chain& chain) const
         m.apply (waveSounds()[(size_t) e.wave].settings);
         m.enabled = true;
         chain.use (m);
+        return true;
+    }
+
+    if (e.plugin.isNotEmpty())
+    {
+        const auto* d = juce::SharedResourcePointer<PluginList>()->find (e.plugin);
+        if (d == nullptr) return false;
+        auto& m = chain.plugin();
+        const auto plugin = *d; // the list may change
+        if (m.pluginName() != plugin.name || ! m.isRunning()) m.choose (plugin);
+        m.enabled = true;
+        chain.use (m);
+        m.openWindow(); // where it is played with, in the way its makers meant
         return true;
     }
 

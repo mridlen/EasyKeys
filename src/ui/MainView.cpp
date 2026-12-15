@@ -1,21 +1,30 @@
 #include "MainView.h"
 #include "../instruments/ObxfModule.h"
+#include "../instruments/PluginModule.h"
 #include "../instruments/Samples.h"
+#include "../effects/Arpeggiator.h"
 
 namespace ek
 {
 
 MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertiesFile* s)
-    : song (k), host (h), library (l), songs (sl), settings (s), topBar (h, k.level), browser (l), layouts (k), tabs (k), keyboard (h, k),
+    : song (k), host (h), library (l), songs (sl), settings (s), setLists (sl.where().getSiblingFile ("Set lists")), sets (k, sl),
+      topBar (h, k.level, record), browser (l), layouts (k, backStep, nextStep, tap), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
                          [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } }),
-      partMixer (k, h), mixer (k), trackBar (k.track),
+      partMixer (k, h), mixer (k), trackBar (k.track, playTrack), notesView (k),
       learnView (surface, [this] (int code, const Param& except)
       {
           juce::StringArray names;
           const auto look = [&] (const Param& p) { if (&p != &except && p.learned.code == code) names.add (p.spec.name); };
           song.forEachControl (look);
           look (host.mainVolume);
+          look (backStep);
+          look (nextStep);
+          look (tap);
+          look (record);
+          look (playTrack);
+          song.forEachModule ([&] (Module& m) { if (&m.onOff != &except && m.onOff.learned.code == code) names.add (m.displayName() + " on or off"); });
           return names;
       })
 {
@@ -29,6 +38,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     surface.addChildComponent (splitView);
     surface.addChildComponent (partMixer);
     surface.addChildComponent (mixer);
+    surface.addChildComponent (notesView);
     surface.addChildComponent (trackBar);
     surface.addChildComponent (learnView);
     surface.addMouseListener (&rightClicks, true);
@@ -38,24 +48,38 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     browser.onChoose = [this] (int i) { loadSound (i); };
     browser.onInstrument = [this] (const juce::String& name) { playInstrument (name); };
     browser.onDownload = [this] { showSamplePacks(); };
+    browser.onPlugins = [this] { pickPlugin (true, [this] (const juce::PluginDescription& d) { playPlugin (d); }); };
+    plugins->addChangeListener (this);
     downloads.onInstalled = [this] { samplePacksChanged(); };
     browser.onImport = [this] { importCartridges(); };
     browser.onDone = [this] { keyboard.takeFocus(); };
     topBar.onStep = [this] (int d) { step (d); };
     topBar.onSave = [this] { chooseWhatToSave(); };
+    topBar.onRecord = [this] { toggleRecording(); };
+    topBar.onRecordMenu = [this] { showRecordMenu(); };
     topBar.onCredits = [this] { showCredits(); };
     topBar.onAudioSettings = [this] { showAudioSettings(); };
     layouts.onSelect = [this] (Layout& l) { selectLayout (song.indexOf (l)); };
     layouts.onAction = [this] (LayoutBar::Action a) { layoutAction (a); };
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
+    layouts.onStep = [this] (int d) { stepThrough (d); };
+    layouts.onTap = [this] { tapTempo(); };
+    layouts.onTempo = [this] (juce::Component& button)
+    {
+        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo(); }, [this] { saveSession(); });
+        juce::CallOutBox::launchAsynchronously (std::move (box), surface.getLocalArea (&button, button.getLocalBounds()), &surface);
+    };
     layouts.onMixer = [this] { showScreen (screen == Screen::mixer ? Screen::sound : Screen::mixer); };
+    layouts.onNotes = [this] { showScreen (screen == Screen::notes ? Screen::sound : Screen::notes); };
+    notesView.onEdited = [this] { layouts.setEdited (song.saveState()->toString() != cleanSong); keyboard.takeFocus(); };
+    notesView.onSizeChanged = [this] { if (settings != nullptr) settings->setValue ("notesSize", notesView.textSize()); };
     mixer.onAdd = [this] (AudioInput::Kind kind) { if (auto* in = addInput (kind)) edit (*in); };
     mixer.onEdit = [this] (AudioInput& in) { edit (in); };
     mixer.onRemove = [this] (AudioInput& in) { removeInput (in); };
     mixer.onAddTrack = trackBar.onChoose = [this] { chooseTrack(); };
     trackBar.onRemove = [this] { setTrack ({}); };
     topBar.onInputs = [this] { song.inputsLive = ! song.inputsLive; };
-    tabs.onSelect = [this] (Part& p) { select (p); if (screen == Screen::mixer) showSplit (false); };
+    tabs.onSelect = [this] (Part& p) { select (p); if (screen == Screen::mixer || screen == Screen::notes) showSplit (false); };
     tabs.onAdd = [this] (PartTabs::NewPart where) { addPart (where); };
     tabs.onDivide = [this] (int pieces) { dividePart (pieces); };
     tabs.onToggleSplit = [this] { showSplit (screen != Screen::keysplit); };
@@ -81,13 +105,23 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     follower = std::make_unique<Follower> ([this]
     {
         if (song.sync()) layoutsChanged();
+        layouts.showBeat (song.beatNow());
+
+        // Recording along with the backing track: what it started, it stops
+        const auto plays = song.track.isPlaying();
+        if (recordWithTrack && plays && ! trackWasPlaying && ! host.recorder.isRecording()) { toggleRecording(); startedByTrack = host.recorder.isRecording(); }
+        if (! plays && trackWasPlaying && startedByTrack) { if (host.recorder.isRecording()) toggleRecording(); startedByTrack = false; }
+        trackWasPlaying = plays;
+        if (const auto p = host.recorder.problem(); p != recordProblem) { recordProblem = p; if (p.isNotEmpty()) topBar.setProblem (p); }
         topBar.showInputs (! song.inputs().empty(), song.inputsLive);
     });
     controllers = std::make_unique<Follower> ([this] { followControllers(); }, 100);
+    readier = std::make_unique<Follower> ([this] { sets.work(); }, 40); // a layout at a time, between other things
 }
 
 MainView::~MainView()
 {
+    readier = nullptr;
     controllers = nullptr;
     follower = nullptr;
     surface.removeMouseListener (&rightClicks);
@@ -95,6 +129,11 @@ MainView::~MainView()
     delete audioDialog.getComponent();
     delete creditsDialog.getComponent();
     delete packsDialog.getComponent();
+    delete pluginsDialog.getComponent();
+    delete pickerDialog.getComponent();
+    delete setsDialog.getComponent();
+    delete songsDialog.getComponent();
+    plugins->removeChangeListener (this);
     dialog = nullptr;
     setLookAndFeel (nullptr);
     juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
@@ -128,6 +167,7 @@ void MainView::resized()
     splitView.setBounds (r);
     partMixer.setBounds (r);
     mixer.setBounds (r);
+    notesView.setBounds (r);
     browser.setBounds (r.removeFromLeft (240));
     if (inputPanel) inputPanel->setBounds (browser.getBounds());
     r.removeFromLeft (10);
@@ -142,6 +182,13 @@ void MainView::show (Module& m, int page)
     if (auto* player = dynamic_cast<PlayerModule*> (&m))
     {
         auto p = std::make_unique<PlayerPanel> (*player);
+        p->onDone = [this] { keyboard.takeFocus(); };
+        panel = std::move (p);
+    }
+    else if (auto* plugin = dynamic_cast<PluginModule*> (&m))
+    {
+        auto p = std::make_unique<PluginPanel> (*plugin);
+        p->onRemedy = [this] (Module::Remedy r) { putRight (r); };
         p->onDone = [this] { keyboard.takeFocus(); };
         panel = std::move (p);
     }
@@ -165,7 +212,9 @@ void MainView::select (Part& p)
     if (changed || strip == nullptr || ! strip->isCurrent())
     {
         strip = std::make_unique<ChainStrip> (p.chain);
+        strip->onLearn = [this] (juce::Component& c) { learnView.open (&c); topBar.showLearning (true); };
         strip->onSelect = [this] (Module& m) { show (m); };
+        strip->onPickPlugin = [this] (ChainStrip::PluginChosen c) { pickPlugin (false, std::move (c)); };
         surface.addChildComponent (*strip);
         strip->setVisible (screen == Screen::sound);
         show (p.chain.instrument());
@@ -180,6 +229,10 @@ void MainView::showScreen (Screen s)
     splitView.setVisible (screen == Screen::keysplit);
     partMixer.setVisible (screen == Screen::parts);
     mixer.setVisible (screen == Screen::mixer);
+    if (screen != Screen::notes) notesView.setEditing (false);
+    notesView.update();
+    notesView.setVisible (screen == Screen::notes);
+    layouts.setNotesShown (screen == Screen::notes);
     if (screen != Screen::sound && input != nullptr) select (*part); // which also leaves the input
     if (strip) strip->setVisible (sound);
     if (panel) panel->setVisible (sound);
@@ -199,6 +252,7 @@ void MainView::putRight (Module::Remedy r)
 {
     if (r == Module::Remedy::inputsLive) song.inputsLive = true;
     if (r == Module::Remedy::getSamples) return showSamplePacks();
+    if (r == Module::Remedy::findPlugin) return showPlugins();
     if (r != Module::Remedy::addVoice) return;
     // Muted, so that only the vocoder is heard. It listens all the same.
     if (auto* in = addInput (AudioInput::Kind::voice)) in->param ("mute").set (1.0f);
@@ -223,7 +277,9 @@ void MainView::edit (AudioInput& in)
     inputPanel->onMixer = [this] { later ([] (MainView& v) { v.showScreen (Screen::mixer); }); };
     surface.addAndMakeVisible (*inputPanel);
     strip = std::make_unique<ChainStrip> (in.chain);
+    strip->onLearn = [this] (juce::Component& c) { learnView.open (&c); topBar.showLearning (true); };
     strip->onSelect = [this] (Module& m) { show (m); };
+    strip->onPickPlugin = [this] (ChainStrip::PluginChosen c) { pickPlugin (false, std::move (c)); };
     surface.addAndMakeVisible (*strip);
     show (in.chain.instrument());
     showScreen (Screen::sound);
@@ -271,6 +327,7 @@ void MainView::refreshNames()
     splitView.update (part);
     partMixer.update (part);
     mixer.update();
+    notesView.update();
 }
 
 void MainView::showName()
@@ -402,10 +459,24 @@ void MainView::showSongMenu (juce::Component& button)
     juce::PopupMenu m, open;
     for (int i = 0; i < menuSongs.size(); ++i)
         open.addItem (100 + i, menuSongs[i], true, menuSongs[i] == juce::File::createLegalFileName (song.name));
+    if (sets.isRunning())
+    {
+        const auto& list = sets.list();
+        m.addSectionHeader (list.name);
+        for (int i = 0; i < list.songs.size(); ++i)
+            m.addItem (setItem + i, juce::String (i + 1) + ".  " + list.songs[i], i != sets.position(), i == sets.position());
+        m.addItem (5, "Leave the set");
+        m.addSeparator();
+    }
     m.addItem (1, "New song");
     m.addSubMenu ("Open", open, ! menuSongs.isEmpty());
     m.addSeparator();
     m.addItem (2, "Save song...");
+    m.addItem (8, "Songs...");
+    m.addItem (4, "Set lists...");
+    m.addSeparator();
+    m.addItem (6, "Export this song...");
+    m.addItem (7, "Import songs...");
     m.addSeparator();
     m.addItem (3, song.track.exists() ? "Change backing track..." : "Add backing track...");
     juce::Component::SafePointer<MainView> self (this);
@@ -414,8 +485,126 @@ void MainView::showSongMenu (juce::Component& button)
         if (self == nullptr || r == 0) return;
         if (r == 2) return self->askToSave (Saving::song);
         if (r == 3) return self->chooseTrack();
+        if (r == 4) return self->showSetLists();
+        if (r == 5) return self->leaveSet();
+        if (r == 6) return self->exportThisSong();
+        if (r == 8) return self->showSongs();
+        if (r == 7) return self->chooseImport();
+        if (r >= setItem) return self->playSet (self->sets.list(), r - setItem);
         const auto name = r >= 100 ? self->menuSongs[r - 100] : juce::String();
-        self->offerToSave ([self, name] { if (self != nullptr) self->openSong (name); });
+        const auto open = [self, name] { if (self != nullptr) self->openSong (name); };
+        if (self->sets.isRunning()) self->leaveSet (open); // which asks about this one too
+        else                        self->offerToSave (open);
+    });
+}
+
+//==============================================================================
+juce::File MainView::backingTracksFolder() const { return songs.where().getSiblingFile ("Backing tracks"); }
+
+void MainView::exportThisSong()
+{
+    // As it is now, edits and all
+    const auto name = song.name.isEmpty() ? juce::String ("Untitled song") : song.name;
+    std::vector<std::pair<juce::String, std::unique_ptr<juce::XmlElement>>> list;
+    list.emplace_back (name, song.saveState());
+    exportSongs (std::move (list), std::nullopt, name);
+}
+
+void MainView::exportSet (const SetList& s)
+{
+    std::vector<std::pair<juce::String, std::unique_ptr<juce::XmlElement>>> list;
+    for (const auto& name : s.songs)
+    {
+        // A song of the playing set that has been changed goes as it is now
+        auto xml = sets.isRunning() && sets.list().name == s.name && name == song.name ? song.saveState() : songs.read (name);
+        if (std::none_of (list.begin(), list.end(), [&] (auto& p) { return p.first == name; })) list.emplace_back (name, std::move (xml));
+    }
+    exportSongs (std::move (list), s, s.name);
+}
+
+void MainView::exportSongs (std::vector<std::pair<juce::String, std::unique_ptr<juce::XmlElement>>> list, std::optional<SetList> set, juce::String suggested)
+{
+    const auto start = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile (juce::File::createLegalFileName (suggested) + SongPack::extension);
+    chooser = std::make_unique<juce::FileChooser> ("Export to", start, juce::String ("*") + SongPack::extension);
+    auto shared = std::make_shared<decltype (list)> (std::move (list));
+    juce::Component::SafePointer<MainView> self (this);
+    chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [self, shared, set] (const juce::FileChooser& c)
+    {
+        auto to = c.getResult();
+        if (self == nullptr || to == juce::File()) return;
+        if (! to.hasFileExtension (SongPack::extension)) to = to.withFileExtension (SongPack::extension);
+        self->topBar.setProblem ("Exporting...");
+        // Backing tracks can be large, so it is written in the background
+        juce::Thread::launch ([self, shared, set, to]
+        {
+            juce::StringArray leftOut;
+            const auto r = SongPack::write (to, *shared, set ? &*set : nullptr, leftOut);
+            juce::MessageManager::callAsync ([self, r, leftOut, to]
+            {
+                if (self == nullptr) return;
+                self->topBar.setProblem ({});
+                if (r.failed()) return juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Can't export", r.getErrorMessage());
+                juce::String text = "Saved as " + to.getFileName() + ". Open it with Import songs... in the song menu.";
+                if (! leftOut.isEmpty()) text << "\n\nLeft out: " << leftOut.joinIntoString (", ") << ".";
+                juce::AlertWindow::showMessageBoxAsync (leftOut.isEmpty() ? juce::MessageBoxIconType::InfoIcon : juce::MessageBoxIconType::WarningIcon, "Exported", text);
+            });
+        });
+    });
+}
+
+void MainView::chooseImport()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Import songs", juce::File::getSpecialLocation (juce::File::userHomeDirectory), juce::String ("*") + SongPack::extension);
+    juce::Component::SafePointer<MainView> self (this);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [self] (const juce::FileChooser& c)
+    {
+        if (self != nullptr && c.getResult().existsAsFile()) self->importPack (c.getResult());
+    });
+}
+
+void MainView::importPack (const juce::File& file, std::function<void (juce::StringArray)> done)
+{
+    juce::String problem;
+    std::shared_ptr<SongPack> pack (SongPack::open (file, problem));
+    if (pack == nullptr) return juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Can't import", problem);
+
+    juce::Component::SafePointer<MainView> self (this);
+    const auto install = [self, pack, done] (bool replace)
+    {
+        if (self == nullptr) return;
+        juce::StringArray added;
+        const auto r = pack->install (self->songs, self->setLists, self->backingTracksFolder(), replace, added);
+        if (r.failed()) return juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Can't import", r.getErrorMessage());
+
+        // What it uses that isn't here
+        juce::String text = "Added " + added.joinIntoString (", ") + ".";
+        const auto packs = pack->missingPacks();
+        if (! packs.isEmpty()) text << "\n\nIt uses sample packs that aren't on this computer: " << packs.joinIntoString (", ") << ". They can be downloaded now.";
+        juce::StringArray plugins;
+        std::vector<juce::PluginDescription> known = self->plugins->instruments();
+        for (auto& e : self->plugins->effects()) known.push_back (e);
+        for (const auto& p : pack->pluginsUsed())
+            if (std::none_of (known.begin(), known.end(), [&] (auto& d) { return d.name == p; })) plugins.add (p);
+        if (! plugins.isEmpty()) text << "\n\nIt uses plugins that EasyKeys hasn't found here: " << plugins.joinIntoString (", ") << ".";
+        if (done) done (added);
+        if (packs.isEmpty())
+            return juce::AlertWindow::showMessageBoxAsync (plugins.isEmpty() ? juce::MessageBoxIconType::InfoIcon : juce::MessageBoxIconType::WarningIcon, "Imported", text);
+        auto o = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::WarningIcon).withTitle ("Imported").withMessage (text)
+                     .withButton ("Get sample packs", 1).withButton ("Later", 0).withAssociatedComponent (self.getComponent());
+        juce::AlertWindow::showAsync (o, [self] (int result) { if (self != nullptr && result == 1) self->showSamplePacks(); });
+    };
+
+    const auto clashes = pack->clashes (songs, setLists);
+    if (clashes.isEmpty()) return install (false);
+    auto options = juce::MessageBoxOptions().withIconType (juce::MessageBoxIconType::QuestionIcon).withTitle ("Some names are taken")
+                       .withMessage ("You have " + juce::String (clashes.size() == 1 ? "one" : "some") + " with the same name already: " + clashes.joinIntoString (", ")
+                                     + ".\n\nReplace yours, or keep both, with a number added to the names of the new ones?")
+                       .withButton ("Replace", 1).withButton ("Keep both", 2).withButton ("Cancel", 0).withAssociatedComponent (this);
+    juce::AlertWindow::showAsync (options, [install] (int result)
+    {
+        if (result == 1) install (true);
+        else if (result == 2) install (false);
     });
 }
 
@@ -443,6 +632,234 @@ void MainView::openSong (const juce::String& name)
     keyboard.takeFocus();
 }
 
+//==============================================================================
+juce::File MainView::recordingsFolder() const { return songs.where().getSiblingFile ("Recordings"); }
+
+juce::File MainView::recordingFile (const juce::String& suffix) const
+{
+    const auto name = juce::File::createLegalFileName (song.name.isEmpty() ? juce::String ("Untitled song") : song.name);
+    const auto when = juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H.%M");
+    return recordingsFolder().getChildFile (name + " " + when + suffix + ".flac").getNonexistentSibling (true);
+}
+
+void MainView::toggleRecording()
+{
+    auto& r = host.recorder;
+    if (r.isRecording()) { r.stop(); startedByTrack = false; return; }
+    if (! r.start (recordingFile()))
+        juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Can't record", r.problem());
+}
+
+void MainView::showRecordMenu()
+{
+    auto& r = host.recorder;
+    juce::PopupMenu m;
+    m.addItem ("Record with the backing track", true, recordWithTrack, [this] { setRecordWithTrack (! recordWithTrack); });
+    juce::PopupMenu keep;
+    for (const auto minutes : { 0, 1, 2, 5, 10 })
+        keep.addItem (minutes == 0 ? juce::String ("Not at all") : juce::String (minutes) + (minutes == 1 ? " minute" : " minutes") + ", using "
+                          + juce::String (juce::roundToInt (minutes * 60.0 * 48000.0 * 6.0 / 1.0e6)) + " MB",
+                      true, r.keepsMinutes() == minutes, [this, minutes] { host.recorder.keepLast (minutes); saveSession(); });
+    m.addSubMenu ("Keep the last minutes", keep);
+    const auto kept = (int) r.keptSeconds();
+    if (r.keepsMinutes() > 0)
+        m.addItem (r.isSaving() ? juce::String ("Saving...")
+                                : kept < 1 ? juce::String ("Save the last minutes (nothing yet)")
+                                           : "Save the last " + juce::String (kept / 60) + ":" + juce::String (kept % 60).paddedLeft ('0', 2),
+                   kept >= 1 && ! r.isSaving(), false, [this]
+                   {
+                       if (! host.recorder.saveKept (recordingFile (" (kept)")))
+                           juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Can't save", "There is nothing kept to save yet.");
+                   });
+    m.addSeparator();
+    m.addItem ("Open the Recordings folder", [this]
+    {
+        recordingsFolder().createDirectory();
+        recordingsFolder().startAsProcess();
+    });
+    if (const auto p = r.problem(); p.isNotEmpty()) { m.addSeparator(); m.addItem (p, false, false, nullptr); }
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (topBar.recordMenuButton()));
+}
+
+void MainView::tapTempo()
+{
+    const auto now = juce::Time::getMillisecondCounterHiRes();
+    if (! taps.empty() && now - taps.back() > 2000.0) taps.clear(); // a pause starts again
+    taps.push_back (now);
+    if (taps.size() > 6) taps.erase (taps.begin());
+    if (taps.size() < 3) return;
+    const auto each = (taps.back() - taps.front()) / (double) (taps.size() - 1);
+    const auto bpm = juce::jlimit (40.0, 240.0, 60000.0 / each);
+    song.tempo.set ((float) ((bpm - 40.0) / 200.0));
+    layouts.showBeat (song.beatNow());
+}
+
+void MainView::stepThrough (int direction)
+{
+    if (song.sync()) layoutsChanged(); // a program change may have come just before
+    juce::String problem;
+    const auto moved = sets.step (direction, problem);
+    if (moved == SetPlayer::Step::song)        songSwitched();
+    else if (moved == SetPlayer::Step::layout) layoutsChanged();
+    showSetPosition();
+    if (problem.isNotEmpty()) topBar.setProblem (problem);
+}
+
+void MainView::songSwitched()
+{
+    leaveInput();
+    layoutsChanged();
+    cleanSong = sets.cleanState();
+    layouts.setEdited (song.saveState()->toString() != cleanSong);
+    notesView.update();
+    showSetPosition();
+    topBar.setProblem ({});
+    openInputs();
+    keyboard.takeFocus();
+}
+
+void MainView::showSetPosition()
+{
+    const auto running = sets.isRunning();
+    layouts.showSet (running ? sets.position() : -1, running ? sets.list().songs.size() : 0);
+    if (auto* v = setsDialog != nullptr ? dynamic_cast<SetListsView*> (setsDialog->getContentComponent()) : nullptr)
+        v->showPlaying (running ? sets.list().name : juce::String(), sets.position());
+}
+
+void MainView::playSet (const SetList& list, int position)
+{
+    if (sets.isRunning() && sets.list().name == list.name)
+    {
+        sets.update (list);
+        if (position == sets.position()) return showSetPosition();
+        if (const auto why = sets.jump (position); why.isNotEmpty()) return topBar.setProblem (why);
+        return songSwitched();
+    }
+    juce::Component::SafePointer<MainView> self (this);
+    const auto start = [self, list, position]
+    {
+        if (self == nullptr) return;
+        const auto why = self->sets.start (list, position);
+        if (self->sets.isRunning()) self->songSwitched();
+        else                        self->showSetPosition();
+        self->topBar.setProblem (why);
+    };
+    if (sets.isRunning()) leaveSet (start);
+    else                  offerToSave (start);
+}
+
+void MainView::leaveSet (std::function<void()> then)
+{
+    juce::Component::SafePointer<MainView> self (this);
+    const auto finish = [self, then]
+    {
+        if (self == nullptr) return;
+        self->sets.stop();
+        self->showSetPosition();
+        if (then) then();
+    };
+    const auto changed = sets.isRunning() ? sets.editedSongs() : juce::StringArray();
+    if (changed.isEmpty()) return finish();
+
+    const auto title = changed.size() == 1 ? "Save the changes to \"" + changed[0] + "\"?"
+                                           : "Save the changes to " + juce::String (changed.size()) + " songs?";
+    const auto message = changed.size() == 1 ? juce::String ("It was changed during the set. Otherwise the changes are lost when the set ends.")
+                                             : "They were changed during the set: " + changed.joinIntoString (", ") + ". Otherwise the changes are lost when the set ends.";
+    juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (title).withMessage (message)
+                                      .withButton ("Save", 1).withButton ("Don't save", 2).withButton ("Cancel", 0)
+                                      .withAssociatedComponent (this),
+                                  [self, finish] (int choice)
+                                  {
+                                      if (self == nullptr || choice == 0) return;
+                                      if (choice == 1)
+                                      {
+                                          if (const auto r = self->sets.saveEdits(); r.failed()) return self->topBar.setProblem (r.getErrorMessage());
+                                          self->cleanSong = self->song.saveState()->toString();
+                                          self->layouts.setEdited (false);
+                                      }
+                                      finish();
+                                  });
+}
+
+void MainView::showSetLists()
+{
+    if (setsDialog != nullptr) { setsDialog->toFront (true); return; }
+    auto* v = new SetListsView (setLists, songs);
+    v->onPlay = [this] (const SetList& s, int p) { playSet (s, p); };
+    v->onChanged = [this] (const SetList& s) { sets.update (s); showSetPosition(); };
+    v->onRenamed = [this] (const juce::String& from, const juce::String& to) { sets.renamed (from, to); showSetPosition(); };
+    v->onExport = [this] (const SetList& s) { exportSet (s); };
+    if (sets.isRunning()) v->choose (sets.list().name);
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (v);
+    o.dialogTitle = "Set lists";
+    o.dialogBackgroundColour = theme::panel;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    setsDialog = o.launchAsync();
+    showSetPosition();
+}
+
+void MainView::showSongs()
+{
+    if (songsDialog != nullptr) { songsDialog->toFront (true); return; }
+    auto* v = new SongsView (songs, setLists);
+    v->openSong = [this] { return song.name; };
+    v->isInPlayingSet = [this] (const juce::String& n) { return sets.isRunning() && sets.list().songs.contains (n); };
+    v->onOpen = [this] (const juce::String& name)
+    {
+        const auto open = [self = juce::Component::SafePointer<MainView> (this), name]
+        {
+            if (self == nullptr) return;
+            self->openSong (name);
+            if (auto* d = self->songsDialog.getComponent()) d->repaint();
+        };
+        if (sets.isRunning()) leaveSet (open); // which asks about this one too
+        else                  offerToSave (open);
+    };
+    v->onRenamed = [this] (const juce::String& from, const juce::String& to) { songRenamed (from, to); };
+    v->onDeleted = [this] (const juce::StringArray& gone) { songsDeleted (gone); };
+    v->onExport = [this] (const juce::StringArray& names)
+    {
+        std::vector<std::pair<juce::String, std::unique_ptr<juce::XmlElement>>> list;
+        for (const auto& n : names) list.emplace_back (n, n == song.name ? song.saveState() : songs.read (n)); // the open one as it is now
+        exportSongs (std::move (list), std::nullopt, names.size() == 1 ? names[0] : juce::String ("Songs"));
+    };
+    if (song.name.isNotEmpty()) v->select ({ song.name });
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (v);
+    o.dialogTitle = "Songs";
+    o.dialogBackgroundColour = theme::panel;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    songsDialog = o.launchAsync();
+}
+
+void MainView::songRenamed (const juce::String& from, const juce::String& to)
+{
+    if (song.name == from)
+    {
+        // Renaming isn't a change to save
+        song.name = to;
+        if (auto clean = juce::parseXML (cleanSong)) { clean->setAttribute ("name", to); cleanSong = clean->toString(); }
+        layouts.update();
+    }
+    if (auto* v = setsDialog != nullptr ? dynamic_cast<SetListsView*> (setsDialog->getContentComponent()) : nullptr) v->refresh(); // its lists have changed
+    saveSession();
+}
+
+void MainView::songsDeleted (const juce::StringArray& gone)
+{
+    if (gone.contains (song.name))
+    {
+        cleanSong = {}; // still open, but no longer saved
+        layouts.setEdited (true);
+    }
+    saveSession();
+}
+
 void MainView::offerToSave (std::function<void()> then)
 {
     if (song.saveState()->toString() == cleanSong) return then();
@@ -468,9 +885,14 @@ void MainView::loadSound (int entry)
 {
     if (! juce::isPositiveAndBelow (entry, (int) library.entries().size())) return;
     const auto e = library.entries()[(size_t) entry];
+    auto* arp = e.isKeysplit ? nullptr : part->chain.arpeggiator();
+    const auto arpBefore = arp != nullptr ? arp->saveState() : nullptr;
 
     if (e.isKeysplit ? library.load (entry, keysplit()) : library.load (entry, part->chain))
     {
+        // A sound without an arpeggiator of its own is played with the one there was, so that
+        // sounds can be tried out with it
+        if (arp != nullptr && arp->isUntouched()) arp->loadState (*arpBefore, true);
         topBar.setProblem ({});
         if (e.isKeysplit)
         {
@@ -512,6 +934,10 @@ void MainView::step (int direction)
 
 void MainView::followControllers()
 {
+    followPedal();
+    if (const auto followed = host.clock.followedTempo(); followed > 0.0)
+        if (const auto bpm = juce::jlimit (40.0, 240.0, std::round (followed)); bpm != song.tempo.natural())
+            song.tempo.set ((float) ((bpm - 40.0) / 200.0));
     const auto moved = host.takeMoved();
     if (moved.empty()) return;
     song.sync(); // a program change may have come just before
@@ -521,14 +947,46 @@ void MainView::followControllers()
         const auto follow = [&] (Param& p) { if (p.learned.code == m.code) p.follow (m.value); };
         song.forEachControl (follow);
         follow (host.mainVolume);
+        // Once for each press of a button, and for each change of one that says whether it is down
+        const auto pressed = [&] (Param& p)
+        {
+            if (p.learned.code != m.code) return false;
+            const auto before = p.learned.at;
+            const auto down = m.value >= 0.5f;
+            p.learned.at = m.value;
+            return before < 0.0f ? down || p.learned.isLatching : down != (before >= 0.5f) && (down || p.learned.isLatching);
+        };
+        for (const auto direction : { -1, 1 })
+            if (pressed (stepParam (direction))) stepThrough (direction);
+        if (pressed (tap)) tapTempo();
+        if (pressed (record)) toggleRecording();
+        if (pressed (playTrack) && song.track.exists())
+        {
+            if (song.track.isPlaying()) song.track.pause(); else song.track.play();
+        }
+        song.forEachModule ([&] (Module& x) { if (pressed (x.onOff)) x.enabled = ! x.enabled; });
     }
+}
+
+void MainView::followPedal()
+{
+    auto isSwitch = false;
+    const auto look = [&] (const Param& p) { isSwitch = isSwitch || Param::isSustainPedal (p.learned.code); };
+    for (auto* p : { &backStep, &nextStep, &tap, &record, &playTrack }) look (*p);
+    song.forEachControl (look);
+    song.forEachModule ([&] (Module& m) { look (m.onOff); });
+    host.usePedalAsSwitch (isSwitch);
 }
 
 void MainView::RightClicks::mouseDown (const juce::MouseEvent& e)
 {
     if (! e.mods.isPopupMenu() || view.learnView.isOpen()) return;
     for (auto* c = e.originalComponent; c != nullptr && c != &view; c = c->getParentComponent())
-        if (dynamic_cast<ParamControl*> (c) != nullptr) return view.offerToLearn (*c);
+        if (auto* p = dynamic_cast<ParamControl*> (c))
+        {
+            if (p->canLearn() && ! p->hasMenuOfItsOwn()) view.offerToLearn (*c);
+            return;
+        }
 }
 
 void MainView::offerToLearn (juce::Component& c)
@@ -554,8 +1012,8 @@ bool MainView::keyPressed (const juce::KeyPress& k)
 {
     if (k == juce::KeyPress::leftKey)  { step (-1); return true; }
     if (k == juce::KeyPress::rightKey) { step (1); return true; }
-    if (k == juce::KeyPress::pageUpKey)   { selectLayout (song.indexOf (song.current()) - 1); return true; }
-    if (k == juce::KeyPress::pageDownKey) { selectLayout (song.indexOf (song.current()) + 1); return true; }
+    if (k == juce::KeyPress::pageUpKey)   { stepThrough (-1); return true; }
+    if (k == juce::KeyPress::pageDownKey) { stepThrough (1); return true; }
     if (const auto digit = k.getTextCharacter(); digit >= '1' && digit <= '9' && ! k.getModifiers().isAnyModifierKeyDown())
     {
         selectLayout (digit - '1');
@@ -773,6 +1231,54 @@ void MainView::showSamplePacks()
     packsDialog = o.launchAsync();
 }
 
+void MainView::showPlugins()
+{
+    if (pluginsDialog != nullptr) { pluginsDialog->toFront (true); return; }
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (new PluginsView());
+    o.dialogTitle = "Plugins";
+    o.dialogBackgroundColour = theme::panel;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    pluginsDialog = o.launchAsync();
+}
+
+void MainView::pickPlugin (bool instrument, std::function<void (const juce::PluginDescription&)> chosen)
+{
+    delete pickerDialog.getComponent(); // one at a time, for what it was opened for
+    juce::Component::SafePointer<MainView> self (this);
+    juce::DialogWindow::LaunchOptions o;
+    o.content.setOwned (new PluginPicker (instrument, std::move (chosen), [self] { if (self != nullptr) self->showPlugins(); }));
+    o.dialogTitle = instrument ? "Plugin instruments" : "Plugin effects";
+    o.dialogBackgroundColour = theme::panel;
+    o.componentToCentreAround = this;
+    o.useNativeTitleBar = true;
+    o.resizable = true;
+    pickerDialog = o.launchAsync();
+}
+
+void MainView::playPlugin (const juce::PluginDescription& d)
+{
+    if (input != nullptr) return;
+    if (const auto i = library.indexOfPlugin (d); i >= 0) loadSound (i);
+}
+
+void MainView::changeListenerCallback (juce::ChangeBroadcaster*)
+{
+    if (plugins->isScanning()) return;
+    library.rescan();
+    browser.refresh();
+    for (auto* l : song.layouts())
+        for (auto* p : l->keysplit.parts())
+        {
+            // It may be there now
+            const auto retry = [] (Module& m) { if (auto* x = dynamic_cast<PluginModule*> (&m); x != nullptr && x->remedy() == Module::Remedy::findPlugin) x->restart(); };
+            retry (p->chain.instrument());
+            for (int i = 0; i < p->chain.numEffects(); ++i) retry (p->chain.effectAt (i));
+        }
+}
+
 void MainView::samplePacksChanged()
 {
     juce::SharedResourcePointer<SampleStore>()->lookAgain(); // for sounds that were waiting for them
@@ -811,9 +1317,20 @@ void MainView::saveSession()
     // exactly like this one even if nothing was saved or the file has been changed since.
     settings->setValue ("song", state.get());
     settings->setValue ("layout", song.indexOf (song.current()));
+    if (const auto set = sets.saveState()) settings->setValue ("set", set.get());
+    else                                   settings->removeValue ("set");
     settings->setValue ("volume", host.mainVolume.natural());
     juce::XmlElement learned ("Learned");
     host.mainVolume.saveLearned (learned, "volume");
+    backStep.saveLearned (learned, "back");
+    nextStep.saveLearned (learned, "next");
+    tap.saveLearned (learned, "tap");
+    record.saveLearned (learned, "record");
+    playTrack.saveLearned (learned, "playTrack");
+    settings->setValue ("recordWithTrack", recordWithTrack);
+    settings->setValue ("clockTo", host.clock.sendsTo().joinIntoString ("\n"));
+    settings->setValue ("clockFollows", host.clock.follows.load());
+    settings->setValue ("keepMinutes", host.recorder.keepsMinutes());
     settings->setValue ("learned", &learned);
     if (const auto device = host.devices.createStateXml()) settings->setValue ("audioDevice", device.get());
     for (auto* old : { "keysplit", "chain", "soundName", "soundCategory" }) settings->removeValue (old); // now in the song
@@ -824,8 +1341,21 @@ void MainView::restoreSession()
 {
     if (settings != nullptr)
     {
+        recordWithTrack = settings->getBoolValue ("recordWithTrack", false);
+        notesView.setTextSize ((float) settings->getDoubleValue ("notesSize", notesView.textSize()));
+        host.clock.sendTo ([&] { auto a = juce::StringArray::fromLines (settings->getValue ("clockTo")); a.removeEmptyStrings(); return a; }());
+        host.clock.follows = settings->getBoolValue ("clockFollows", false);
+        host.recorder.keepLast (settings->getIntValue ("keepMinutes", 0));
         host.mainVolume.set (AudioHost::positionOf (juce::jlimit (0.0f, 1.0f, (float) settings->getDoubleValue ("volume", 0.8))));
-        if (const auto learned = settings->getXmlValue ("learned")) host.mainVolume.loadLearned (*learned, "volume");
+        if (const auto learned = settings->getXmlValue ("learned"))
+        {
+            host.mainVolume.loadLearned (*learned, "volume");
+            backStep.loadLearned (*learned, "back");
+            nextStep.loadLearned (*learned, "next");
+            tap.loadLearned (*learned, "tap");
+            record.loadLearned (*learned, "record");
+            playTrack.loadLearned (*learned, "playTrack");
+        }
         for (auto* key : { "song", "keysplit", "chain" }) // the last two as saved by earlier versions
         {
             const auto xml = settings->getXmlValue (key);
@@ -839,6 +1369,8 @@ void MainView::restoreSession()
             }
             if (song.name.isNotEmpty())
                 if (const auto file = songs.read (song.name)) cleanSong = file->toString();
+            if (const auto set = settings->getXmlValue ("set")) sets.restoreState (*set); // with the changes made in it
+            showSetPosition();
             return;
         }
     }

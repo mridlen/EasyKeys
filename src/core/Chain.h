@@ -14,6 +14,8 @@ class LadderModule;
 class ClavModule;
 class WaveModule;
 class PlayerModule;
+class PluginModule;
+class Arpeggiator;
 struct VoiceFeed;
 
 /** An instrument or audio input followed by effects, in an order the player can change while playing. */
@@ -22,6 +24,7 @@ class Chain
 public:
     enum class Source { instrument, audioInput };
     explicit Chain (Source = Source::instrument);
+    ~Chain(); // where the arpeggiator is known
 
     /** The instrument that is in use. The others stay ready, with their own settings. */
     Module& instrument() const noexcept                 { return *instruments[(size_t) current.load()]; }
@@ -34,8 +37,11 @@ public:
     ClavModule& clav() const noexcept;
     WaveModule& wave() const noexcept;
     PlayerModule& player() const noexcept;
+    PluginModule& plugin() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
-    void use (Module& instrument);
+    Arpeggiator* arpeggiator() const noexcept { return arp.get(); } // before the instrument; null for an audio input
+    void use (Module& instrument); // a plugin only runs while it is the one
+    void suspendPlugins(); // until they are chosen again, as the chain isn't used for now
 
     /** Any effects in any number up to this, the same one twice if need be. */
     static constexpr int maxEffects = 10;
@@ -46,7 +52,7 @@ public:
 
     // Adding and swapping give a new effect, switched on. Null if there is no room or no such
     // effect. What is taken out fades away, and its module is kept for the next time.
-    Module* addEffect (const juce::String& type, int position);
+    Module* addEffect (const juce::String& type, int position); // "plugin-effect" gives an empty PluginModule
     Module* swapEffect (int position, const juce::String& type);
     Module* copyEffect (int position); // goes right after it, with the same settings
     void removeEffect (int position);
@@ -59,7 +65,7 @@ public:
     void prepare (double sampleRate, int maxBlock);
 
     /** For telling whether it may stop rendering for a while. Audio thread. */
-    bool isBusy() const noexcept { return instruments[(size_t) playingInstrument]->isBusy(); }
+    bool isBusy() const noexcept;
     bool isSettled() const noexcept; // nothing is being swapped, and it makes sound only for keys
     juce::uint64 stamp() const noexcept; // another number after any setting has changed
 
@@ -77,6 +83,7 @@ private:
     int provide (const juce::String& type, const std::vector<int>& alsoInUse); // a place in the pool, or -1
 
     std::vector<std::unique_ptr<Module>> instruments;
+    std::unique_ptr<Arpeggiator> arp;
 
     // Effects are made when first needed and then kept for reuse, so the audio thread and open
     // panels aren't left holding one that is gone. There is room for far more than are in use.

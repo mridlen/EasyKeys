@@ -46,6 +46,7 @@ public:
     Song();
 
     juce::String name; // empty until it has been saved. Message thread only.
+    juce::String notes; // lyrics, chords, cues: shown while playing. Message thread only.
 
     const std::vector<Layout*>& layouts() const noexcept { return order; }
 
@@ -80,13 +81,31 @@ public:
     Param keysLevel { Param::fader ("keys", "Keys") }; // every layout
     float takeKeysPeak() { return keysPeak.exchange (0.0f); }
 
+    /** The song's beat, which the click and every arpeggiator follow. It starts again with the
+        backing track, when that is started from the beginning. */
+    Param tempo { tempoSpec() };
+    Param beatsInBar { Param::choice ("beatsInBar", "Beats in a bar", { "2", "3", "4", "5", "6", "7" }, 2) };
+    Param click { Param::toggle ("click", "Click", false) };
+    Param clickLevel { Param::fader ("clickLevel", "Click volume") };
+    double beatNow() const noexcept { return shownBeat.load (std::memory_order_relaxed); } // for the screen
+
+    /** Starts the beat again from the first of a bar, at the next block. Any thread. */
+    void startBeat() noexcept { beatStarts = true; }
+    /** Start and Stop for what follows the MIDI clock, without a backing track. Start the beat first. */
+    std::atomic<bool> clockRuns { false };
+    /** Whether whatever follows the clock should be playing: the backing track, or Start. Audio thread. */
+    bool transportRuns() const noexcept { return runs; }
+    static Param::Spec tempoSpec(); // 40 to 240 beats a minute, in whole ones
+
     /** Everything that a controller on the player's keyboard may move at this moment: the mixer, the
         inputs, and the sounds of the current layout but not of the others. Message thread. */
+    void forEachModule (const std::function<void (Module&)>&) const; // of the layout on show, and the inputs
     void forEachControl (const std::function<void (Param&)>&) const;
 
     /** Clears the buffer and fills it with the mix. MIDI program changes pick a layout by its
         position. Audio thread. */
-    void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&, const AudioFeed& = {});
+    /** clicks: where the click goes, so that it can be left out of recordings; without it, it is added in. */
+    void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&, const AudioFeed& = {}, juce::AudioBuffer<float>* clicks = nullptr);
     void prepare (double sampleRate, int maxBlock);
     void stopped();
 
@@ -100,20 +119,54 @@ public:
     bool loadState (const juce::XmlElement&, int layoutToSelect = 0);
     void clear(); // back to one layout with the default sound
 
+    /** Another song, made ready while this one plays, so that switching to it is immediate. Its
+        layouts are made one at a time, and sleep until it is switched to. Let go of it before
+        the song. Message thread. */
+    class Spare final
+    {
+    public:
+        ~Spare();
+        bool isReady() const noexcept { return failed || next >= states.size(); }
+        bool hasFailed() const noexcept { return failed; }
+        int sounds() const noexcept { return parts; } // in all its layouts
+
+    private:
+        friend class Song;
+        explicit Spare (Song& s) : song (s) {}
+        Song& song;
+        std::unique_ptr<juce::XmlElement> state;
+        std::vector<const juce::XmlElement*> states; // of its layouts, within that
+        std::vector<Layout*> layouts;
+        size_t next = 0;
+        int parts = 0;
+        bool failed = false;
+    };
+
+    std::unique_ptr<Spare> spare (const juce::XmlElement& songState); // reads it, as loadState() does
+    bool build (Spare&); // makes one more of its layouts. True once all are made, or one couldn't be.
+
+    /** Switches to it, first making what isn't made yet, and gives back the song that played until
+        now, as a spare to return to. Keys that are down keep the sound they were played with, and
+        echoes ring out, as when switching layouts. Null, with nothing changed, if it couldn't be read. */
+    std::unique_ptr<Spare> switchTo (std::unique_ptr<Spare>, int layoutToSelect = 0);
+
 private:
     std::unique_ptr<Layout> make (const juce::XmlElement* keysplitState) const;
-    Layout& publish (std::unique_ptr<Layout>);
+    Layout* publish (std::unique_ptr<Layout>); // null when there is no room left
     void replaceAll (std::vector<std::unique_ptr<Layout>>, int toSelect);
     void freeRetired();
     juce::String unusedName() const;
     void activate (Layout&, int samplePosition);
+    void loadRest (const juce::XmlElement&); // all but the layouts
     AudioInput* reserveInput();
     void dropInput (AudioInput&);
     void numberInputs();
+    void addClick (juce::AudioBuffer<float>&, int samples, double beatsPerSample);
 
     // The audio thread clears the visible pointer of a retiring layout once it has rung out.
-    // After that it never looks at it again, and the message thread deletes it.
-    static constexpr int numSlots = maxLayouts * 4;
+    // After that it never looks at it again, and the message thread deletes it. Room for the
+    // song, the next and the last in a set, and those still ringing.
+    static constexpr int numSlots = maxLayouts * 6;
     std::array<std::unique_ptr<Layout>, numSlots> owned;
     std::array<std::atomic<Layout*>, numSlots> visible {};
 
@@ -138,6 +191,13 @@ private:
     juce::AudioBuffer<float> keys, one;
     juce::SmoothedValue<float> keysGain, gain;
     std::atomic<float> keysPeak { 0.0f }, peak { 0.0f };
+    double beat = 0.0;
+    std::atomic<double> shownBeat { 0.0 };
+    std::atomic<bool> beatStarts { false };
+    bool runs = false;
+    bool trackWasPlaying = false;
+    int clickLeft = 0, clickDone = 0;
+    float clickPitch = 0.0f, clickLoudness = 0.0f;
 
     double rate = 0.0;
     int block = 0;

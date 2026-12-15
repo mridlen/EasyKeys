@@ -1,5 +1,5 @@
 #include "Song.h"
-#include "../instruments/PlayerModule.h"
+#include "../effects/Arpeggiator.h"
 
 namespace ek
 {
@@ -11,6 +11,13 @@ Song::Song()
     controllers.fill (-1);
     order.reserve (maxLayouts);
     clear();
+}
+
+Param::Spec Song::tempoSpec()
+{
+    auto toNatural = [] (float n) { return std::round (40.0f + juce::jlimit (0.0f, 1.0f, n) * 200.0f); };
+    return { "tempo", "Tempo", 80.0f / 200.0f, Param::Kind::continuous, 201, false, toNatural,
+             [toNatural] (float n) { return juce::String ((int) toNatural (n)) + " BPM"; } };
 }
 
 int Song::indexOf (const Layout& l) const
@@ -43,17 +50,16 @@ std::unique_ptr<Layout> Song::make (const juce::XmlElement* state) const
     return l;
 }
 
-Layout& Song::publish (std::unique_ptr<Layout> l)
+Layout* Song::publish (std::unique_ptr<Layout> l)
 {
     for (size_t i = 0; i < owned.size(); ++i)
         if (owned[i] == nullptr)
         {
             owned[i] = std::move (l);
             visible[i] = owned[i].get();
-            return *owned[i];
+            return owned[i].get();
         }
-    jassertfalse; // needs dozens of deleted layouts that all go on sounding
-    return *shown;
+    return nullptr; // needs dozens of deleted layouts that all go on sounding
 }
 
 void Song::freeRetired()
@@ -103,11 +109,12 @@ Layout* Song::addLayout (const Layout* toCopy)
 
     made->name = unusedName();
     if (toCopy != nullptr) made->level.set (toCopy->level.get());
-    auto& l = publish (std::move (made));
+    auto* l = publish (std::move (made));
+    if (l == nullptr) return nullptr;
     const auto at = indexOf (*shown) + 1;
     const juce::SpinLock::ScopedLockType lock (orderLock);
-    order.insert (order.begin() + at, &l); // has room already, so nothing is allocated here
-    return &l;
+    order.insert (order.begin() + at, l); // has room already, so nothing is allocated here
+    return l;
 }
 
 void Song::removeLayout (Layout& l)
@@ -138,7 +145,9 @@ void Song::replaceAll (std::vector<std::unique_ptr<Layout>> made, int toSelect)
 {
     std::vector<Layout*> fresh;
     fresh.reserve (maxLayouts);
-    for (auto& l : made) fresh.push_back (&publish (std::move (l)));
+    for (auto& l : made)
+        if (auto* p = publish (std::move (l))) fresh.push_back (p);
+    if (fresh.empty()) return;
     auto* chosen = fresh[(size_t) juce::jlimit (0, (int) fresh.size() - 1, toSelect)];
     {
         const juce::SpinLock::ScopedLockType lock (orderLock);
@@ -149,11 +158,28 @@ void Song::replaceAll (std::vector<std::unique_ptr<Layout>> made, int toSelect)
     for (auto* old : fresh) { old->keysplit.endLoops(); old->retiring = true; }
 }
 
-void Song::forEachControl (const std::function<void (Param&)>& f) const
+void Song::forEachModule (const std::function<void (Module&)>& f) const
 {
-    const auto all = [&] (const Module& m) { for (auto* p : m.params()) f (*p); };
     const auto chain = [&] (const Chain& c)
     {
+        if (auto* a = c.arpeggiator()) f (*a);
+        f (c.instrument());
+        for (int i = 0; i < c.numEffects(); ++i) f (c.effectAt (i));
+    };
+    for (auto* p : shown->keysplit.parts()) chain (p->chain);
+    for (auto* in : liveInputs) chain (in->chain);
+}
+
+void Song::forEachControl (const std::function<void (Param&)>& f) const
+{
+    const auto all = [&] (const Module& m)
+    {
+        for (auto* p : m.params()) f (*p);
+        for (auto* p : m.extraParams()) f (*p);
+    };
+    const auto chain = [&] (const Chain& c)
+    {
+        if (auto* a = c.arpeggiator()) all (*a);
         all (c.instrument());
         for (int i = 0; i < c.numEffects(); ++i) all (c.effectAt (i));
     };
@@ -161,14 +187,12 @@ void Song::forEachControl (const std::function<void (Param&)>& f) const
     f (s.level);
     f (s.keysLevel);
     f (s.track.level);
+    for (auto* p : { &s.tempo, &s.beatsInBar, &s.click, &s.clickLevel }) f (*p);
     for (auto* l : order) f (l->level);
     for (auto* p : shown->keysplit.parts())
     {
         all (*p);
         chain (p->chain);
-        if (p->chain.instrument().info.id == "player")
-            for (int n = 0; n < 128; ++n)
-                if (auto* k = p->chain.player().key (n); k != nullptr && k->file.isNotEmpty()) for (auto* x : k->params()) f (*x);
     }
     for (auto* in : liveInputs) { all (*in); chain (in->chain); }
 }
@@ -185,8 +209,10 @@ void Song::clear()
     track.close();
     track.loop = false;
     track.level.reset();
-    for (auto* p : { &level, &keysLevel, &track.level }) p->forget();
+    for (auto* p : { &tempo, &beatsInBar, &click, &clickLevel }) p->reset();
+    for (auto* p : { &level, &keysLevel, &track.level, &tempo, &beatsInBar, &click, &clickLevel }) p->forget();
     name = {};
+    notes = {};
 }
 
 //==============================================================================
@@ -268,6 +294,10 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
     };
     saveLevel (*xml, "level", level);
     saveLevel (*xml, "keysLevel", keysLevel);
+    saveLevel (*xml, "tempo", tempo);
+    saveLevel (*xml, "beatsInBar", beatsInBar);
+    saveLevel (*xml, "click", click);
+    saveLevel (*xml, "clickLevel", clickLevel);
     for (auto* l : order)
     {
         auto* e = xml->createNewChildElement ("Layout");
@@ -276,41 +306,99 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
         e->addChildElement (l->keysplit.saveState().release());
     }
     track.save (*xml);
+    if (notes.isNotEmpty()) xml->createNewChildElement ("Notes")->addTextElement (notes);
     for (auto* in : liveInputs) xml->addChildElement (in->saveState().release());
     return xml;
 }
 
+static float levelIn (const juce::XmlElement& e, const char* id, const Param& p)
+{
+    const auto v = (float) e.getDoubleAttribute (id, p.spec.defaultValue);
+    return std::isfinite (v) ? v : p.spec.defaultValue;
+}
+
 bool Song::loadState (const juce::XmlElement& xml, int toSelect)
 {
-    std::vector<std::unique_ptr<Layout>> made;
-    const auto levelIn = [] (const juce::XmlElement& e, const char* id, const Param& p)
-    {
-        const auto v = (float) e.getDoubleAttribute (id, p.spec.defaultValue);
-        return std::isfinite (v) ? v : p.spec.defaultValue;
-    };
+    return switchTo (spare (xml), toSelect) != nullptr; // and the one before is let go
+}
 
-    if (xml.hasTagName ("Song"))
-    {
-        for (auto* e : xml.getChildWithTagNameIterator ("Layout"))
+//==============================================================================
+std::unique_ptr<Song::Spare> Song::spare (const juce::XmlElement& xml)
+{
+    std::unique_ptr<Spare> s (new Spare (*this));
+    s->state = std::make_unique<juce::XmlElement> (xml);
+    const auto isSong = xml.hasTagName ("Song");
+    if (isSong)
+        for (auto* e : s->state->getChildWithTagNameIterator ("Layout"))
         {
-            const auto* k = e->getChildByName ("Keysplit");
-            auto l = k != nullptr && (int) made.size() < maxLayouts ? make (k) : nullptr;
-            if (l == nullptr) return false;
-            l->name = e->getStringAttribute ("name");
-            l->level.set (levelIn (*e, "level", l->level));
-            l->level.loadLearned (*e, "levelCc");
-            made.push_back (std::move (l));
+            s->states.push_back (e);
+            if (const auto* k = e->getChildByName ("Keysplit")) s->parts += k->getNumChildElements();
         }
-    }
-    else if (auto l = make (&xml))
+    else
     {
-        l->name = "Layout 1";
-        made.push_back (std::move (l));
+        s->states.push_back (s->state.get());
+        s->parts = xml.hasTagName ("Keysplit") ? xml.getNumChildElements() : 1;
     }
-    if (made.empty()) return false;
+    s->failed = s->states.empty() || (int) s->states.size() > maxLayouts;
+    return s;
+}
 
-    replaceAll (std::move (made), toSelect);
+bool Song::build (Spare& s)
+{
+    jassert (&s.song == this);
+    if (s.isReady()) return true;
+    const auto* e = s.states[s.next++];
+    const auto isSong = s.state->hasTagName ("Song");
+    const auto* k = isSong ? e->getChildByName ("Keysplit") : e;
+    auto l = k != nullptr ? make (k) : nullptr;
+    if (l != nullptr && isSong)
+    {
+        l->name = e->getStringAttribute ("name");
+        l->level.set (levelIn (*e, "level", l->level));
+        l->level.loadLearned (*e, "levelCc");
+    }
+    else if (l != nullptr)
+        l->name = "Layout 1";
+    auto* p = l != nullptr ? publish (std::move (l)) : nullptr;
+    if (p == nullptr) s.failed = true;
+    else              s.layouts.push_back (p);
+    return s.isReady();
+}
 
+Song::Spare::~Spare()
+{
+    for (auto* l : layouts) { l->keysplit.endLoops(); l->retiring = true; }
+}
+
+std::unique_ptr<Song::Spare> Song::switchTo (std::unique_ptr<Spare> s, int toSelect)
+{
+    if (s == nullptr) return nullptr;
+    while (! build (*s)) {}
+    if (s->failed || s->layouts.empty()) return nullptr;
+
+    std::unique_ptr<Spare> old (new Spare (*this));
+    old->state = saveState();
+    old->layouts = order;
+    old->parts = maxSounds - room();
+
+    std::vector<Layout*> fresh;
+    fresh.reserve (maxLayouts); // so that nothing is allocated when they are swapped
+    fresh = s->layouts;
+    s->layouts.clear(); // the song's now
+    auto* chosen = fresh[(size_t) juce::jlimit (0, (int) fresh.size() - 1, toSelect)];
+    {
+        const juce::SpinLock::ScopedLockType lock (orderLock);
+        order.swap (fresh);
+        active = chosen;
+    }
+    shown = chosen;
+    for (auto* l : old->layouts) l->keysplit.endLoops();
+    loadRest (*s->state);
+    return old;
+}
+
+void Song::loadRest (const juce::XmlElement& xml)
+{
     std::vector<const juce::XmlElement*> saved;
     for (auto* e : xml.getChildWithTagNameIterator ("Module"))
         if (e->getStringAttribute ("id") == "audioInput" && (int) saved.size() < maxInputs) saved.push_back (e);
@@ -322,9 +410,15 @@ bool Song::loadState (const juce::XmlElement& xml, int toSelect)
     keysLevel.set (levelIn (xml, "keysLevel", keysLevel));
     level.loadLearned (xml, "levelCc");
     keysLevel.loadLearned (xml, "keysLevelCc");
+    for (auto [id, p] : { std::pair<const char*, Param*> { "tempo", &tempo }, { "beatsInBar", &beatsInBar }, { "click", &click }, { "clickLevel", &clickLevel } })
+    {
+        p->set (levelIn (xml, id, *p));
+        p->loadLearned (xml, juce::String (id) + "Cc");
+    }
     track.load (xml);
     name = xml.hasTagName ("Song") ? xml.getStringAttribute ("name") : juce::String();
-    return true;
+    const auto* n = xml.hasTagName ("Song") ? xml.getChildByName ("Notes") : nullptr;
+    notes = n != nullptr ? n->getAllSubText() : juce::String();
 }
 
 //==============================================================================
@@ -377,13 +471,22 @@ void Song::activate (Layout& l, int at)
     l.midi.addEvent (juce::MidiMessage::pitchWheel (1, bend), at);
 }
 
-void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, const AudioFeed& feed)
+void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, const AudioFeed& feed, juce::AudioBuffer<float>* clicks)
 {
     out.clear();
+    if (clicks != nullptr) clicks->clear();
     VoiceFeed voices;
     voices.live = inputsLive;
+    const auto trackPlays = track.isPlaying();
+    if (trackPlays && ! trackWasPlaying && track.position() < 0.05) beat = 0.0; // its first beat is the song's
+    trackWasPlaying = trackPlays;
+    const auto started = clockRuns.load(); // before the beat, which Start sets first
+    if (beatStarts.exchange (false)) beat = 0.0;
+    runs = trackPlays || started;
+    voices.tempo = tempo.natural();
+    voices.beat = beat;
     for (auto& v : visibleInputs)
-        if (auto* input = v.load(); input != nullptr && input->renderAdding (out, feed, voices.live))
+        if (auto* input = v.load(); input != nullptr && input->renderAdding (out, feed, voices.live, voices))
             if (const auto i = input->position.load(); i >= 0)
             {
                 voices.count = juce::jmax (voices.count, i + 1);
@@ -440,12 +543,14 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
 
     // Every sound of every layout is made by itself, on whatever core is free, and then they
     // are mixed here in a fixed order
+    auto ringing = voices; // for layouts that have been switched away from
+    ringing.isPlayed = false;
     int count = 0;
     for (auto& v : visible)
         if (auto* l = v.load())
         {
             l->firstJob = count;
-            l->numJobs = l->awake ? l->keysplit.gather (jobs.data() + count, n, l->midi, voices) : 0;
+            l->numJobs = l->awake ? l->keysplit.gather (jobs.data() + count, n, l->midi, l == playing ? voices : ringing) : 0;
             count += l->numJobs;
         }
     const auto work = [] (void* all, int i) { static_cast<PartJob*> (all)[i].run(); };
@@ -480,7 +585,44 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     track.renderAdding (out);
     gain.setTargetValue (level.natural());
     gain.applyGain (out, n);
+    const auto beatsPerSample = voices.tempo / 60.0 / rate;
+    if (click.isOn() || clickLeft > 0) addClick (clicks != nullptr ? *clicks : out, n, beatsPerSample); // not changed by the song's volume
+    beat += n * beatsPerSample;
+    shownBeat.store (beat, std::memory_order_relaxed);
     raise (peak, out.getMagnitude (0, n));
+}
+
+void Song::addClick (juce::AudioBuffer<float>& out, int n, double beatsPerSample)
+{
+    const auto bar = beatsInBar.choiceIndex() + 2;
+    const auto volume = clickLevel.natural();
+    auto next = std::ceil (beat - 1.0e-9);
+    auto nextAt = (int) std::ceil ((next - beat) / beatsPerSample - 1.0e-6);
+    auto* l = out.getWritePointer (0);
+    auto* r = out.getWritePointer (1);
+    const auto fall = (float) (1.0 / (0.012 * rate));
+    for (int i = 0; i < n; ++i)
+    {
+        if (i == nextAt)
+        {
+            if (click.isOn())
+            {
+                const auto first = (juce::int64) next % bar == 0; // higher, on the first beat of a bar
+                clickPitch = (first ? 1760.0f : 1175.0f) / (float) rate;
+                clickLoudness = first ? 0.5f : 0.32f;
+                clickLeft = (int) (0.06 * rate);
+                clickDone = 0;
+            }
+            next += 1.0;
+            nextAt = (int) std::ceil ((next - beat) / beatsPerSample - 1.0e-6);
+        }
+        if (clickLeft <= 0) continue;
+        const auto t = (float) clickDone++;
+        const auto s = clickLoudness * volume * std::exp (-t * fall) * std::sin (juce::MathConstants<float>::twoPi * clickPitch * t);
+        l[i] += s;
+        r[i] += s;
+        --clickLeft;
+    }
 }
 
 } // namespace ek

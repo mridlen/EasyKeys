@@ -1,4 +1,5 @@
 #include "ModulePanel.h"
+#include "PatternGrid.h"
 
 namespace ek
 {
@@ -10,7 +11,10 @@ public:
     {
         if (s.graph.type != Graph::Type::none)
         {
-            graph = std::make_unique<GraphView> (m, s.graph, accent);
+            if (auto* arp = dynamic_cast<Arpeggiator*> (&m); arp != nullptr && s.graph.type == Graph::Type::arpeggio)
+                graph = std::make_unique<PatternGrid> (*arp, accent);
+            else
+                graph = std::make_unique<GraphView> (m, s.graph, accent);
             addAndMakeVisible (*graph);
         }
         for (const auto& line : s.lines)
@@ -80,7 +84,7 @@ public:
 
     const juce::String title;
     const float weight;
-    std::unique_ptr<GraphView> graph;
+    std::unique_ptr<juce::Component> graph;
 
 private:
     using Line = std::vector<std::unique_ptr<juce::Component>>;

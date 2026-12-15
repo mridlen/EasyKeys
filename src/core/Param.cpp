@@ -113,9 +113,10 @@ int Param::codeOf (const juce::MidiMessage& m, float& value)
 {
     if (m.isController())
     {
-        // Not the sustain pedal, which is needed for what it is, nor what belongs to messages of several parts
+        // Not what belongs to messages of several parts. The sustain pedal is, for buttons and switches only:
+        // see isSustainPedal().
         const auto c = m.getControllerNumber();
-        if (c == 64 || c >= 120 || (c >= 98 && c <= 101)) return -1;
+        if (c >= 120 || (c >= 98 && c <= 101)) return -1;
         value = (float) m.getControllerValue() / 127.0f;
         return codeOf (m.getChannel(), c);
     }

@@ -76,6 +76,7 @@ public:
     static constexpr int masterVolume = 128; // not a controller, but some volume sliders send it
     static int codeOf (int channel, int controller) { return channel * 256 + controller; }
     static int codeOf (const juce::MidiMessage&, float& value); // -1 if it isn't from a slider, knob or button
+    static bool isSustainPedal (int code) noexcept { return code >= 0 && code % 256 == 64; }
     static juce::String nameOfController (int code);
 
     void learn (int code);

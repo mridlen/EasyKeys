@@ -50,6 +50,7 @@ bool LearnView::take (int code, float value)
     lastMoved = code;
     auto* p = chosenParam();
     if (p == nullptr || ! isListening) return false;
+    if (Param::isSustainPedal (code) && p->spec.kind != Param::Kind::toggle) return true; // it can only press buttons and switch things
 
     // Worn sliders send a little by themselves, so it has to be a real movement. A button goes all the way at once.
     const auto first = before.emplace (code, value).first->second;
@@ -69,7 +70,7 @@ void LearnView::collect (juce::Component& c, juce::Rectangle<int> visible, std::
         if (child == this || ! child->isVisible()) continue;
         const auto area = surface.getLocalArea (child, child->getLocalBounds()).getIntersection (visible);
         if (area.getWidth() < 10 || area.getHeight() < 10) continue;
-        if (auto* control = dynamic_cast<ParamControl*> (child)) to.push_back ({ child, area, control->controlled().learned.code });
+        if (auto* control = dynamic_cast<ParamControl*> (child)) { if (control->canLearn()) to.push_back ({ child, area, control->controlled().learned.code }); }
         else                                                     collect (*child, area, to);
     }
 }

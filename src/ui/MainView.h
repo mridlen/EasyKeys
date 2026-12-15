@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../library/SongPack.h"
 #include "ChainStrip.h"
 #include "CreditsView.h"
 #include "InputPanel.h"
@@ -8,22 +9,29 @@
 #include "LearnView.h"
 #include "ModulePanel.h"
 #include "PlayerPanel.h"
+#include "PluginPanel.h"
+#include "PluginsView.h"
+#include "PluginPicker.h"
 #include "PartMixer.h"
 #include "PartTabs.h"
 #include "PatchBrowser.h"
 #include "SamplePacksView.h"
+#include "SetListsView.h"
+#include "SongsView.h"
+#include "TempoView.h"
+#include "NotesView.h"
 #include "SongMixer.h"
 #include "SplitView.h"
 #include "TopBar.h"
 #include "TrackBar.h"
-#include "../library/SongLibrary.h"
+#include "../library/SetPlayer.h"
 
 namespace ek
 {
 
 /** The whole window. Laid out on a nominal 1280 x 800 and scaled to fit, so the panel keeps
     its proportions on anything from a small laptop to a large touchscreen. */
-class MainView final : public juce::Component, private juce::Timer
+class MainView final : public juce::Component, private juce::Timer, private juce::ChangeListener
 {
 public:
     /** The settings file may be null, in which case nothing is remembered (used by tests). */
@@ -37,9 +45,10 @@ public:
 
     void loadSound (int entry);
     void playInstrument (const juce::String& name); // with the sound it last had
+    void playPlugin (const juce::PluginDescription&); // an instrument
     void show (Module&, int page = 0);
     void select (Part&);
-    enum class Screen { sound, keysplit, parts, mixer }; // the mixer is the whole song's, and parts that of the layout
+    enum class Screen { sound, keysplit, parts, mixer, notes }; // the mixer is the whole song's, and parts that of the layout
     void showScreen (Screen);
     void showSplit (bool b) { showScreen (b ? Screen::keysplit : Screen::sound); }
     AudioInput* addInput (AudioInput::Kind);
@@ -54,6 +63,33 @@ public:
     void setAudioProblem (juce::String p) { topBar.setProblem (std::move (p)); }
     void saveSession();
     LearnView& learning() { return learnView; }
+
+    void stepThrough (int direction); // the layouts, and in a set its songs
+    void playSet (const SetList&, int position);
+    void leaveSet (std::function<void()> afterwards = {}); // asks about the songs changed in it
+    void showSetLists();
+    SetPlayer& setPlayer() { return sets; }
+    Param& stepParam (int direction) { return direction < 0 ? backStep : nextStep; }
+    void tapTempo(); // four taps or more give the song's tempo
+    Param& tapParam() { return tap; }
+    void toggleRecording();
+    juce::File recordingsFolder() const;
+    juce::File recordingFile (const juce::String& suffix = {}) const; // named after the song, the date and the time
+    void setRecordWithTrack (bool on) { recordWithTrack = on; saveSession(); }
+    void showRecordMenu();
+
+    // Songs and set lists in one file each, for another computer or for safe keeping
+    void exportSongs (std::vector<std::pair<juce::String, std::unique_ptr<juce::XmlElement>>>, std::optional<SetList>, juce::String suggestedName);
+    void exportThisSong();
+    void showSongs();
+    void songRenamed (const juce::String& from, const juce::String& to); // in the library
+    void songsDeleted (const juce::StringArray&);
+    void openSong (const juce::String& name); // empty for a new one
+    bool isEdited() { return song.saveState()->toString() != cleanSong; } // since it was opened or saved
+    void exportSet (const SetList&);
+    void chooseImport();
+    void importPack (const juce::File&, std::function<void (juce::StringArray added)> done = {}); // asks about names that are taken
+    juce::File backingTracksFolder() const;
 
 private:
     void timerCallback() override; // for saving
@@ -72,7 +108,7 @@ private:
     void layoutAction (LayoutBar::Action);
     void renameLayout();
     void showSongMenu (juce::Component& button);
-    void openSong (const juce::String& name); // empty for a new one
+    static constexpr int setItem = 1000; // menu items for the songs of the set
     void offerToSave (std::function<void()> then);
     void soundNewLayout();
     void closeDialog();
@@ -87,10 +123,15 @@ private:
     void showCredits();
     void showSamplePacks();
     void samplePacksChanged();
+    void showPlugins();
+    void pickPlugin (bool instrument, std::function<void (const juce::PluginDescription&)>);
+    void changeListenerCallback (juce::ChangeBroadcaster*) override; // the list of plugins
     void importCartridges();
     void chooseTrack();
     void trackChanged();
     void restoreSession();
+    void songSwitched(); // by the set
+    void showSetPosition();
     void followControllers();
     void offerToLearn (juce::Component&);
     struct RightClicks final : juce::MouseListener
@@ -106,6 +147,16 @@ private:
     PatchLibrary& library;
     SongLibrary& songs;
     juce::PropertiesFile* settings;
+    Param backStep { Param::toggle ("back", "Back", false) }, nextStep { Param::toggle ("next", "Next", false) }; // for a pedal
+    Param tap { Param::toggle ("tap", "Tap tempo", false) };
+    Param record { Param::toggle ("record", "Record", false) };
+    Param playTrack { Param::toggle ("playTrack", "Play the backing track", false) };
+    void followPedal(); // whether the sustain pedal works a button or switch, and so doesn't sustain
+    bool recordWithTrack = false, startedByTrack = false, trackWasPlaying = false;
+    juce::String recordProblem;
+    std::vector<double> taps; // when, in milliseconds
+    SetLists setLists;
+    SetPlayer sets;
 
     juce::Component surface; // everything, at nominal size, under the scaling transform
     TopBar topBar;
@@ -120,6 +171,7 @@ private:
     PartMixer partMixer;
     SongMixer mixer;
     TrackBar trackBar;
+    NotesView notesView;
     std::unique_ptr<InputPanel> inputPanel;
 
     Part* part = nullptr; // the one being worked on
@@ -130,10 +182,11 @@ private:
     std::unique_ptr<juce::AlertWindow> dialog;
     std::unique_ptr<juce::FileChooser> chooser;
     SampleDownloads downloads; // they go on when the window is closed
-    juce::Component::SafePointer<juce::DialogWindow> audioDialog, creditsDialog, packsDialog;
+    juce::Component::SafePointer<juce::DialogWindow> audioDialog, creditsDialog, packsDialog, pluginsDialog, pickerDialog, setsDialog, songsDialog;
+    juce::SharedResourcePointer<PluginList> plugins;
     LearnView learnView;
     RightClicks rightClicks { *this };
-    std::unique_ptr<Follower> follower, controllers;
+    std::unique_ptr<Follower> follower, controllers, readier;
 };
 
 } // namespace ek

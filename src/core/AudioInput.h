@@ -2,6 +2,7 @@
 
 #include "Chain.h"
 #include "../effects/InputModule.h"
+#include "../instruments/VocoderModule.h" // VoiceFeed, for the clock
 
 namespace ek
 {
@@ -39,7 +40,7 @@ private:
     std::atomic<State> state { State::free };
 
     /** False if it is free. Otherwise dry() is then what a vocoder hears. */
-    bool renderAdding (juce::AudioBuffer<float>& out, const AudioFeed&, bool live);
+    bool renderAdding (juce::AudioBuffer<float>& out, const AudioFeed&, bool live, const VoiceFeed& clock = {}); // clock: the song's tempo and beat
     const float* dry() const { return buffer.getReadPointer (2); }
     std::atomic<int> position { -1 }; // among the song's inputs
 

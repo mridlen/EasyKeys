@@ -326,13 +326,23 @@ public:
         wobble = &add (Param::percent ("wobble", "Wobble", 0.15f));
         pingpong = &add (Param::toggle ("pingpong", "Ping-pong", true));
         mix = &add (Param::percent ("mix", "Mix", 0.25f));
+        follow = &add (Param::choice ("follow", "Follow tempo", { "Off", "1/4", "1/4 dotted", "1/8", "1/8 dotted", "1/8 triplet", "1/16" }, 0));
+    }
+
+    /** How long the echo takes: the Time knob, or a note at the song's tempo. Shorter than the line. */
+    float echoMs() const
+    {
+        static constexpr double beats[] { 0.0, 1.0, 1.5, 0.5, 0.75, 1.0 / 3.0, 0.25 };
+        const auto i = juce::jlimit (0, 6, follow->choiceIndex());
+        if (i == 0) return time->natural();
+        return (float) juce::jlimit (30.0, 1500.0, beats[i] * 60000.0 / juce::jmax (1.0, clock.tempo.load (std::memory_order_relaxed)));
     }
 
     std::vector<Page> panel() override
     {
         auto taps = [this] (float x)
         {
-            const auto ms = x * 3000.0f, t = time->natural();
+            const auto ms = x * 3000.0f, t = echoMs();
             const auto n = std::floor (ms / t);
             const auto since = ms - n * t;
             const auto level = n < 1.0f ? (ms < 25.0f ? 1.0f : 0.0f) : since < 25.0f ? std::pow (feedback->get(), n - 1.0f) * 0.8f : 0.0f;
@@ -340,14 +350,14 @@ public:
         };
         return { { "Delay", { { { "Echo", 1.0f,
             { { { "time", "Time" }, { "feedback", "Repeats" }, { "tone", "Tone" }, { "wobble", "Wobble" }, { "mix", "Mix" } },
-              { { "pingpong", "Ping-pong" } } },
-            curveGraph (taps, { "time", "feedback" }, "time", "feedback") } } } } };
+              { { "follow", "Tempo" }, { "pingpong", "Ping-pong" } } },
+            curveGraph (taps, { "time", "feedback", "follow" }, "time", "feedback") } } } } };
     }
 
     void prepareToPlay (double sr, int) override
     {
         for (auto& l : lines) l.prepare ((int) (sr * 1.6));
-        t.prepare (sr, time->natural(), 0.25); // slow, so moving it bends the pitch like tape
+        t.prepare (sr, echoMs(), 0.25); // slow, so moving it bends the pitch like tape
         f.prepare (sr, feedback->get()); m.prepare (sr, mix->get()); p.prepare (sr, pingpong->get());
         reset();
     }
@@ -361,7 +371,7 @@ public:
 
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
-        t.setTargetValue (time->natural()); f.setTargetValue (feedback->get());
+        t.setTargetValue (echoMs()); f.setTargetValue (feedback->get());
         m.setTargetValue (mix->get()); p.setTargetValue (pingpong->isOn() ? 1.0f : 0.0f);
         const auto sr = (float) getSampleRate();
         for (auto& o : lp) o.setCutoff (tone->natural(), sr);
@@ -394,7 +404,7 @@ public:
     }
 
 private:
-    Param *time, *feedback, *tone, *wobble, *pingpong, *mix;
+    Param *time, *feedback, *tone, *wobble, *pingpong, *mix, *follow;
     Line lines[2];
     OnePole lp[2], hp[2];
     Smooth t, f, m, p;

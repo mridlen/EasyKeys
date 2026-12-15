@@ -34,6 +34,38 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   folder, on a key. Each has its own level, pan, tuning and fade, and plays to the end, while held, or in a
   loop; groups let one sound cut off another, as with hi-hats. Drag a recording to move it to another key. EasyKeys keeps its own copies, in
   `My recordings` next to its `samples` folder, so a song still plays when you move the originals
+- **Plugins**: VST3, LV2 and CLAP instruments and effects that you have installed. *Plugins...* in the instrument menu, or in
+  the **+** menu of the effects, opens a browser that searches them by name, maker, kind or format (each is marked CLAP, LV2 or VST3); it also sets the
+  folders to look in, as many as you like. A plugin opens its own window; EasyKeys shows the controls you moved
+  there, and all of them on request, to connect them to your keyboard. Each plugin runs in a program of its
+  own: when one crashes or hangs, EasyKeys plays on, an effect lets the sound through, and it can be restarted
+  as it was
+- An arpeggiator in front of every sound: up, down, up and down, as played, random or the whole chord, in
+  quarters to thirty-seconds and triplets, over up to four octaves, with length, swing and Hold. The first note
+  plays as the key goes down and the rest fall on the song's beat. The sustain pedal holds keys for it. It is
+  saved with the sound, and stays while you try other sounds with it
+- Recording to 24-bit FLAC files in a Recordings folder, named after the song and the time. What is heard is
+  recorded, backing track and inputs included, but not the click. *Record* can be connected to a pedal, can
+  start and stop with the backing track, and can keep the last few minutes so that something good can be
+  saved after it has happened
+- A *Songs* window to open, rename, delete and export saved songs. Renaming a song renames it in the set lists
+  too. Deleted songs and set lists go to the Trash
+- Exporting a song, or a whole set list with its songs, to one `.easykeys` file with the sample player's
+  recordings and the backing tracks, for another computer or for safe keeping. Importing asks before replacing
+  songs with the same names, and says which sample packs and plugins are needed but not there
+- *My pattern* in the arpeggiator: draw your own on a grid of up to 64 steps against the notes you hold, lowest
+  first, with how loud, which octave and how likely each step is, and ties into the next step. Rows past the
+  notes you hold go round them again an octave up, so one key plays a pattern too. Ten ready-made patterns to
+  start from
+- A tempo for each song, with *Tap* and a click that marks the first beat of each bar. Arpeggiators follow it,
+  and it starts again when the backing track is started from the beginning. *Tap* can be connected to a pedal.
+  The delay and the tremolo can follow it too, in note values from their *Tempo* menu, with the tremolo's
+  pulses on the beat
+- MIDI clock, from *MIDI clock* in the tempo box: sends the song's tempo to drum machines, sequencers and
+  effects, in time with what is heard, with Start, Stop and Continue as the backing track starts and stops, or
+  from *Start* in the tempo box. Or follows a clock that comes in, its tempo and its Start and Stop
+- Notes for each song: lyrics, chords, cues. *Notes* shows them in large type, scrolled with a finger, and
+  they change with the song as you step through a set. Chords written above the words stay above them
 - A menu above the sound list picks the instrument, which comes back with the sound it last had
 - Compressor, wah, drive, EQ, phaser, chorus, rotary speaker, tremolo, delay and reverb: up to ten in each
   sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
@@ -41,6 +73,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where
   the control is, so that nothing jumps. Saved with the song; right-clicking a control works too
+- A footswitch: the sustain pedal can work Next and Back, Tap, Record, the backing track's Play, the arpeggiator
+  and its Hold, or an effect's switch (*Switch with a button or pedal...* in an effect's menu). Connect it with MIDI
+  learn; while anything follows it, it no longer sustains. Forget it to have sustain back
 - Opens every connected MIDI keyboard by itself, including ones plugged in later
 - Keysplits: up to 64 sounds, split across the keyboard or layered, or one for each key, with a page that shows where each of
   them lies and another to mix them. Each has its own level,
@@ -50,6 +85,11 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   desktops. The Audio window tells whether it does, and counts dropouts
 - Songs with up to 16 layouts, switched from the screen, with `Page Up`/`Page Down` or `1` to `9`,
   or by MIDI program changes; held notes keep their sound
+- Set lists: the songs of a gig in order, made under *Set lists...* in the song menu, a song as often as you like.
+  While one plays, *Next* and *Back* beside the song's name, or `Page Down` and `Page Up`, step through every layout,
+  and after the last one on to the next song. That song is made ready while you play, so the change is immediate and
+  held notes ring on. Connect a pedal or a button of your keyboard to them with MIDI learn. Changes to songs are kept
+  for the rest of the set, and EasyKeys asks whether to save them when you leave it
 - Up to four audio inputs in a song, for voice or guitar, each with gain, low cut, gate, compressor
   and the same effects as the keys. They start switched off, and no microphone is opened before
   a song has an input
@@ -110,7 +150,8 @@ programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
 |---|---|
 | `src/core` | `Param`, `Module` (base of every built-in), `Chain` (instrument + effects), `Part` and `Keysplit`, `AudioInput`, `Song` |
 | `src/instruments`, `src/effects` | the built-ins |
-| `src/library` | factory and user sounds |
+| `src/library` | factory and user sounds, songs and set lists |
+| `src/plugins` | finding external plugins, and running them in another process |
 | `src/app` | audio/MIDI devices, `main` |
 | `src/ui` | theme, controls, and `ModulePanel`, which draws any module |
 | `third_party/obxf` | forked synth engine; see its `UPSTREAM.md` |

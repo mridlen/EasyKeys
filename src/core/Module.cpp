@@ -103,6 +103,7 @@ std::unique_ptr<juce::XmlElement> Module::saveState() const
     auto xml = std::make_unique<juce::XmlElement> ("Module");
     xml->setAttribute ("id", info.id);
     xml->setAttribute ("enabled", enabled.load());
+    onOff.saveLearned (*xml, "onCc");
     for (auto* p : paramList)
     {
         auto* e = xml->createNewChildElement ("Param");
@@ -119,6 +120,7 @@ void Module::loadState (const juce::XmlElement& xml, bool keepsLearned)
     // Start from defaults so that a parameter added in a later version, and therefore
     // missing from the file, does not keep the previous sound's value.
     std::unordered_map<juce::String, float> values;
+    keepsLearned = keepsLearned && ! xml.hasAttribute ("onCc");
     for (auto* e : xml.getChildWithTagNameIterator ("Param"))
     {
         values[e->getStringAttribute ("id")] = (float) e->getDoubleAttribute ("value");
@@ -136,6 +138,7 @@ void Module::loadState (const juce::XmlElement& xml, bool keepsLearned)
         forgetLearned();
         for (auto* e : xml.getChildWithTagNameIterator ("Param"))
             if (auto* p = findParam (e->getStringAttribute ("id"))) p->loadLearned (*e, "cc");
+        onOff.loadLearned (xml, "onCc");
     }
 
     enabled = xml.getBoolAttribute ("enabled", true);

@@ -40,8 +40,11 @@ void AudioInput::prepareToPlay (double sampleRate, int maxBlock)
     }
 }
 
-bool AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& feed, bool isLive)
+bool AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& feed, bool isLive, const VoiceFeed& songClock)
 {
+    VoiceFeed clockFeed; // only the clock: an input's own effects don't listen to the others
+    clockFeed.tempo = songClock.tempo;
+    clockFeed.beat = songClock.beat;
     const auto now = state.load();
     if (now == State::free) return false;
 
@@ -60,7 +63,7 @@ bool AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& f
     const auto n = out.getNumSamples();
     juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), 2, n);
     chain.input().listenTo (feed);
-    chain.render (view, none, {}, buffer.getWritePointer (2));
+    chain.render (view, none, clockFeed, buffer.getWritePointer (2));
     left.applyGain (view.getWritePointer (0), n);
     right.applyGain (view.getWritePointer (1), n);
 

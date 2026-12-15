@@ -201,6 +201,13 @@ void PlayerModule::clear()
 
 juce::String PlayerModule::nameOf (int note) const { return isUsed (note) ? SampleStore::nameOfOwn (key (note)->file) : juce::String(); }
 
+std::vector<Param*> PlayerModule::extraParams() const
+{
+    std::vector<Param*> v;
+    for (int n = 0; n < 128; ++n) if (isUsed (n)) for (auto* p : key (n)->params()) v.push_back (p);
+    return v;
+}
+
 bool PlayerModule::canRead (const juce::File& f) { return f.isDirectory() || f.hasFileExtension ("wav;aif;aiff;flac;ogg;mp3"); }
 
 void PlayerModule::import (const juce::Array<juce::File>& chosen, int note)

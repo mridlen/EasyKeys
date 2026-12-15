@@ -25,7 +25,10 @@ FetchContent_Declare(sst_basic_blocks
 FetchContent_Declare(fmt
     GIT_REPOSITORY https://github.com/fmtlib/fmt.git
     GIT_TAG 407c905e45ad75fc29bf0f9bb7c5c2fd3475976f SOURCE_SUBDIR none)
-FetchContent_MakeAvailable(JUCE simde sst_basic_blocks fmt)
+FetchContent_Declare(clap
+    GIT_REPOSITORY https://github.com/free-audio/clap.git
+    GIT_TAG cd94482ba5941ae410809b6fbaed3bc851044270 SOURCE_SUBDIR none) # 1.2.9
+FetchContent_MakeAvailable(JUCE simde sst_basic_blocks fmt clap)
 
 # ---- Embedded resources ----------------------------------------------------
 set(PATCH_ZIP ${CMAKE_CURRENT_BINARY_DIR}/obxf_patches.zip)
@@ -43,18 +46,19 @@ set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON
 # ---- Everything except main() ----------------------------------------------
 add_library(easykeys_core STATIC
     src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp
-    src/core/AudioInput.cpp src/core/BackingTrack.cpp src/core/Song.cpp src/core/Crew.cpp src/core/Urgency.cpp
-    src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/Samples.cpp
+    src/core/AudioInput.cpp src/core/BackingTrack.cpp src/core/Song.cpp src/core/Recorder.cpp src/core/MidiClock.cpp src/core/Crew.cpp src/core/Urgency.cpp
+    src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/PluginModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
     src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/Wavetables.cpp
-    src/effects/Effects.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp
-    src/library/PatchLibrary.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp
+    src/effects/Effects.cpp src/effects/Arpeggiator.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp
+    src/library/PatchLibrary.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp src/library/SetLists.cpp src/library/SongPack.cpp src/library/SetPlayer.cpp
+    src/plugins/Bell.cpp src/plugins/PluginLink.cpp src/plugins/PluginWorker.cpp src/plugins/PluginList.cpp src/plugins/ClapFormat.cpp
     src/app/AudioHost.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
-    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp
-    src/ui/SongMixer.cpp src/ui/InputPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp
+    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/PluginPanel.cpp src/ui/PluginsView.cpp src/ui/PluginPicker.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp
+    src/ui/SongMixer.cpp src/ui/SetListsView.cpp src/ui/SongsView.cpp src/ui/TempoView.cpp src/ui/NotesView.cpp src/ui/PatternGrid.cpp src/ui/InputPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp
     third_party/mts-esp/libMTSClient.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc
     third_party/msfa/fm_op_kernel.cc third_party/msfa/freqlut.cc third_party/msfa/lfo.cc third_party/msfa/pitchenv.cc
@@ -67,7 +71,7 @@ target_link_libraries(easykeys_core
         juce::juce_audio_utils juce::juce_cryptography juce::juce_dsp juce::juce_gui_extra
     PUBLIC juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
 target_compile_definitions(easykeys_core PUBLIC
-        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1
+        JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1
         JUCE_APPLICATION_NAME_STRING="EasyKeys" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}"
         JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_MODAL_LOOPS_PERMITTED=1
         $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>
@@ -90,7 +94,9 @@ target_include_directories(obxf_engine SYSTEM INTERFACE
 add_library(fm_engine INTERFACE)
 # By folder name: on Windows and macOS its lfo.h would be taken for the Lfo.h above
 target_include_directories(fm_engine SYSTEM INTERFACE third_party)
-target_link_libraries(easykeys_core PRIVATE obxf_engine fm_engine)
+add_library(clap_headers INTERFACE)
+target_include_directories(clap_headers SYSTEM INTERFACE ${clap_SOURCE_DIR}/include)
+target_link_libraries(easykeys_core PRIVATE obxf_engine fm_engine clap_headers)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
     target_compile_options(easykeys_core PRIVATE -msse4.2)
 endif()
@@ -129,4 +135,10 @@ enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
 target_sources(easykeys_tests PRIVATE tests/Tests.cpp)
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)
+# A CLAP plugin of the tests' own, so that EasyKeys's CLAP host is tried on a real file
+add_library(easykeys_test_clap MODULE tests/TestClap.cpp)
+target_link_libraries(easykeys_test_clap PRIVATE clap_headers)
+set_target_properties(easykeys_test_clap PROPERTIES PREFIX "" SUFFIX ".clap" CXX_VISIBILITY_PRESET hidden)
+add_dependencies(easykeys_tests easykeys_test_clap)
+target_compile_definitions(easykeys_tests PRIVATE EK_TEST_CLAP="$<TARGET_FILE:easykeys_test_clap>")
 add_test(NAME easykeys_tests COMMAND easykeys_tests)
