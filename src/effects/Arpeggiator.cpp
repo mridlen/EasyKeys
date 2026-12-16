@@ -393,7 +393,7 @@ void Arpeggiator::take (const juce::MidiMessage& m, int at, juce::MidiBuffer& to
         const auto anyDown = std::any_of (keys.begin(), keys.begin() + numKeys, [] (const Key& k) { return k.isDown; });
         if (holding && ! anyDown) numKeys = 0; // a new chord replaces the one that was held
         const auto wasIdle = numKeys == 0;
-        auto* k = std::find_if (keys.begin(), keys.begin() + numKeys, [&] (const Key& x) { return x.note == m.getNoteNumber(); });
+        auto k = std::find_if (keys.begin(), keys.begin() + numKeys, [&] (const Key& x) { return x.note == m.getNoteNumber(); });
         if (k == keys.begin() + numKeys)
         {
             if (numKeys == maxKeys) return;
@@ -481,7 +481,7 @@ void Arpeggiator::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
             const auto m = e.getMessage();
             if (m.isNoteOn() && numKeys < maxKeys)
             {
-                auto* k = std::find_if (keys.begin(), keys.begin() + numKeys, [&] (const Key& x) { return x.note == m.getNoteNumber(); });
+                auto k = std::find_if (keys.begin(), keys.begin() + numKeys, [&] (const Key& x) { return x.note == m.getNoteNumber(); });
                 if (k == keys.begin() + numKeys) ++numKeys;
                 *k = { m.getNoteNumber(), m.getVelocity(), true, false };
             }

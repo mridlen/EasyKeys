@@ -3537,8 +3537,9 @@ int main (int argc, char** argv)
             PluginList::settings = temp.getChildFile ("Older plugins.xml");
             PluginList::settings.replaceWithText ("<Plugins><Folder path=\"/somewhere/vst3\"/></Plugins>");
             {
+                const auto isLinux = (juce::SystemStats::getOperatingSystemType() & juce::SystemStats::Linux) != 0; // JUCE_LINUX is only defined on Linux
                 PluginList older;
-                check (older.folders()[0] == "/somewhere/vst3" && older.folders().contains (juce::File ("~/.clap").getFullPathName()) == JUCE_LINUX, "a list of folders from before LV2 and CLAP gains their usual ones: " + older.folders().joinIntoString (";"));
+                check (older.folders()[0] == "/somewhere/vst3" && older.folders().contains (juce::File ("~/.clap").getFullPathName()) == isLinux, "a list of folders from before LV2 and CLAP gains their usual ones: " + older.folders().joinIntoString (";"));
                 older.setFolders ({ "/somewhere/vst3", "/elsewhere" });
             }
             {

@@ -220,7 +220,7 @@ void PluginWorker::load (juce::MemoryInputStream& in)
 {
     juce::PluginDescription d;
     const auto xml = juce::parseXML (in.readString());
-    if (const auto n = in.readInt64(); n > 0) in.readIntoMemoryBlock (firstState, (ssize_t) n);
+    if (const auto n = in.readInt64(); n > 0) in.readIntoMemoryBlock (firstState, (juce::pointer_sized_int) n); // not ssize_t, which Windows lacks
     if (xml == nullptr || ! d.loadFromXml (*xml)) return use (nullptr, "It isn't known what to load");
     formats.createPluginInstanceAsync (d, rate, block, [this] (std::unique_ptr<juce::AudioPluginInstance> p, const juce::String& problem) { use (std::move (p), problem); });
 }
