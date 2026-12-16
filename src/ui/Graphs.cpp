@@ -13,10 +13,11 @@ static std::vector<Param*> lookUp (Module& m, const juce::StringArray& ids)
 GraphView::GraphView (Module& m, Graph g, juce::Colour c)
     : module (m), graph (std::move (g)), accent (c), watcher (lookUp (m, graph.watched), [this] { repaint(); })
 {
-    const auto draggable = graph.type == Graph::Type::envelope || graph.type == Graph::Type::drawbars || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
+    const auto draggable = graph.type == Graph::Type::envelope || graph.type == Graph::Type::drawbars || graph.type == Graph::Type::matrix
+                        || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
     if (graph.live) startTimerHz (30);
     setInterceptsMouseClicks (draggable, false);
-    if (draggable && graph.type != Graph::Type::envelope && graph.type != Graph::Type::drawbars)
+    if (draggable && graph.type != Graph::Type::envelope && graph.type != Graph::Type::drawbars && graph.type != Graph::Type::matrix)
         setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
 }
 
@@ -27,6 +28,7 @@ void GraphView::paint (juce::Graphics& g)
     if (graph.type == Graph::Type::curve)         paintCurve (g);
     else if (graph.type == Graph::Type::picture)  graph.picture (g, plot());
     else if (graph.type == Graph::Type::drawbars) paintDrawbars (g);
+    else if (graph.type == Graph::Type::matrix)   paintMatrix (g);
     else                                          paintEnvelope (g);
 }
 
@@ -134,8 +136,74 @@ void GraphView::paintDrawbars (juce::Graphics& g)
     }
 }
 
+juce::Rectangle<float> GraphView::cellArea (int cell) const
+{
+    auto r = plot();
+    r.removeFromTop (20.0f); // the names of the columns
+    r.removeFromLeft (24.0f); // and of the rows
+    const auto columns = juce::jmax (1, graph.columnNames.size()), rows = juce::jmax (1, graph.rowNames.size());
+    const auto apart = 10.0f; // before the last column
+    const auto w = (r.getWidth() - apart) / (float) columns, h = r.getHeight() / (float) rows;
+    const auto column = cell % columns, row = cell / columns;
+    const auto x = r.getX() + w * (float) column + (column == columns - 1 ? apart : 0.0f);
+    return juce::Rectangle<float> (x, r.getY() + h * (float) row, w, h).reduced (2.0f);
+}
+
+int GraphView::cellAt (juce::Point<float> p) const
+{
+    for (int i = 0; i < graph.cells.size(); ++i) if (cellArea (i).expanded (2.0f).contains (p)) return i;
+    return -1;
+}
+
+void GraphView::paintMatrix (juce::Graphics& g)
+{
+    const auto columns = juce::jmax (1, graph.columnNames.size());
+    g.setFont (theme::label (14.0f, true));
+    for (int c = 0; c < graph.columnNames.size(); ++c)
+    {
+        const auto r = cellArea (c);
+        g.setColour (theme::dim);
+        g.drawText (graph.columnNames[c], r.withY (plot().getY()).withHeight (18.0f), juce::Justification::centred);
+    }
+    for (int row = 0; row < graph.rowNames.size(); ++row)
+    {
+        const auto r = cellArea (row * columns);
+        g.setColour (theme::dim);
+        g.drawText (graph.rowNames[row], r.withX (plot().getX()).withWidth (22.0f), juce::Justification::centred);
+    }
+    g.setFont (theme::body (14.0f, true));
+    for (int i = 0; i < graph.cells.size(); ++i)
+    {
+        const auto* p = module.findParam (graph.cells[i]);
+        if (p == nullptr) continue;
+        const auto r = cellArea (i);
+        const auto heard = i % columns == columns - 1, itself = ! heard && i % columns == i / columns;
+        const auto colour = heard ? theme::text : accent;
+        const auto v = p->get();
+        g.setColour (theme::raised);
+        g.fillRoundedRectangle (r, 4.0f);
+        if (v > 0.0f)
+        {
+            g.setColour (colour.withAlpha (0.18f + 0.7f * v));
+            g.fillRoundedRectangle (r, 4.0f);
+            g.setColour (v > 0.55f ? theme::background : theme::text);
+            g.drawText (juce::String (juce::roundToInt (v * 100.0f)), r, juce::Justification::centred);
+        }
+        if (i == handle || itself)
+        {
+            g.setColour (i == handle ? colour : theme::line);
+            g.drawRoundedRectangle (r, 4.0f, i == handle ? 2.0f : 1.0f);
+        }
+    }
+}
+
 void GraphView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel)
 {
+    if (graph.type == Graph::Type::matrix && wheel.deltaY != 0.0f)
+    {
+        if (const auto c = cellAt (e.position); c >= 0) module.param (graph.cells[c]).set (module.param (graph.cells[c]).get() + (wheel.deltaY > 0.0f ? 0.05f : -0.05f));
+        return;
+    }
     if (graph.type != Graph::Type::drawbars || wheel.deltaY == 0.0f) return;
     auto& p = module.param (graph.bars[barAt (e.position.x)]);
     p.set ((std::round (p.get() * 8.0f) + (wheel.deltaY > 0.0f ? -1.0f : 1.0f)) / 8.0f); // rolling down pulls it out
@@ -143,6 +211,11 @@ void GraphView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWhee
 
 void GraphView::mouseMove (const juce::MouseEvent& e)
 {
+    if (graph.type == Graph::Type::matrix)
+    {
+        if (const auto c = cellAt (e.position); c != handle) { handle = c; repaint(); }
+        return;
+    }
     if (graph.type == Graph::Type::drawbars)
     {
         if (const auto b = barAt (e.position.x); b != handle) { handle = b; repaint(); }
@@ -158,6 +231,7 @@ void GraphView::mouseMove (const juce::MouseEvent& e)
 
 std::vector<Param*> GraphView::dragged() const
 {
+    if (graph.type == Graph::Type::matrix) return handle >= 0 ? lookUp (module, { graph.cells[handle] }) : std::vector<Param*> {};
     if (graph.type == Graph::Type::drawbars) return lookUp (module, { graph.bars[handle] });
     if (graph.type != Graph::Type::envelope) return lookUp (module, { graph.dragX, graph.dragY });
     if (handle == 1) return { adsr (1), adsr (2) };
@@ -168,6 +242,11 @@ void GraphView::mouseDown (const juce::MouseEvent& e)
 {
     mouseMove (e); // a touch arrives without hovering first
     for (auto* p : dragged()) p->beginChangeGesture();
+    if (graph.type == Graph::Type::matrix)
+    {
+        startY = handle >= 0 ? module.param (graph.cells[handle]).get() : 0.0f;
+        return;
+    }
     if (graph.type == Graph::Type::drawbars)
     {
         startY = module.param (graph.bars[handle]).get();
@@ -189,6 +268,12 @@ void GraphView::mouseDrag (const juce::MouseEvent& e)
 {
     const auto r = plot();
     const auto dx = (float) e.getDistanceFromDragStartX(), dy = (float) -e.getDistanceFromDragStartY() / r.getHeight();
+    if (graph.type == Graph::Type::matrix)
+    {
+        // Up for more; slowly enough to set it finely
+        if (handle >= 0 && e.getDistanceFromDragStart() > 4) module.param (graph.cells[handle]).set (startY - (float) e.getDistanceFromDragStartY() / 160.0f);
+        return;
+    }
     if (graph.type == Graph::Type::drawbars)
     {
         const auto travel = (r.getHeight() - 18.0f) - juce::jmin (30.0f, (r.getHeight() - 18.0f) * 0.28f);
@@ -205,8 +290,15 @@ void GraphView::mouseDrag (const juce::MouseEvent& e)
     if (handle == 1) adsr (2)->set (startY + dy);
 }
 
-void GraphView::mouseUp (const juce::MouseEvent&)
+void GraphView::mouseUp (const juce::MouseEvent& e)
 {
+    // A tap switches a cell on, to a little, or off again
+    if (graph.type == Graph::Type::matrix && handle >= 0 && e.getDistanceFromDragStart() <= 4)
+    {
+        auto& p = module.param (graph.cells[handle]);
+        const auto heard = handle % juce::jmax (1, graph.columnNames.size()) == graph.columnNames.size() - 1;
+        p.set (p.get() > 0.0f ? 0.0f : heard ? 1.0f : 0.3f);
+    }
     for (auto* p : dragged()) p->endChangeGesture();
 }
 

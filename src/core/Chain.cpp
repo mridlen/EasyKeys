@@ -16,6 +16,7 @@
 #include "../instruments/BassLineModule.h"
 #include "../instruments/MonoSynthModule.h"
 #include "../instruments/VintagePolyModule.h"
+#include "../instruments/FmMatrixModule.h"
 #include "../effects/Arpeggiator.h"
 
 namespace ek
@@ -43,6 +44,7 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<BassLineModule>());
         instruments.push_back (std::make_unique<MonoSynthModule>());
         instruments.push_back (std::make_unique<VintagePolyModule>());
+        instruments.push_back (std::make_unique<FmMatrixModule>());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -113,6 +115,7 @@ SupersawModule& Chain::supersaw() const noexcept { return static_cast<SupersawMo
 BassLineModule& Chain::bassLine() const noexcept { return static_cast<BassLineModule&> (*instruments[11]); }
 MonoSynthModule& Chain::monoSynth() const noexcept { return static_cast<MonoSynthModule&> (*instruments[12]); }
 VintagePolyModule& Chain::vintagePoly() const noexcept { return static_cast<VintagePolyModule&> (*instruments[13]); }
+FmMatrixModule& Chain::fmMatrix() const noexcept { return static_cast<FmMatrixModule&> (*instruments[14]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 Module* Chain::instrumentWithId (const juce::String& id) const

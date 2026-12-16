@@ -26,7 +26,10 @@ private:
     void paintCurve (juce::Graphics&);
     void paintEnvelope (juce::Graphics&);
     void paintDrawbars (juce::Graphics&);
+    void paintMatrix (juce::Graphics&);
     int barAt (float x) const;
+    juce::Rectangle<float> cellArea (int cell) const;
+    int cellAt (juce::Point<float>) const; // -1 for none
     std::vector<Param*> dragged() const;
 
     Module& module;

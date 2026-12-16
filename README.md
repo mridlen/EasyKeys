@@ -30,6 +30,10 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
   envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
   Vintage knob lets the voices drift apart. Twenty-four sounds of brass, pads, leads, keys and basses
+- **FM Matrix**, a modern FM synth: six operators of eight waves each, any of them changing any other or
+  itself through a grid you tap and drag, with ratios or fixed pitches, an envelope each, a filter, two LFOs, a
+  mod envelope and six routes from the wheel, touch, pressure or the key to almost anything. Twenty-six sounds
+  of keys, bells, basses, pads, leads and plucks
 - **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
   30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
 - **Tonewheel Organ**: 91 modelled tonewheels with nine drawbars, percussion, vibrato and chorus, key
