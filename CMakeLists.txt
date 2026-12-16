@@ -50,7 +50,7 @@ add_library(easykeys_core STATIC
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/PluginModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
-    src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/SupersawModule.cpp src/instruments/BassLineModule.cpp src/instruments/MonoSynthModule.cpp src/instruments/VintagePolyModule.cpp src/instruments/FmMatrixModule.cpp src/instruments/Wavetables.cpp
+    src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/SupersawModule.cpp src/instruments/BassLineModule.cpp src/instruments/MonoSynthModule.cpp src/instruments/VintagePolyModule.cpp src/instruments/FmMatrixModule.cpp src/instruments/GrandPolyModule.cpp src/instruments/Wavetables.cpp
     src/effects/Effects.cpp src/effects/Arpeggiator.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp
     src/library/PatchLibrary.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp src/library/SetLists.cpp src/library/SongPack.cpp src/library/SetPlayer.cpp
     src/plugins/Bell.cpp src/plugins/PluginLink.cpp src/plugins/PluginWorker.cpp src/plugins/PluginList.cpp src/plugins/ClapFormat.cpp

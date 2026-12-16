@@ -18,6 +18,7 @@ class BassLineModule;
 class MonoSynthModule;
 class VintagePolyModule;
 class FmMatrixModule;
+class GrandPolyModule;
 class PlayerModule;
 class PluginModule;
 class Arpeggiator;
@@ -46,6 +47,7 @@ public:
     MonoSynthModule& monoSynth() const noexcept;
     VintagePolyModule& vintagePoly() const noexcept;
     FmMatrixModule& fmMatrix() const noexcept;
+    GrandPolyModule& grandPoly() const noexcept;
     PlayerModule& player() const noexcept;
     PluginModule& plugin() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input

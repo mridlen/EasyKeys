@@ -19,7 +19,7 @@ BassLineModule::BassLineModule() : Module ({ "bassline", "Bass Line", "One squel
     accentFrom = &add (Param::linear ("accentFrom", "Accent when struck harder than", 1.0f, 127.0f, 100.0f, "", 0));
     slideTime = &add (Param::logarithmic ("slide", "Slide time", 10.0f, 500.0f, 60.0f, "ms"));
     auto s = Param::logarithmic ("loudDecay", "Loudness decay", 100.0f, 10000.0f, 4000.0f, "ms");
-    s.toText = [f = s.toText] (float n) { return n >= 9999.0f ? juce::String ("Holds") : f (n); };
+    s.toText = [f = s.toText, ms = s.toNatural] (float n) { return ms (n) >= 9999.0f ? juce::String ("Holds") : f (n); };
     loudDecay = &add (std::move (s));
     drive = &add (Param::percent ("drive", "Drive", 0.0f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));

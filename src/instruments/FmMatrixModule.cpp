@@ -124,7 +124,7 @@ FmMatrixModule::FmMatrixModule() : Module ({ "fmmatrix", "FM Matrix", "Six opera
     keyTrack = &add (Param::percent ("keyTrack", "Key follow", 0.5f));
     voiceMode = &add (Param::choice ("voices", "Voices", { "Chords", "One note", "Legato" }, 0));
     auto s = Param::logarithmic ("glide", "Glide", 2.0f, 2500.0f, 2.0f, "ms");
-    s.toText = [f = s.toText] (float n) { return n <= 2.0f ? juce::String ("Off") : f (n); };
+    s.toText = [f = s.toText] (float n) { return n <= 0.0f ? juce::String ("Off") : f (n); };
     glide = &add (std::move (s));
     touch = &add (Param::percent ("touch", "Touch", 0.3f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));

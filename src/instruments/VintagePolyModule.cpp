@@ -61,7 +61,7 @@ VintagePolyModule::VintagePolyModule() : Module ({ "poly", "Vintage Poly", "Warm
 
     voicing = &add (Param::choice ("voicing", "Voices", { "5 voices", "10 voices", "Unison" }, 0));
     auto s = Param::logarithmic ("glide", "Glide", 2.0f, 2500.0f, 2.0f, "ms");
-    s.toText = [f = s.toText] (float n) { return n <= 2.0f ? juce::String ("Off") : f (n); };
+    s.toText = [f = s.toText] (float n) { return n <= 0.0f ? juce::String ("Off") : f (n); };
     glide = &add (std::move (s));
     vintage = &add (Param::percent ("vintage", "Vintage", 0.3f));
     width = &add (Param::percent ("width", "Width", 0.3f));

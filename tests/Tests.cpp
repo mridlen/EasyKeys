@@ -30,6 +30,7 @@
 #include "instruments/MonoSynthModule.h"
 #include "instruments/VintagePolyModule.h"
 #include "instruments/FmMatrixModule.h"
+#include "instruments/GrandPolyModule.h"
 #include "ui/PlayerPanel.h"
 #include "instruments/PlayerModule.h"
 #include "instruments/PluginModule.h"
@@ -693,6 +694,7 @@ int main (int argc, char** argv)
         for (int p = 0; p < 2; ++p) { view.show (c.monoSynth(), p); save ("mono" + juce::String (p)); }
         for (int p = 0; p < 2; ++p) { view.show (c.vintagePoly(), p); save ("poly" + juce::String (p)); }
         for (int p : { 0, 1, 7, 8 }) { view.show (c.fmMatrix(), p); save ("fmmatrix" + juce::String (p)); }
+        for (int p = 0; p < 3; ++p) { view.show (c.grandPoly(), p); save ("grand" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
         view.setSize (800, 600); view.show (c.wave()); save ("wave-small"); view.show (c.wave(), 1); save ("wave1-small"); view.setSize (1280, 800);
         library.load (library.indexOf ("Rock Drive", "Drawbar organs"), c);
@@ -2504,6 +2506,183 @@ int main (int argc, char** argv)
             const auto from = juce::Time::getMillisecondCounterHiRes();
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
             std::cout << "fm matrix, eight notes of four operators: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        }
+
+        section ("grand poly");
+        auto& gp = c.grandPoly();
+        c.use (gp);
+        check (&c.instrument() == &gp && gp.info.isInstrument, "an instrument of its own");
+        {
+            // The filters' envelope: from its start to the attack level, down to nothing, and back to the start when let go
+            GrandPolyModule::Sweep w;
+            w.start = 0.2f; w.peak = 1.0f; w.rise = 0.1f; w.fall = 0.5f; w.back = 0.5f;
+            w.strike();
+            const auto first = w.next (true);
+            auto top = first;
+            for (int k = 0; k < 12; ++k) top = juce::jmax (top, w.next (true));
+            for (int k = 0; k < 40; ++k) w.next (true);
+            const auto fallen = w.next (true);
+            for (int k = 0; k < 40; ++k) w.next (false);
+            check (std::abs (first - 0.3f) < 1.0e-4f && top == 1.0f && fallen < 1.0e-6f && std::abs (w.next (false) - 0.2f) < 1.0e-4f,
+                   "the filter envelope: " + juce::String (first) + " " + juce::String (top) + " " + juce::String (fallen) + " " + juce::String (w.level));
+            w.start = 0.9f; w.peak = 0.1f; w.fall = 0.0f; w.strike();
+            for (int k = 0; k < 12; ++k) w.next (true);
+            check (w.level == 0.1f, "and falls to its attack level when that is lower: " + juce::String (w.level));
+        }
+        const Module::Settings plainOne { { "twoLevel", 0 }, { "oneLow", 18000 }, { "oneLowRes", 0 }, { "onePeak", 0 }, { "drift", 0 }, { "oneTouchBright", 0 }, { "oneTouchLevel", 0 },
+                                          { "pressBright", 0 }, { "pressVibrato", 0 }, { "wheelVibrato", 0 } };
+        const auto sines = [&] (Module::Settings more)
+        {
+            Module::Settings all { { "oneSaw", 0 }, { "oneSine", 1 }, { "twoSaw", 0 }, { "twoSine", 1 }, { "twoLevel", 0 }, { "oneLow", 18000 }, { "twoLow", 18000 },
+                                   { "onePeak", 0 }, { "twoPeak", 0 }, { "drift", 0 }, { "oneTouchBright", 0 }, { "twoTouchBright", 0 }, { "pressBright", 0 },
+                                   { "pressVibrato", 0 }, { "wheelVibrato", 0 } };
+            all.insert (all.end(), more.begin(), more.end());
+            gp.apply (all);
+        };
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 24, 36, 48, 60, 76 })
+            {
+                gp.apply (plainOne);
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+            }
+        {
+            // Layer II sounds with layer I, a fifth up here
+            sines ({ { "twoLevel", 0.8f }, { "twoTune", 7 } });
+            auto x = render (c, 1.0, 1.0, 48000, 256, { 48 }).left;
+            const auto one = partOf (x, hz (48), 48000), two = partOf (x, hz (55), 48000);
+            sines ({ { "twoTune", 7 } });
+            x = render (c, 1.0, 1.0, 48000, 256, { 48 }).left;
+            check (one > 0.03 && two > 0.03 && partOf (x, hz (55), 48000) < 0.01 * two, "two layers: " + juce::String (one) + ", " + juce::String (two));
+
+            // The high-pass filter takes the low notes away
+            sines ({});
+            const auto open = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+            sines ({ { "oneHigh", 2000 } });
+            const auto cut = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+            check (cut < 0.05 * open, "high-pass: " + juce::String (cut / open));
+
+            // The filter envelope opens the low-pass, then closes it again
+            gp.apply ({ { "twoLevel", 0 }, { "oneLow", 200 }, { "oneStart", 0 }, { "onePeak", 1 }, { "oneAttack", 1 }, { "oneDecay", 150 }, { "drift", 0 } });
+            x = render (c, 1.5, 1.5, 48000, 256, { 45 }).left;
+            check (partOf (x, hz (45) * 10, 48000, 0.0) > 3 * partOf (x, hz (45) * 10, 48000, 1.0), "the filter envelope sweeps: " + juce::String (partOf (x, hz (45) * 10, 48000, 0.0))
+                   + ", " + juce::String (partOf (x, hz (45) * 10, 48000, 1.0)));
+        }
+        {
+            // Struck harder: brighter and louder
+            gp.apply ({ { "twoLevel", 0 }, { "onePeak", 0 }, { "oneLow", 800 }, { "oneTouchBright", 1 }, { "oneTouchLevel", 0 }, { "drift", 0 } });
+            const auto brightness = [&] (int strength)
+            {
+                const auto x = play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) strength) } }, 1.0);
+                return partOf (x, hz (45) * 8, 48000) / partOf (x, hz (45), 48000);
+            };
+            const auto soft = brightness (30), hard = brightness (127);
+            check (hard > 3 * soft, "harder is brighter: " + juce::String (soft) + ", " + juce::String (hard));
+            gp.apply ({ { "twoLevel", 0 }, { "oneTouchBright", 0 }, { "oneTouchLevel", 0.8f } });
+            const auto quiet = rmsOf (play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 30) } }, 1.0), 0.3, 1.0);
+            const auto loud = rmsOf (play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 127) } }, 1.0), 0.3, 1.0);
+            check (loud > 2 * quiet, "and louder: " + juce::String (loud / quiet));
+
+            // Pressing into the key brightens it, from the whole keyboard, from that key alone or from the wheel standing in
+            const Module::Settings pressed { { "twoLevel", 0 }, { "onePeak", 0 }, { "oneLow", 400 }, { "oneTouchBright", 0 }, { "pressBright", 1 }, { "pressVibrato", 0 }, { "drift", 0 } };
+            const auto after = [&] (M message)
+            {
+                const auto x = play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 100) }, { 0.2, message } }, 1.0);
+                return partOf (x, hz (45) * 8, 48000, 0.5) / partOf (x, hz (45), 48000, 0.5);
+            };
+            gp.apply (pressed);
+            const auto none = after (M::aftertouchChange (1, 60, 127)), all = after (M::channelPressureChange (1, 127)), one = after (M::aftertouchChange (1, 45, 127));
+            const auto wheelAlone = after (M::controllerEvent (1, 1, 127));
+            auto byWheel = pressed; byWheel.push_back ({ "wheelPressure", 1 });
+            gp.apply (byWheel);
+            const auto wheelAsPressure = after (M::controllerEvent (1, 1, 127));
+            check (all > 3 * none && one > 3 * none && wheelAsPressure > 3 * wheelAlone, "pressure brightens: " + juce::String (none) + ", " + juce::String (all) + ", "
+                   + juce::String (one) + ", wheel " + juce::String (wheelAlone) + " or " + juce::String (wheelAsPressure));
+
+            // It can swell and bend it too
+            sines ({ { "pressLevel", 1 } });
+            const auto unpressed = rmsOf (play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) 100) } }, 1.0), 0.5, 1.0);
+            const auto swelled = rmsOf (play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) 100) }, { 0.1, M::channelPressureChange (1, 127) } }, 1.0), 0.5, 1.0);
+            check (swelled > 3 * unpressed, "pressure swells: " + juce::String (swelled / unpressed));
+            sines ({ { "pressPitch", 2 } });
+            const auto x = play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) 100) }, { 0.1, M::channelPressureChange (1, 127) } }, 1.0);
+            check (partOf (x, hz (59), 48000, 0.5) > 10 * partOf (x, hz (57), 48000, 0.5), "and bends it up");
+        }
+        {
+            // The ribbon bends every note, as far as its range, and springs back; the pitch wheel too
+            sines ({});
+            gp.param ("ribbon").set (1.0f);
+            auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+            check (partOf (x, hz (69), 48000) > 10 * partOf (x, hz (57), 48000), "the ribbon bends up an octave");
+            sines ({ { "ribbonRange", 5 } });
+            gp.param ("ribbon").set (0.0f);
+            x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+            check (partOf (x, hz (52), 48000) > 10 * partOf (x, hz (57), 48000), "or down as far as it is set");
+            sines ({ { "bendRange", 12 } });
+            x = play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) 100) }, { 0.1, M::pitchWheel (1, 16383) } }, 1.0);
+            check (partOf (x, hz (69), 48000, 0.5) > 10 * partOf (x, hz (57), 48000, 0.5), "and the pitch wheel");
+        }
+        {
+            // The ring modulator: a sine times a sine is their sum and their difference
+            sines ({ { "ringDepth", 1 }, { "ringKeys", 1 }, { "ringSpeed", 261.63f * 1.5f } });
+            auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+            check (partOf (x, 550, 48000) > 0.02 && partOf (x, 110, 48000) > 0.02 && partOf (x, 220, 48000) < 0.05 * partOf (x, 550, 48000), "ring modulation follows the keys: "
+                   + juce::String (partOf (x, 550, 48000)) + ", " + juce::String (partOf (x, 220, 48000)));
+            sines ({ { "ringDepth", 1 }, { "ringSpeed", 100 } });
+            x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+            check (partOf (x, 320, 48000) > 0.02 && partOf (x, 120, 48000) > 0.02 && partOf (x, 220, 48000) < 0.05 * partOf (x, 320, 48000), "or is set in hertz");
+            sines ({ { "ringDepth", 1 }, { "ringSpeed", 100 }, { "ringDecay", 300 } });
+            x = render (c, 1.5, 1.5, 48000, 256, { 57 }).left;
+            check (partOf (x, 320, 48000, 1.0) < 0.1 * partOf (x, 320, 48000, 0.0) && partOf (x, 220, 48000, 1.0) > 1.5 * partOf (x, 220, 48000, 0.0),
+                   "and its envelope fades it: " + juce::String (partOf (x, 320, 48000, 0.0)) + " to " + juce::String (partOf (x, 320, 48000, 1.0)));
+        }
+        {
+            // Nine keys at once: eight voices let the first go
+            const auto first = [&] (std::vector<int> keys)
+            {
+                sines ({});
+                const auto x = render (c, 1.0, 1.0, 48000, 256, keys).left;
+                return partOf (x, hz (45), 48000) / partOf (x, hz (keys.back()), 48000);
+            };
+            const auto eight = first ({ 45, 47, 49, 51, 53, 55, 58, 60 }), nine = first ({ 45, 47, 49, 51, 53, 55, 58, 60, 62 });
+            check (eight > 0.3 && nine < 0.1, "eight voices: " + juce::String (eight) + ", " + juce::String (nine));
+        }
+        {
+            gp.apply ({});
+            const auto q = render (c, 0.5, 2.0);
+            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+            const auto twelve = render (c, 1.0, 3.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
+            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        }
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : gp.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            for (auto* id : { "oneLoudRelease", "oneLoudAttack", "twoLoudRelease", "twoLoudAttack" }) gp.param (id).set (0.1f);
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) gp.params()[(size_t) rnd.nextInt ((int) gp.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
+        }
+        count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.grand < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::grandName && library.load (i, c) && &c.instrument() == &gp, "loads " + e.name);
+            for (const auto& [id, value] : grandPolySounds()[(size_t) e.grand].settings) check (std::abs (gp.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (gp.param (id).natural()));
+            const auto one = render (c, 2.0, 8.0, 48000, 256, { 60 }), four = render (c, 2.0, 8.0);
+            std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
+            check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        }
+        check (count == (int) grandPolySounds().size() && count >= 24, "every sound is in the library");
+        {
+            library.load (library.indexOf ("Grand Strings", "Grand Poly pads"), c);
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
+            std::cout << "grand poly, eight notes of two layers: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
     }
 
@@ -5862,8 +6041,8 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.wave(), &chain.sampler() };
-                    chain.use (*any[r.nextInt (11)]);
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.grandPoly(), &chain.wave(), &chain.sampler() };
+                    chain.use (*any[r.nextInt ((int) std::size (any))]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());
                     chain.vocoder().status(); chain.vocoder().remedy();
