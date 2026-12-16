@@ -196,6 +196,7 @@ void MainView::show (Module& m, int page)
     {
         auto p = std::make_unique<ModulePanel> (m);
         p->onRemedy = [this] (Module::Remedy r) { putRight (r); };
+        if (input == nullptr) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });
         p->showPage (page);
         panel = std::move (p);
     }
@@ -1039,6 +1040,121 @@ void MainView::chooseWhatToSave()
     juce::Component::SafePointer<MainView> self (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (topBar.saveButton()),
                      [self] (int r) { if (self != nullptr && r > 0) self->askToSave ((Saving) (r - 1)); });
+}
+
+bool MainView::isInPart (const Module& m) const
+{
+    const auto& chain = part->chain;
+    return &m == &chain.instrument() || chain.positionOf (m) >= 0 || static_cast<const Module*> (chain.arpeggiator()) == &m;
+}
+
+bool MainView::loadPreset (Module& m, const juce::String& name)
+{
+    if (! isInPart (m)) return false;
+    if (&m == &part->chain.instrument())
+    {
+        // As if it were chosen in the list, which it is in too
+        const auto i = library.indexOf (name, PatchLibrary::presetCategory (PatchLibrary::instrumentOf (*m.saveState())));
+        if (i >= 0 && library.entries()[(size_t) i].isPreset) { loadSound (i); return &part->chain.instrument() == &m; }
+    }
+    if (! library.loadPreset (name, m)) { topBar.setProblem ("\"" + name + "\" could not be read"); return false; }
+    topBar.setProblem ({});
+    const auto* shown = dynamic_cast<ModulePanel*> (panel.get());
+    show (m, shown != nullptr && &shown->shows() == &m ? shown->currentPage() : 0);
+    showName();
+    return true;
+}
+
+juce::Result MainView::savePreset (Module& m, const juce::String& name)
+{
+    if (! isInPart (m)) return juce::Result::fail ("It is no longer there");
+    const auto r = library.savePreset (name, m);
+    if (r.failed()) { topBar.setProblem (r.getErrorMessage()); return r; }
+    topBar.setProblem ({});
+    if (&m == &part->chain.instrument())
+    {
+        const auto instrument = PatchLibrary::instrumentOf (*m.saveState());
+        part->soundName = name;
+        part->soundCategory = PatchLibrary::presetCategory (instrument);
+        lastSounds[instrument] = { part->soundName, part->soundCategory };
+        part->markClean();
+    }
+    browser.refresh();
+    refreshNames();
+    return r;
+}
+
+void MainView::showPresets (Module& m, juce::Component& button)
+{
+    if (! isInPart (m)) return;
+    constexpr int saveItem = 1, startItem = 2, loadFrom = 100, deleteFrom = 10000;
+    const auto names = library.presetsOf (m.info.id);
+    juce::PopupMenu menu, remove;
+    menu.addSectionHeader ("Presets of " + m.displayName());
+    for (int i = 0; i < names.size(); ++i) menu.addItem (loadFrom + i, names[i]);
+    if (names.isEmpty()) menu.addItem (-1, "None saved yet", false);
+    menu.addSeparator();
+    menu.addItem (saveItem, "Save these settings as a preset...");
+    for (int i = 0; i < names.size(); ++i) remove.addItem (deleteFrom + i, names[i]);
+    menu.addSubMenu ("Delete a preset", remove, ! names.isEmpty());
+    menu.addItem (startItem, "Start again from its plain settings");
+
+    juce::Component::SafePointer<MainView> self (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self, target = part, module = &m, names] (int r)
+    {
+        if (self == nullptr || r <= 0 || self->part != target || ! self->isInPart (*module)) return; // something else is being worked on now
+        if (r == saveItem) return self->askPresetName (*module);
+        if (r == startItem)
+        {
+            module->apply ({});
+            const auto* shown = dynamic_cast<ModulePanel*> (self->panel.get());
+            if (shown != nullptr && &shown->shows() == module) self->show (*module, shown->currentPage());
+            return self->showName();
+        }
+        if (r >= deleteFrom)
+        {
+            const auto name = names[r - deleteFrom];
+            juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Delete \"" + name + "\"?").withMessage ("It goes to the Trash.")
+                                              .withButton ("Delete", 1).withButton ("Keep it", 0).withAssociatedComponent (self),
+                                          [self, name, id = module->info.id] (int choice)
+            {
+                if (self == nullptr || choice != 1) return;
+                self->library.removePreset (name, id);
+                self->browser.refresh();
+                self->refreshNames();
+            });
+            return;
+        }
+        self->loadPreset (*module, names[r - loadFrom]);
+    });
+}
+
+void MainView::askPresetName (Module& m)
+{
+    const auto isInstrument = &m == &part->chain.instrument();
+    dialog = std::make_unique<juce::AlertWindow> ("Save a preset of " + m.displayName(),
+                                                  "Only its settings are saved, so that it can be used with any sound. "
+                                                  + juce::String (isInstrument ? "It is in the list of sounds too." : "Its Presets button brings it back."),
+                                                  juce::MessageBoxIconType::NoIcon, this);
+    dialog->addTextEditor ("name", isInstrument ? part->soundName : juce::String());
+    dialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    juce::Component::SafePointer<MainView> self (this);
+    dialog->enterModalState (true, juce::ModalCallbackFunction::create ([self, target = part, module = &m] (int result)
+    {
+        if (self == nullptr || self->dialog == nullptr) return;
+        const auto name = self->dialog->getTextEditorContents ("name").trim();
+        self->closeDialog();
+        if (result == 0 || self->part != target || ! self->isInPart (*module)) return;
+        if (! self->library.presetExists (name, module->info.id)) { self->savePreset (*module, name); return; }
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Replace \"" + name + "\"?")
+                                          .withMessage ("You already have a preset of " + module->displayName() + " with this name.")
+                                          .withButton ("Replace", 1).withButton ("Keep it", 0).withAssociatedComponent (self),
+                                      [self, target, module, name] (int choice)
+        {
+            if (self != nullptr && choice == 1 && self->part == target && self->isInPart (*module)) self->savePreset (*module, name);
+        });
+    }), false);
 }
 
 void MainView::askToSave (Saving what, std::function<void()> afterwards)

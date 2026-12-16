@@ -17,6 +17,19 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   vowels, FM and more, and can be bent, synced or used to bend each other, with up to seven copies of
   each. A filter that can form vowels, drive, and two LFOs, an envelope and the mod wheel to move it
   all. Twenty-five sounds, nine of them talking growls
+- **Supersaw**: three to nine saws or squares, each a little out of tune with the others and spread across
+  the stereo field, for trance leads, huge pads, stabs and plucks. A second oscillator, a sub and noise, a
+  filter with its own envelope, and an LFO that can follow the song's tempo for gates. Twenty-two sounds
+- **Bass Line**, in the style of the classic acid bass machine: one saw or square through a squelchy
+  filter that sings. Hold a key and press the next to slide to it; strike hard to accent a note, and
+  accents in a row climb brighter. Sixteen sounds of acid lines, basses and leads
+- **Mono Synth**, in the style of the small early-80s monos: a saw, a pulse whose width can move, a sub
+  one or two octaves down and noise, into a four-pole filter. Its envelope can start again on every key,
+  or with every turn of the LFO for trills; glide can be only for joined notes. Twenty sounds
+- **Vintage Poly**, in the style of the late-70s five-voice classics: two oscillators with sync, noise and
+  a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
+  envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
+  Vintage knob lets the voices drift apart. Twenty-four sounds of brass, pads, leads, keys and basses
 - **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
   30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
 - **Tonewheel Organ**: 91 modelled tonewheels with nine drawbars, percussion, vibrato and chorus, key
@@ -66,7 +79,8 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   from *Start* in the tempo box. Or follows a clock that comes in, its tempo and its Start and Stop
 - Notes for each song: lyrics, chords, cues. *Notes* shows them in large type, scrolled with a finger, and
   they change with the song as you step through a set. Chords written above the words stay above them
-- A menu above the sound list picks the instrument, which comes back with the sound it last had
+- A menu above the sound list picks the instrument, grouped into synthesizers, samplers, organs and keys,
+  and plugins; each comes back with the sound it last had
 - Compressor, wah, drive, EQ, phaser, chorus, rotary speaker, tremolo, delay and reverb: up to ten in each
   sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
   to add, swap, copy or remove
@@ -99,6 +113,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - A song mixer for the inputs, the keys, the backing track, the level of each layout and the whole song. The
   *Song* volume at the top is saved with each song; *Main* is for all of them
 - Save your own sounds (instrument and effects together) and keysplits; the session is restored on restart
+- Presets: the *Presets* button on any built-in instrument's or effect's panel saves its settings alone under a
+  name, brings them back, deletes them (to the Trash) or starts again from its plain settings. What your
+  keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
 
 Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` plays the backing track, `Esc` silences everything, `Ctrl+S` saves.
 

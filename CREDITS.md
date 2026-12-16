@@ -18,6 +18,18 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **Wavetable Synth**, its waves and its sounds were made for EasyKeys.
 
+**Supersaw** and its sounds were made for EasyKeys, after the stacked, detuned saws that 1990s trance
+synths made famous.
+
+**Bass Line** and its sounds were made for EasyKeys, after the little bass line machines of the early 1980s
+whose squelch, slide and accent became acid house.
+
+**Mono Synth** and its sounds were made for EasyKeys, after the small, bright one-oscillator mono synths of
+the early 1980s.
+
+**Vintage Poly** and its sounds were made for EasyKeys, after the five-voice polyphonic synths of the late
+1970s and their poly mod.
+
 **Electric Clav** and its sounds were made for EasyKeys.
 
 **Vocoder** and its sounds were made for EasyKeys.

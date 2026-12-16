@@ -16,6 +16,8 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
 
     std::function<void (Module::Remedy)> onRemedy; // the button next to the status was pressed
+    /** Its Presets button was pressed. Without this there is no button. */
+    void setOnPresets (std::function<void (juce::Component& button)>);
 
     void showPage (int);
     int currentPage() const noexcept { return page; }
@@ -31,7 +33,9 @@ private:
     std::vector<std::vector<std::unique_ptr<SectionView>>> rows;
     int page = 0;
     juce::String status, madeBy;
-    juce::TextButton fix;
+    juce::TextButton fix, presets { "Presets" };
+    std::function<void (juce::Component&)> onPresets;
+    int headerRight() const; // where the words in the header have to stop
     Module::Remedy remedy = Module::Remedy::none;
     void showRemedy();
     static constexpr int headerHeight = 38, gap = 8;

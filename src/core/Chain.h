@@ -13,6 +13,10 @@ class OrganModule;
 class LadderModule;
 class ClavModule;
 class WaveModule;
+class SupersawModule;
+class BassLineModule;
+class MonoSynthModule;
+class VintagePolyModule;
 class PlayerModule;
 class PluginModule;
 class Arpeggiator;
@@ -36,11 +40,16 @@ public:
     LadderModule& ladder() const noexcept;
     ClavModule& clav() const noexcept;
     WaveModule& wave() const noexcept;
+    SupersawModule& supersaw() const noexcept;
+    BassLineModule& bassLine() const noexcept;
+    MonoSynthModule& monoSynth() const noexcept;
+    VintagePolyModule& vintagePoly() const noexcept;
     PlayerModule& player() const noexcept;
     PluginModule& plugin() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     Arpeggiator* arpeggiator() const noexcept { return arp.get(); } // before the instrument; null for an audio input
     void use (Module& instrument); // a plugin only runs while it is the one
+    Module* instrumentWithId (const juce::String& id) const; // null if there is none
     void suspendPlugins(); // until they are chosen again, as the chain isn't used for now
 
     /** Any effects in any number up to this, the same one twice if need be. */

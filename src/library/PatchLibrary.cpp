@@ -1,6 +1,7 @@
 #include "PatchLibrary.h"
 #include "Resources.h"
 #include "../core/Keysplit.h"
+#include "SongLibrary.h"
 #include "../instruments/ClavModule.h"
 #include "../instruments/FmModule.h"
 #include "../instruments/LadderModule.h"
@@ -12,6 +13,10 @@
 #include "../instruments/Samples.h"
 #include "../instruments/VocoderModule.h"
 #include "../instruments/WaveModule.h"
+#include "../instruments/SupersawModule.h"
+#include "../instruments/BassLineModule.h"
+#include "../instruments/MonoSynthModule.h"
+#include "../instruments/VintagePolyModule.h"
 
 namespace ek
 {
@@ -68,6 +73,14 @@ juce::String nameOfBank (const juce::String& bank)
 juce::String instrumentIn (const juce::XmlElement& chain)
 {
     for (auto* m : chain.getChildWithTagNameIterator ("Module"))
+        if (const auto name = PatchLibrary::instrumentOf (*m); name.isNotEmpty()) return name;
+    return {};
+}
+}
+
+juce::String PatchLibrary::instrumentOf (const juce::XmlElement& module)
+{
+    const auto* m = &module;
     {
         if (m->getStringAttribute ("id") == "obxf")    return synthName;
         if (m->getStringAttribute ("id") == "fm")      return PatchLibrary::fmName;
@@ -75,13 +88,16 @@ juce::String instrumentIn (const juce::XmlElement& chain)
         if (m->getStringAttribute ("id") == "organ")   return PatchLibrary::organName;
         if (m->getStringAttribute ("id") == "clav")    return PatchLibrary::clavName;
         if (m->getStringAttribute ("id") == "wave")    return PatchLibrary::waveName;
+        if (m->getStringAttribute ("id") == "supersaw") return PatchLibrary::supersawName;
+        if (m->getStringAttribute ("id") == "bassline") return PatchLibrary::bassLineName;
+        if (m->getStringAttribute ("id") == "mono")     return PatchLibrary::monoName;
+        if (m->getStringAttribute ("id") == "poly")     return PatchLibrary::polyName;
         if (m->getStringAttribute ("id") == "plugin")  return m->getStringAttribute ("plugin");
         if (m->getStringAttribute ("id") == "player")  return PatchLibrary::playerName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
         if (m->getStringAttribute ("id") == "sampler") return nameOfBank (m->getStringAttribute ("bank"));
     }
     return {};
-}
 }
 
 PatchLibrary::PatchLibrary (juce::File userFolder) : folder (std::move (userFolder))
@@ -98,6 +114,16 @@ void PatchLibrary::rescan()
     for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.easykeys"))
         if (const auto xml = juce::parseXMLIfTagMatches (f, "Chain"))
             list.push_back ({ xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), userCategory, -1, f, false, -1, instrumentIn (*xml) });
+    for (const auto& kind : folder.getChildFile ("Presets").findChildFiles (juce::File::findDirectories, false))
+        for (const auto& f : kind.findChildFiles (juce::File::findFiles, false, "*.preset"))
+            if (const auto xml = juce::parseXMLIfTagMatches (f, "Module"))
+                if (const auto instrument = instrumentOf (*xml); instrument.isNotEmpty() && xml->getStringAttribute ("id") != "plugin")
+                {
+                    Entry e { xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), presetCategory (instrument), -1, f };
+                    e.instrument = instrument;
+                    e.isPreset = true;
+                    list.push_back (std::move (e));
+                }
     for (const auto& f : folder.findChildFiles (juce::File::findFiles, false, "*.keysplit"))
         if (const auto xml = juce::parseXMLIfTagMatches (f, "Keysplit"))
             list.push_back ({ xml->getStringAttribute ("name", f.getFileNameWithoutExtension()), keysplitCategory, -1, f, true });
@@ -150,6 +176,34 @@ void PatchLibrary::rescan()
         e.wave = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < supersawSounds().size(); ++i)
+    {
+        Entry e { supersawSounds()[i].name, supersawSounds()[i].category };
+        e.instrument = supersawName;
+        e.supersaw = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < bassLineSounds().size(); ++i)
+    {
+        Entry e { bassLineSounds()[i].name, bassLineSounds()[i].category };
+        e.instrument = bassLineName;
+        e.bassLine = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < monoSynthSounds().size(); ++i)
+    {
+        Entry e { monoSynthSounds()[i].name, monoSynthSounds()[i].category };
+        e.instrument = monoName;
+        e.mono = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < vintagePolySounds().size(); ++i)
+    {
+        Entry e { vintagePolySounds()[i].name, vintagePolySounds()[i].category };
+        e.instrument = polyName;
+        e.poly = (int) i;
+        list.push_back (std::move (e));
+    }
     {
         Entry e { playerName, playerName };
         e.instrument = playerName;
@@ -183,16 +237,21 @@ void PatchLibrary::rescan()
 
     instrumentNames.clear();
     pluginNames.clear();
-    for (const auto& s : sampledSounds())
-        if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
-    instrumentNames.add (clavName);
-    instrumentNames.add (organName);
+    // In the order of the menu's groups
     instrumentNames.add (synthName);
     instrumentNames.add (ladderName);
+    instrumentNames.add (polyName);
     instrumentNames.add (waveName);
+    instrumentNames.add (supersawName);
+    instrumentNames.add (bassLineName);
+    instrumentNames.add (monoName);
     instrumentNames.add (fmName);
-    instrumentNames.add (playerName);
     instrumentNames.add (vocoderName);
+    for (const auto& s : sampledSounds())
+        if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
+    instrumentNames.add (playerName);
+    instrumentNames.add (organName);
+    instrumentNames.add (clavName);
     for (const auto& d : juce::SharedResourcePointer<PluginList>()->instruments())
     {
         Entry e { d.name, pluginCategory };
@@ -235,8 +294,17 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
+}
+
+juce::String PatchLibrary::groupOf (const juce::String& instrument) const
+{
+    if (pluginNames.contains (instrument)) return pluginCategory;
+    if (instrument == organName || instrument == clavName) return "Organs and keys";
+    if (instrument == playerName || std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.sampled >= 0 && e.instrument == instrument; }))
+        return "Samplers";
+    return "Synthesizers";
 }
 
 int PatchLibrary::indexOfPlugin (const juce::PluginDescription& d) const
@@ -251,6 +319,16 @@ bool PatchLibrary::load (int index, Chain& chain) const
     if (! juce::isPositiveAndBelow (index, (int) list.size())) return false;
     const auto& e = list[(size_t) index];
     if (e.isKeysplit) return false;
+
+    if (e.isPreset)
+    {
+        const auto xml = juce::parseXMLIfTagMatches (e.file, "Module");
+        auto* m = xml != nullptr ? chain.instrumentWithId (xml->getStringAttribute ("id")) : nullptr;
+        if (m == nullptr || ! loadPreset (e.name, *m)) return false;
+        m->enabled = true;
+        chain.use (*m);
+        return true;
+    }
 
     if (e.isUser())
     {
@@ -313,6 +391,42 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         auto& m = chain.wave();
         m.apply (waveSounds()[(size_t) e.wave].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.supersaw >= 0)
+    {
+        auto& m = chain.supersaw();
+        m.apply (supersawSounds()[(size_t) e.supersaw].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.poly >= 0)
+    {
+        auto& m = chain.vintagePoly();
+        m.apply (vintagePolySounds()[(size_t) e.poly].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.mono >= 0)
+    {
+        auto& m = chain.monoSynth();
+        m.apply (monoSynthSounds()[(size_t) e.mono].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.bassLine >= 0)
+    {
+        auto& m = chain.bassLine();
+        m.apply (bassLineSounds()[(size_t) e.bassLine].settings);
         m.enabled = true;
         chain.use (m);
         return true;
@@ -408,6 +522,57 @@ juce::File PatchLibrary::fileFor (const juce::String& name, bool keysplit) const
 
 juce::Result PatchLibrary::save (const juce::String& name, const Chain& c)    { return write (name, false, c.saveState()); }
 juce::Result PatchLibrary::save (const juce::String& name, const Keysplit& k) { return write (name, true, k.saveState()); }
+
+juce::File PatchLibrary::presetFile (const juce::String& name, const juce::String& moduleId) const
+{
+    return folder.getChildFile ("Presets").getChildFile (juce::File::createLegalFileName (moduleId))
+                 .getChildFile (juce::File::createLegalFileName (name).trim() + ".preset");
+}
+
+juce::StringArray PatchLibrary::presetsOf (const juce::String& moduleId) const
+{
+    juce::StringArray names;
+    for (const auto& f : presetFile ("x", moduleId).getParentDirectory().findChildFiles (juce::File::findFiles, false, "*.preset"))
+        if (const auto xml = juce::parseXMLIfTagMatches (f, "Module"); xml != nullptr && xml->getStringAttribute ("id") == moduleId)
+            names.add (xml->getStringAttribute ("name", f.getFileNameWithoutExtension()));
+    names.sortNatural();
+    return names;
+}
+
+juce::Result PatchLibrary::savePreset (const juce::String& name, const Module& m)
+{
+    if (juce::File::createLegalFileName (name).trim().isEmpty())
+        return juce::Result::fail ("Give it a name that contains letters or numbers.");
+    const auto file = presetFile (name, m.info.id);
+    if (const auto r = file.getParentDirectory().createDirectory(); r.failed())
+        return r;
+
+    // Only the sound: whether it is on, and what the keyboard controls, stay with wherever it is loaded
+    auto xml = m.saveState();
+    xml->setAttribute ("name", name);
+    xml->removeAttribute ("enabled");
+    xml->removeAttribute ("onCc");
+    for (auto* p : xml->getChildWithTagNameIterator ("Param")) p->removeAttribute ("cc");
+    if (! xml->writeTo (file))
+        return juce::Result::fail ("Could not write to " + file.getParentDirectory().getFullPathName());
+    rescan();
+    return juce::Result::ok();
+}
+
+bool PatchLibrary::loadPreset (const juce::String& name, Module& m) const
+{
+    const auto xml = juce::parseXMLIfTagMatches (presetFile (name, m.info.id), "Module");
+    if (xml == nullptr || xml->getStringAttribute ("id") != m.info.id) return false;
+    m.loadState (*xml, true);
+    return true;
+}
+
+bool PatchLibrary::removePreset (const juce::String& name, const juce::String& moduleId)
+{
+    const auto gone = removeFile (presetFile (name, moduleId));
+    rescan();
+    return gone;
+}
 
 juce::Result PatchLibrary::write (const juce::String& name, bool keysplit, std::unique_ptr<juce::XmlElement> xml)
 {

@@ -24,6 +24,10 @@
 #include "instruments/Samples.h"
 #include "instruments/VocoderModule.h"
 #include "instruments/WaveModule.h"
+#include "instruments/SupersawModule.h"
+#include "instruments/BassLineModule.h"
+#include "instruments/MonoSynthModule.h"
+#include "instruments/VintagePolyModule.h"
 #include "ui/PlayerPanel.h"
 #include "instruments/PlayerModule.h"
 #include "instruments/PluginModule.h"
@@ -668,6 +672,11 @@ int main (int argc, char** argv)
         library.load (library.indexOf ("Talk To Me", "Wave growls"), c);
         view.select (view.selectedPart());
         for (int p = 0; p < 3; ++p) { view.show (c.wave(), p); save ("wave" + juce::String (p)); }
+        for (int p = 0; p < 2; ++p) { view.show (c.supersaw(), p); save ("supersaw" + juce::String (p)); }
+        view.show (c.bassLine()); save ("bassline");
+        for (int p = 0; p < 2; ++p) { view.show (c.monoSynth(), p); save ("mono" + juce::String (p)); }
+        for (int p = 0; p < 2; ++p) { view.show (c.vintagePoly(), p); save ("poly" + juce::String (p)); }
+        view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
         view.setSize (800, 600); view.show (c.wave()); save ("wave-small"); view.show (c.wave(), 1); save ("wave1-small"); view.setSize (1280, 800);
         library.load (library.indexOf ("Rock Drive", "Drawbar organs"), c);
         view.select (view.selectedPart()); save ("organ");
@@ -1150,6 +1159,76 @@ int main (int argc, char** argv)
         }
     }
 
+    section ("presets");
+    {
+        const auto where = temp.getChildFile ("presets");
+        PatchLibrary lib (where);
+        Chain c, d;
+        auto& s = c.supersaw();
+        s.apply ({ { "detune", 0.8f }, { "cutoff", 1234 } });
+        s.param ("cutoff").learn (256 + 74);
+        check (lib.savePreset ("  ", s).failed(), "a preset needs a name");
+        check (lib.savePreset ("Wide Lead", s).wasOk() && lib.presetsOf ("supersaw") == juce::StringArray { "Wide Lead" } && lib.presetExists ("Wide Lead", "supersaw"), "saved under its name");
+        {
+            const auto xml = juce::parseXML (where.getChildFile ("Presets/supersaw/Wide Lead.preset"));
+            bool anyLearned = xml == nullptr || xml->hasAttribute ("enabled");
+            if (xml != nullptr) for (auto* e : xml->getChildWithTagNameIterator ("Param")) anyLearned = anyLearned || e->hasAttribute ("cc");
+            check (! anyLearned, "only the sound is in it, not what the keyboard controls");
+        }
+        auto& t = d.supersaw();
+        t.param ("detune").learn (256 + 1);
+        check (lib.loadPreset ("Wide Lead", t) && std::abs (t.param ("cutoff").natural() - 1234.0f) < 1.0f && std::abs (t.param ("detune").get() - 0.8f) < 0.01f
+               && t.param ("detune").learned.code == 257 && t.param ("cutoff").learned.code < 0, "it loads into another, which keeps what it had learned");
+        const auto i = lib.indexOf ("Wide Lead", PatchLibrary::presetCategory (PatchLibrary::supersawName));
+        check (i >= 0 && lib.entries()[(size_t) i].isPreset && lib.entries()[(size_t) i].isUser() && lib.entries()[(size_t) i].instrument == PatchLibrary::supersawName,
+               "an instrument's preset is a sound in the list, under a heading of its own");
+        {
+            Chain e;
+            check (i >= 0 && lib.load (i, e) && &e.instrument() == &e.supersaw() && std::abs (e.supersaw().param ("cutoff").natural() - 1234.0f) < 1.0f, "which brings its instrument");
+        }
+
+        auto& delay = effect (c, "delay");
+        delay.params()[0]->set (0.77f);
+        check (lib.savePreset ("Long Echo", delay).wasOk() && lib.presetsOf ("delay") == juce::StringArray { "Long Echo" }, "effects have presets too");
+        check (std::none_of (lib.entries().begin(), lib.entries().end(), [] (const auto& e) { return e.name == "Long Echo"; }), "which aren't sounds");
+        auto& other = effect (d, "delay");
+        check (lib.loadPreset ("Long Echo", other) && std::abs (other.params()[0]->get() - 0.77f) < 0.01f, "and load into another");
+        check (! lib.loadPreset ("Long Echo", t), "but not into something else");
+        check (lib.removePreset ("Long Echo", "delay") && lib.presetsOf ("delay").isEmpty(), "and can be deleted");
+
+        Song song; AudioHost host (song); SongLibrary songs (where);
+        MainView view (song, host, lib, songs, nullptr);
+        view.setSize (1280, 800);
+        auto& part = view.selectedPart();
+        part.chain.use (part.chain.supersaw());
+        view.select (part);
+        view.show (part.chain.instrument());
+        bool hasButton = false;
+        const std::function<void (juce::Component&)> look = [&] (juce::Component& x)
+        {
+            for (auto* child : x.getChildren())
+            {
+                if (auto* b = dynamic_cast<juce::TextButton*> (child); b != nullptr && b->getButtonText() == "Presets" && b->isVisible()) hasButton = true;
+                look (*child);
+            }
+        };
+        look (view);
+        check (hasButton, "its panel has a Presets button");
+        auto& mine = part.chain.supersaw();
+        mine.apply ({ { "detune", 0.9f } });
+        check (view.savePreset (mine, "Mine").wasOk() && part.soundName == "Mine" && part.soundCategory == PatchLibrary::presetCategory (PatchLibrary::supersawName) && ! part.isEdited(),
+               "saving names the sound");
+        mine.apply ({});
+        check (view.loadPreset (part.chain.instrument(), "Mine") && std::abs (part.chain.supersaw().param ("detune").get() - 0.9f) < 0.01f && part.soundName == "Mine", "and loads it back");
+        auto& echo = effect (part.chain, "delay");
+        echo.params()[0]->set (0.3f);
+        check (view.savePreset (echo, "Short").wasOk() && part.soundName == "Mine", "an effect's preset leaves the sound's name");
+        echo.params()[0]->set (0.9f);
+        check (view.loadPreset (echo, "Short") && std::abs (echo.params()[0]->get() - 0.3f) < 0.01f, "and comes back");
+        Chain elsewhere;
+        check (! view.loadPreset (elsewhere.supersaw(), "Mine") && ! view.savePreset (elsewhere.supersaw(), "X").wasOk(), "only for the part being worked on");
+    }
+
     section ("choosing an instrument");
     {
         Song song; AudioHost host (song); SongLibrary songs (temp);
@@ -1189,6 +1268,33 @@ int main (int argc, char** argv)
             check (part.soundName == left && menu->getText() == "All instruments", "showing all changes nothing");
             choose ("OB Analog"); choose (PatchLibrary::fmName);
             for (int i = 0; i < library.instruments().size(); ++i) { choose (library.instruments()[i]); check (instrument() == library.instruments()[i], "plays " + library.instruments()[i]); }
+        }
+        {
+            check (library.groupOf (PatchLibrary::vocoderName) == "Synthesizers" && library.groupOf (PatchLibrary::bassLineName) == "Synthesizers"
+                   && library.groupOf (PatchLibrary::organName) == "Organs and keys" && library.groupOf (PatchLibrary::clavName) == "Organs and keys"
+                   && library.groupOf (PatchLibrary::playerName) == "Samplers", "the menu groups them");
+            int last = 0; bool inOrder = true;
+            for (const auto& name : library.instruments())
+            {
+                const auto g = PatchLibrary::groups().indexOf (library.groupOf (name));
+                inOrder = inOrder && g >= last;
+                last = g;
+            }
+            check (inOrder, "in the order of the groups");
+            if (menu != nullptr)
+            {
+                juce::StringArray top;
+                for (juce::PopupMenu::MenuItemIterator it (*menu->getRootMenu(), false); it.next();)
+                    if (const auto& item = it.getItem(); item.subMenu != nullptr)
+                    {
+                        top.add (item.text);
+                        int inside = 0;
+                        for (juce::PopupMenu::MenuItemIterator in (*item.subMenu, false); in.next();) inside += in.getItem().itemID != 0;
+                        check (inside > 0, item.text + " pops out a menu of its own");
+                    }
+                    else if (item.itemID != 0) top.add (item.text);
+                check (top.joinIntoString (",") == "All instruments,Synthesizers,Samplers,Organs and keys,Plugins", "the menu is the groups, each opening out: " + top.joinIntoString (","));
+            }
         }
     }
 
@@ -1840,6 +1946,459 @@ int main (int argc, char** argv)
         const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
         render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
         std::cout << "wavetable synth, eight notes of fourteen waves: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 50.0 << "% of one core" << std::endl;
+    }
+
+    section ("supersaw");
+    {
+        check (SupersawModule::detuneOf (0.0f, 0, 7) == 0.0f && SupersawModule::detuneOf (1.0f, 3, 7) == 0.0f, "without detune, and the middle saw, in tune");
+        check (SupersawModule::detuneOf (0.6f, 0, 7) < SupersawModule::detuneOf (0.3f, 0, 7) && SupersawModule::detuneOf (0.3f, 0, 7) < 0.0f
+               && std::abs (SupersawModule::detuneOf (1.0f, 0, 7) + 1.2f) < 0.01f, "more detune spreads them further, up to more than a semitone");
+        for (int count : { 3, 5, 7, 9 })
+        {
+            std::set<float> apart;
+            for (int i = 0; i < count; ++i) apart.insert (std::abs (SupersawModule::detuneOf (0.5f, i, count)));
+            check ((int) apart.size() == count, juce::String (count) + " saws are each somewhere else, never mirrored");
+        }
+
+        Chain c; effectsOff (c);
+        auto& m = c.supersaw();
+        c.use (m);
+        check (&c.instrument() == &m && m.info.isInstrument, "an instrument of its own");
+        const auto partOf = [] (const std::vector<float>& x, double f, double sr)
+        {
+            std::complex<double> sum; const auto n = 16384;
+            for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (0.3 * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
+            return 4.0 * std::abs (sum) / n;
+        };
+        const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
+        // Free-running saws in tune with each other can cancel; started alike they can't, much
+        const Module::Settings plain { { "detune", 0 }, { "lowCut", 0 }, { "cutoff", 20000 }, { "touch", 0 }, { "freeRun", 0 } };
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 33, 57, 69, 88, 100 })
+            {
+                m.apply (plain);
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.05 && partOf (x, hz (key) * (hz (key) > 500 ? 1.03 : 1.5), sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+            }
+        {
+            m.apply ({ { "detune", 0.5f }, { "lowCut", 0 }, { "cutoff", 20000 }, { "mix", 1 } });
+            const auto x = render (c, 1.0, 1.0, 48000, 256, { 81 }).left;
+            const auto outer = hz (81) * std::exp2 (SupersawModule::detuneOf (0.5f, 6, 7) / 12.0);
+            check (partOf (x, outer, 48000) > 0.2 * partOf (x, hz (81), 48000) && partOf (x, hz (81) * 1.1, 48000) < 0.05 * partOf (x, hz (81), 48000), "detuned saws sound around the note, not elsewhere");
+        }
+
+        // Wide, or all in the middle
+        const auto sides = [&] (float width)
+        {
+            m.apply ({ { "width", width } });
+            c.prepare (48000, 256);
+            juce::AudioBuffer<float> b (2, 256);
+            double diff = 0, all = 0;
+            for (int k = 0; k < 100; ++k)
+            {
+                juce::MidiBuffer midi;
+                if (k == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 0);
+                c.render (b, midi);
+                for (int i = 0; i < 256; ++i) { diff += std::pow (b.getSample (0, i) - b.getSample (1, i), 2); all += std::pow (b.getSample (0, i), 2); }
+            }
+            return std::sqrt (diff / juce::jmax (1.0e-12, all));
+        };
+        const auto narrow = sides (0.0f), wide = sides (1.0f);
+        check (narrow < 1.0e-4 && wide > 0.3, "the width spreads them: " + juce::String (narrow) + ", " + juce::String (wide));
+
+        // Free-running, each note starts somewhere new; else always alike
+        const auto firstOf = [&] { const auto x = render (c, 0.1, 0.1, 48000, 256, { 60 }).left; return std::vector<float> (x.begin(), x.begin() + 2000); };
+        m.apply ({ { "freeRun", 1 } });
+        check (firstOf() != firstOf(), "free-running notes start differently");
+        m.apply ({ { "freeRun", 0 } });
+        check (firstOf() == firstOf(), "or every one alike");
+
+        // Held and let go, in every way of playing
+        for (int mode : { 0, 1, 2 })
+        {
+            m.apply ({ { "voices", (float) mode } });
+            const auto r = render (c, 0.5, 1.5);
+            check (r.peak > 0.1f && r.tail == 0.0f, "stops when let go: " + juce::String (r.tail));
+            const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
+            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        }
+
+        // A gate on the beat: sixteenths at 120 and then at 150 beats a minute
+        const auto gates = [&] (double tempo)
+        {
+            m.apply ({ { "lfoShape", 2 }, { "lfoFollow", 7 }, { "lfoVolume", 1 }, { "modBase", 1 }, { "lfoPitch", 0 } });
+            m.clock.tempo = tempo;
+            const auto x = render (c, 2.0, 2.0, 48000, 240, { 60 }).left;
+            int opened = 0; bool open = false;
+            for (size_t from = 24000; from + 240 < 72000; from += 240)
+            {
+                double sum = 0; for (size_t i = from; i < from + 240; ++i) sum += x[i] * x[i];
+                const auto loud = std::sqrt (sum / 240) > 0.03;
+                if (loud && ! open) ++opened;
+                open = loud;
+            }
+            return opened; // in one second
+        };
+        const auto at120 = gates (120.0), at150 = gates (150.0);
+        check (std::abs (at120 - 8) <= 1 && std::abs (at150 - 10) <= 1, "the gate follows the tempo: " + juce::String (at120) + ", " + juce::String (at150));
+        m.clock.tempo = 120.0;
+
+        juce::Random rnd (37);
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            for (auto* id : { "loudRelease", "loudAttack" }) m.param (id).set (0.1f);
+            const double rates[] { 44100, 48000, 192000 };
+            const auto r = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
+            check (r.finite && r.peak < 9.0f, "stable however it is set: " + juce::String (r.peak));
+        }
+
+        int count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.supersaw < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::supersawName && library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
+            for (const auto& [id, value] : supersawSounds()[(size_t) e.supersaw].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
+            const auto isChords = m.param ("voices").choiceIndex() == 0;
+            const auto one = render (c, 2.0, 5.5, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 2.0);
+            std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
+            check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f, "level of " + e.name);
+        }
+        check (count == (int) supersawSounds().size() && count >= 20, "every sound is in the library");
+        library.load (library.indexOf ("Euphoria", "Supersaw leads"), c);
+        const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
+        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
+        std::cout << "supersaw, eight notes of nine saws: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 50.0 << "% of one core" << std::endl;
+    }
+
+    section ("bass line");
+    {
+        Chain c; effectsOff (c);
+        auto& m = c.bassLine();
+        c.use (m);
+        check (&c.instrument() == &m && m.info.isInstrument, "an instrument of its own");
+        const auto partOf = [] (const std::vector<float>& x, double f, double sr, double from = 0.3)
+        {
+            std::complex<double> sum; const auto n = sr > 50000 ? 16384 : 8192; // fine enough to part the lowest notes
+            for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (from * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
+            return 4.0 * std::abs (sum) / n;
+        };
+        const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
+        // What happens when, as samples from the start
+        using Event = std::pair<double, juce::MidiMessage>;
+        const auto play = [&] (std::vector<Event> events, double total, double sr = 48000.0)
+        {
+            const int block = 256;
+            c.prepare (sr, block);
+            juce::AudioBuffer<float> b (2, block);
+            std::vector<float> x;
+            for (int at = 0; at < (int) (total * sr); at += block)
+            {
+                juce::MidiBuffer midi;
+                for (auto& [when, msg] : events)
+                    if (const auto i = (int) (when * sr) - at; i >= 0 && i < block) midi.addEvent (msg, i);
+                c.render (b, midi);
+                x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + block);
+            }
+            return x;
+        };
+        const auto rmsOf = [] (const std::vector<float>& x, double from, double to, double sr = 48000.0)
+        {
+            double sum = 0; for (auto i = (size_t) (from * sr); i < (size_t) (to * sr); ++i) sum += x[i] * x[i];
+            return std::sqrt (sum / ((to - from) * sr));
+        };
+        using M = juce::MidiMessage;
+
+        const Module::Settings plain { { "cutoff", 8000 }, { "resonance", 0 }, { "envMod", 0 }, { "loudDecay", 10000 } };
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 24, 36, 48, 60, 76 })
+            {
+                m.apply (plain);
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+            }
+
+        // One note at a time: the newest
+        m.apply (plain);
+        {
+            const auto x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
+            check (partOf (x, hz (55), 48000) > 5 * partOf (x, hz (48), 48000), "plays the newest key only");
+        }
+
+        // Held into the next key, it slides there without starting again; let go first, it starts again
+        m.apply ({ { "cutoff", 8000 }, { "resonance", 0 }, { "envMod", 0 }, { "loudDecay", 300 }, { "slide", 60 } });
+        const auto legato = play ({ { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.5, M::noteOn (1, 60, 0.6f) }, { 0.6, M::noteOff (1, 48) }, { 1.2, M::noteOff (1, 60) } }, 1.5);
+        const auto apart = play ({ { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.45, M::noteOff (1, 48) }, { 0.5, M::noteOn (1, 60, 0.6f) }, { 1.2, M::noteOff (1, 60) } }, 1.5);
+        check (partOf (legato, hz (60), 48000, 0.75) > 5 * partOf (legato, hz (48), 48000, 0.75), "it slides to the new key");
+        check (rmsOf (apart, 0.52, 0.6) > 3 * rmsOf (legato, 0.52, 0.6), "and goes on without starting again: " + juce::String (rmsOf (apart, 0.52, 0.6)) + ", " + juce::String (rmsOf (legato, 0.52, 0.6)));
+        {
+            // halfway, mid-slide, it is somewhere between
+            const auto at = [&] (double key) { return partOf (legato, hz (key), 48000, 0.5); };
+            check (at (48) < 0.6 * partOf (legato, hz (48), 48000, 0.2), "the slide takes a little while, not a jump");
+        }
+
+        // Struck hard, accented: louder and brighter, and in a row brighter still
+        m.apply ({ { "cutoff", 300 }, { "resonance", 0.85f }, { "envMod", 0.5f }, { "accent", 1 } });
+        const auto soft = play ({ { 0.0, M::noteOn (1, 36, (juce::uint8) 64) }, { 0.12, M::noteOff (1, 36) } }, 0.3);
+        const auto hard = play ({ { 0.0, M::noteOn (1, 36, (juce::uint8) 127) }, { 0.12, M::noteOff (1, 36) } }, 0.3);
+        check (rmsOf (hard, 0.0, 0.12) > 1.4 * rmsOf (soft, 0.0, 0.12), "accented notes are louder: " + juce::String (rmsOf (hard, 0.0, 0.12) / rmsOf (soft, 0.0, 0.12)));
+        {
+            std::vector<Event> run;
+            for (int n = 0; n < 8; ++n) { run.push_back ({ n * 0.125, M::noteOn (1, 36, (juce::uint8) 127) }); run.push_back ({ n * 0.125 + 0.06, M::noteOff (1, 36) }); }
+            const auto x = play (run, 1.1);
+            const auto edge = [&] (int n) { double sum = 0; for (auto i = (size_t) (n * 0.125 * 48000) + 1; i < (size_t) ((n * 0.125 + 0.05) * 48000); ++i) sum += std::pow (x[i] - x[i - 1], 2); return std::sqrt (sum); }; // from the second sample of each
+            check (edge (7) > 1.15 * edge (0), "accents in a row climb: " + juce::String (edge (0)) + ", " + juce::String (edge (7)));
+        }
+
+        const auto r = render (c, 0.5, 1.5);
+        check (r.peak > 0.05f && r.tail == 0.0f, "stops when let go: " + juce::String (r.tail));
+
+        juce::Random rnd (41);
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 4.0f, "stable however it is set: " + juce::String (q.peak));
+        }
+
+        int count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.bassLine < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::bassLineName && library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
+            for (const auto& [id, value] : bassLineSounds()[(size_t) e.bassLine].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
+            std::vector<Event> line;
+            const int keys[] { 36, 36, 48, 36, 39, 36, 43, 41 };
+            for (int n = 0; n < 16; ++n) { line.push_back ({ n * 0.125, M::noteOn (1, keys[n % 8], (juce::uint8) (n % 4 == 0 ? 127 : 90)) }); line.push_back ({ n * 0.125 + 0.09, M::noteOff (1, keys[n % 8]) }); }
+            const auto x = play (line, 3.0);
+            const auto level = rmsOf (x, 0.0, 2.0);
+            float peak = 0; bool finite = true; for (auto v : x) { peak = juce::jmax (peak, std::abs (v)); finite = finite && std::isfinite (v); }
+            std::cout << e.category << ": " << e.name << ": line rms " << level << " peak " << peak << std::endl;
+            check (finite && level > 0.03 && level < 0.3 && peak < 1.3f && rmsOf (x, 2.7, 3.0) == 0.0, "level of " + e.name);
+        }
+        check (count == (int) bassLineSounds().size() && count >= 15, "every sound is in the library");
+        const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
+        render (c, 10.0, 10.0, 48000, 256, { 36 });
+        std::cout << "bass line, one note: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 100.0 << "% of one core" << std::endl;
+
+        section ("mono synth"); // with the bass line's tools
+        auto& mono = c.monoSynth();
+        c.use (mono);
+        check (&c.instrument() == &mono && mono.info.isInstrument, "an instrument of its own");
+        const Module::Settings bare { { "cutoff", 16000 }, { "resonance", 0 }, { "envelope", 0 }, { "sustain", 1 }, { "keyFollow", 0 }, { "touch", 0 } };
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 24, 36, 48, 60, 76 })
+            {
+                mono.apply (bare);
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+            }
+        {
+            mono.apply (bare);
+            const auto x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
+            check (partOf (x, hz (55), 48000) > 5 * partOf (x, hz (48), 48000), "plays the newest key only");
+        }
+        {
+            // A square has no even harmonics; narrowed, it does
+            const auto second = [&] (float width)
+            {
+                mono.apply ({ { "cutoff", 16000 }, { "resonance", 0 }, { "envelope", 0 }, { "sustain", 1 }, { "saw", 0 }, { "pulse", 1 }, { "pulseWidth", width } });
+                const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+                return partOf (x, 2 * hz (57), 48000) / partOf (x, hz (57), 48000);
+            };
+            const auto square = second (0.0f), narrow = second (1.0f);
+            check (square < 0.05 && narrow > 0.3, "the pulse width changes the sound: " + juce::String (square) + ", " + juce::String (narrow));
+            for (int type : { 0, 1, 2 })
+            {
+                mono.apply ({ { "cutoff", 16000 }, { "resonance", 0 }, { "envelope", 0 }, { "sustain", 1 }, { "saw", 0 }, { "sub", 1 }, { "subType", (float) type } });
+                const auto x = render (c, 1.0, 1.0, 48000, 256, { 69 }).left;
+                const auto below = type == 0 ? 2.0 : 4.0;
+                check (partOf (x, hz (69) / below, 48000) > 3 * partOf (x, hz (69), 48000), "the sub is " + juce::String (below) + " times lower");
+            }
+        }
+
+        // Glide only between joined notes; the envelope starts again on new notes, or on every key
+        {
+            const auto glideOf = [&] (bool joined)
+            {
+                mono.apply ({ { "cutoff", 16000 }, { "resonance", 0 }, { "envelope", 0 }, { "sustain", 1 }, { "glideMode", 2 }, { "glideTime", 400 } });
+                return play (joined ? std::vector<Event> { { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.5, M::noteOn (1, 60, 0.6f) }, { 0.7, M::noteOff (1, 48) }, { 1.2, M::noteOff (1, 60) } }
+                                    : std::vector<Event> { { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.49, M::noteOff (1, 48) }, { 0.5, M::noteOn (1, 60, 0.6f) }, { 1.2, M::noteOff (1, 60) } }, 1.5);
+            };
+            const auto joined = glideOf (true), apart = glideOf (false);
+            check (partOf (joined, hz (60), 48000, 0.5) < 0.5 * partOf (apart, hz (60), 48000, 0.5) && partOf (joined, hz (60), 48000, 1.0) > 0.7 * partOf (apart, hz (60), 48000, 1.0),
+                   "joined notes glide, others don't");
+            const auto attackOf = [&] (int trigger)
+            {
+                mono.apply ({ { "decay", 80 }, { "sustain", 0 }, { "trigger", (float) trigger } });
+                const auto x = play ({ { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.5, M::noteOn (1, 55, 0.6f) }, { 0.7, M::noteOff (1, 48) }, { 0.8, M::noteOff (1, 55) } }, 1.2);
+                return rmsOf (x, 0.5, 0.56);
+            };
+            const auto onNew = attackOf (0), onEvery = attackOf (1);
+            check (onEvery > 10 * onNew, "a joined key starts the envelope only when asked: " + juce::String (onNew) + ", " + juce::String (onEvery));
+            mono.apply ({ { "decay", 80 }, { "sustain", 0 }, { "loudBy", 1 } });
+            const auto x = render (c, 1.0, 1.5, 48000, 256, { 48 });
+            check (rmsOf (x.left, 0.7, 0.9) > 0.03 && x.tail == 0.0f, "loudness can follow the key instead");
+        }
+        {
+            // The LFO starting the envelope: sixteenths at 120 and then at 150 beats a minute
+            const auto trills = [&] (double tempo)
+            {
+                mono.apply ({ { "decay", 50 }, { "sustain", 0 }, { "trigger", 2 }, { "lfoShape", 1 }, { "lfoFollow", 7 }, { "lfoPitch", 0 } });
+                mono.clock.tempo = tempo;
+                const auto x = render (c, 2.0, 2.0, 48000, 240, { 60 }).left;
+                int opened = 0; bool loud = false;
+                for (size_t from = 24000; from + 240 < 72000; from += 240)
+                {
+                    double sum = 0; for (size_t i = from; i < from + 240; ++i) sum += x[i] * x[i];
+                    const auto now = std::sqrt (sum / 240) > 0.02;
+                    if (now && ! loud) ++opened;
+                    loud = now;
+                }
+                return opened;
+            };
+            const auto at120 = trills (120.0), at150 = trills (150.0);
+            check (std::abs (at120 - 8) <= 1 && std::abs (at150 - 10) <= 1, "the LFO starts the envelope in time: " + juce::String (at120) + ", " + juce::String (at150));
+            mono.clock.tempo = 120.0;
+        }
+        for (int by : { 0, 1 })
+        {
+            mono.apply ({ { "loudBy", (float) by } });
+            const auto q = render (c, 0.5, 1.5);
+            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+        }
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : mono.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            for (auto* id : { "release", "attack" }) mono.param (id).set (0.1f);
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) mono.params()[(size_t) rnd.nextInt ((int) mono.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 4.0f, "stable however it is set: " + juce::String (q.peak));
+        }
+        count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.mono < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::monoName && library.load (i, c) && &c.instrument() == &mono, "loads " + e.name);
+            for (const auto& [id, value] : monoSynthSounds()[(size_t) e.mono].settings) check (std::abs (mono.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (mono.param (id).natural()));
+            std::vector<Event> line;
+            const int keys[] { 45, 45, 57, 45, 48, 45, 52, 50 };
+            for (int n = 0; n < 16; ++n) { line.push_back ({ n * 0.125, M::noteOn (1, keys[n % 8], (juce::uint8) 100) }); line.push_back ({ n * 0.125 + 0.09, M::noteOff (1, keys[n % 8]) }); }
+            const auto x = play (line, 4.0);
+            const auto held = render (c, 2.0, 4.0, 48000, 256, { 57 });
+            const auto level = juce::jmax (rmsOf (x, 0.0, 2.0), rmsOf (held.left, 0.0, 2.0));
+            float peak = held.peak; bool finite = held.finite; for (auto v : x) { peak = juce::jmax (peak, std::abs (v)); finite = finite && std::isfinite (v); }
+            std::cout << e.category << ": " << e.name << ": rms " << level << " peak " << peak << std::endl;
+            check (finite && level > 0.03 && level < 0.3 && peak < 1.3f && rmsOf (x, 3.6, 4.0) < 1.0e-3 && held.tail < 1.0e-3f, "level of " + e.name);
+        }
+        check (count == (int) monoSynthSounds().size() && count >= 18, "every sound is in the library");
+        {
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 10.0, 10.0, 48000, 256, { 36 });
+            std::cout << "mono synth, one note: " << (juce::Time::getMillisecondCounterHiRes() - from) / 100.0 << "% of one core" << std::endl;
+        }
+
+        section ("vintage poly");
+        auto& poly = c.vintagePoly();
+        c.use (poly);
+        check (&c.instrument() == &poly && poly.info.isInstrument, "an instrument of its own");
+        const Module::Settings onlyA { { "bSaw", 0 }, { "bLevel", 0 }, { "bTune", 0 }, { "cutoff", 18000 }, { "resonance", 0 }, { "envAmount", 0 }, { "vintage", 0 }, { "touch", 0 } };
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 24, 36, 48, 60, 76 })
+            {
+                poly.apply (onlyA);
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+            }
+        {
+            // A synced two octaves up, to B a fourth down, comes round with B, without whistles
+            const auto synced = [&] (bool on)
+            {
+                poly.apply ({ { "bLevel", 0 }, { "bTune", -5 }, { "aOctave", 4 }, { "aSync", on ? 1.0f : 0.0f }, { "cutoff", 18000 }, { "resonance", 0 }, { "envAmount", 0 }, { "vintage", 0 } });
+                return render (c, 1.0, 1.0, 48000, 256, { 50 }).left;
+            };
+            const auto with = synced (true), without = synced (false);
+            const auto right = partOf (with, hz (45), 48000);
+            check (right > 0.004 && partOf (without, hz (45), 48000) < 0.1 * right, "sync makes A come round with B: " + juce::String (right) + ", without " + juce::String (partOf (without, hz (45), 48000)));
+            double worst = 0; for (double between = 1.37; between < 40.0; between += 1.0) worst = juce::jmax (worst, partOf (with, hz (45) * between, 48000));
+            check (worst < right * 0.02, "and without whistles: " + juce::String (worst / right, 6));
+
+            // The envelope bends A down to its note
+            poly.apply ({ { "bLevel", 0 }, { "bTune", 0 }, { "pmEnv", 0.6f }, { "pmFreqA", 1 }, { "filterDecay", 200 }, { "filterSustain", 0 }, { "cutoff", 18000 }, { "envAmount", 0 }, { "vintage", 0 } });
+            const auto x = render (c, 1.5, 1.5, 48000, 256, { 57 }).left;
+            check (partOf (x, hz (57), 48000, 0.0) < 0.3 * partOf (x, hz (57), 48000, 1.0), "poly mod sweeps A's pitch");
+        }
+        {
+            // Seven keys at once: five voices let the first two go, ten keep them
+            const auto first = [&] (int voicing)
+            {
+                poly.apply ({ { "voicing", (float) voicing }, { "bLevel", 0 }, { "cutoff", 18000 }, { "envAmount", 0 }, { "vintage", 0 } });
+                const auto x = render (c, 1.0, 1.0, 48000, 256, { 45, 52, 55, 59, 62, 66, 69 }).left;
+                return partOf (x, hz (45), 48000) / partOf (x, hz (69), 48000);
+            };
+            const auto inFive = first (0), inTen = first (1);
+            check (inFive < 0.1 && inTen > 0.3, "five voices, or ten: " + juce::String (inFive) + ", " + juce::String (inTen));
+            poly.apply ({ { "voicing", 0 } });
+            const auto one = render (c, 1.0, 1.0, 48000, 256, { 57 }).rms;
+            poly.apply ({ { "voicing", 2 } });
+            const auto stacked = render (c, 1.0, 1.0, 48000, 256, { 57 }).rms;
+            check (stacked > 1.5f * one, "in unison every voice plays the key: " + juce::String (stacked / one));
+        }
+        for (int voicing : { 0, 1, 2 })
+        {
+            poly.apply ({ { "voicing", (float) voicing } });
+            const auto q = render (c, 0.5, 1.5);
+            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+            const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
+            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        }
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : poly.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            for (auto* id : { "loudRelease", "loudAttack" }) poly.param (id).set (0.1f);
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) poly.params()[(size_t) rnd.nextInt ((int) poly.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
+        }
+        count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.poly < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::polyName && library.load (i, c) && &c.instrument() == &poly, "loads " + e.name);
+            for (const auto& [id, value] : vintagePolySounds()[(size_t) e.poly].settings) check (std::abs (poly.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (poly.param (id).natural()));
+            const auto isUnison = poly.param ("voicing").choiceIndex() == 2;
+            const auto one = render (c, 2.0, 5.5, 48000, 256, { isUnison ? 45 : 60 }), four = render (c, 2.0, 5.5);
+            std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
+            check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        }
+        check (count == (int) vintagePolySounds().size() && count >= 20, "every sound is in the library");
+        {
+            library.load (library.indexOf ("Ten Voice Choir", "Vintage Poly pads"), c);
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74 });
+            std::cout << "vintage poly, ten notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        }
     }
 
     section ("adding, swapping and removing effects");
@@ -5164,8 +5723,8 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.wave(), &chain.sampler() };
-                    chain.use (*any[r.nextInt (6)]);
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.wave(), &chain.sampler() };
+                    chain.use (*any[r.nextInt (10)]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());
                     chain.vocoder().status(); chain.vocoder().remedy();

@@ -6,6 +6,7 @@ namespace ek
 {
 class Chain;
 class Keysplit;
+class Module;
 
 /** Factory sounds (built into the program) and the player's own sounds and keysplits (one
     file each). */
@@ -26,10 +27,15 @@ public:
         int ladder = -1;     // factory, played by the 3-osc analog
         int clav = -1;       // factory, played by the clav
         int wave = -1;       // factory, played by the wavetable synth
+        int supersaw = -1;   // factory, played by the supersaw
+        int bassLine = -1;   // factory, played by the bass line
+        int mono = -1;       // factory, played by the mono synth
+        int poly = -1;       // factory, played by the vintage poly
         int player = -1;     // factory, for the player's own recordings
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && player < 0 && plugin.isEmpty(); }
+        bool isPreset = false; // the player's own, of one instrument only: file holds it
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -43,6 +49,9 @@ public:
 
     /** Everything that can be played, in the order to offer it. */
     const juce::StringArray& instruments() const noexcept { return instrumentNames; }
+    /** Which of these the menu puts it under: "Synthesizers", "Samplers", "Organs and keys" or "Plugins". */
+    juce::String groupOf (const juce::String& instrument) const;
+    static juce::StringArray groups() { return { "Synthesizers", "Samplers", "Organs and keys", pluginCategory }; }
     bool isPlugin (const juce::String& instrument) const { return pluginNames.contains (instrument); }
     int indexOfPlugin (const juce::PluginDescription&) const; // its entry, -1 if it isn't there
     int defaultSound (const juce::String& instrument) const; // an index, or -1
@@ -60,9 +69,25 @@ public:
     static constexpr const char* ladderName = "3-Osc Analog";
     static constexpr const char* clavName = "Electric Clav";
     static constexpr const char* waveName = "Wavetable Synth";
+    static constexpr const char* supersawName = "Supersaw";
+    static constexpr const char* bassLineName = "Bass Line";
+    static constexpr const char* monoName = "Mono Synth";
+    static constexpr const char* polyName = "Vintage Poly";
     static constexpr const char* playerName = "Sample Player";
     static constexpr const char* pluginCategory = "Plugins";
     static constexpr const char* vocoderName = "Vocoder";
+
+    /** Presets: the settings of one instrument or effect, saved under a name from its panel. Loading one
+        changes only that, and keeps what the player's keyboard controls. Those of instruments are also
+        sounds in the list, under a heading of their own for each instrument. */
+    juce::StringArray presetsOf (const juce::String& moduleId) const;
+    juce::Result savePreset (const juce::String& name, const Module&);
+    bool loadPreset (const juce::String& name, Module&) const;
+    bool presetExists (const juce::String& name, const juce::String& moduleId) const { return presetFile (name, moduleId).existsAsFile(); }
+    bool removePreset (const juce::String& name, const juce::String& moduleId); // to the Trash
+    static juce::String presetCategory (const juce::String& instrument) { return "My " + instrument + " presets"; }
+    /** What the player knows an instrument by, from its saved settings; empty for an effect. */
+    static juce::String instrumentOf (const juce::XmlElement& module);
 
     /** Saves under a name, replacing one of the same kind with the same name. */
     juce::Result save (const juce::String& name, const Chain&);
@@ -72,6 +97,7 @@ public:
 
 private:
     juce::File fileFor (const juce::String& name, bool keysplit) const;
+    juce::File presetFile (const juce::String& name, const juce::String& moduleId) const;
     juce::Result write (const juce::String& name, bool keysplit, std::unique_ptr<juce::XmlElement>);
 
     juce::File folder;

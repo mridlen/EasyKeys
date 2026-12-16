@@ -109,6 +109,10 @@ ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel())
     fix.setWantsKeyboardFocus (false);
     fix.onClick = [this] { if (onRemedy) onRemedy (remedy); };
     addChildComponent (fix);
+    presets.setWantsKeyboardFocus (false);
+    presets.setTitle ("Presets of " + module.info.name);
+    presets.onClick = [this] { if (onPresets) onPresets (presets); };
+    addChildComponent (presets);
     showRemedy();
     showPage (0);
     startTimerHz (4);
@@ -119,6 +123,7 @@ void ModulePanel::showRemedy()
     remedy = module.remedy();
     fix.setVisible (remedy != Module::Remedy::none);
     fix.setButtonText (remedy == Module::Remedy::addVoice ? "Add a microphone" : remedy == Module::Remedy::getSamples ? "Download..." : "Switch inputs live");
+    resized(); // the Presets button goes beside it
 }
 
 void ModulePanel::timerCallback()
@@ -132,6 +137,22 @@ void ModulePanel::timerCallback()
 }
 
 ModulePanel::~ModulePanel() = default;
+
+void ModulePanel::setOnPresets (std::function<void (juce::Component&)> f)
+{
+    onPresets = std::move (f);
+    presets.setVisible (onPresets != nullptr);
+    resized();
+    repaint();
+}
+
+int ModulePanel::headerRight() const
+{
+    if (presets.isVisible()) return presets.getX() - 8;
+    if (pages.size() > 1)    return tabArea (0).getX() - 8;
+    if (fix.isVisible())     return fix.getX() - 8;
+    return getWidth();
+}
 
 void ModulePanel::showPage (int i)
 {
@@ -175,8 +196,7 @@ void ModulePanel::paint (juce::Graphics& g)
     g.setFont (theme::body (14.5f));
     g.setColour (status.isEmpty() ? theme::dim : theme::text);
     const auto about = madeBy.isEmpty() ? module.info.tagline : module.info.tagline + ": " + madeBy;
-    if (pages.size() > 1)     header.setRight (tabArea (0).getX() - 8);
-    else if (fix.isVisible()) header.setRight (fix.getX() - 8);
+    header.setRight (headerRight());
     g.drawText (status.isEmpty() ? about : status, header.translated (0, 2), juce::Justification::centredLeft);
 
     if (pages.size() < 2) return;
@@ -193,6 +213,8 @@ void ModulePanel::paint (juce::Graphics& g)
 void ModulePanel::resized()
 {
     fix.setBounds (getWidth() - 170, 2, 170, headerHeight - 8);
+    const auto beforeTabs = pages.size() > 1 ? tabArea (0).getX() : fix.isVisible() ? fix.getX() : getWidth();
+    presets.setBounds (beforeTabs - 8 - 86, 3, 86, headerHeight - 10);
     if (rows.empty() || getWidth() <= 0) return;
     auto area = getLocalBounds().withTrimmedTop (headerHeight);
 

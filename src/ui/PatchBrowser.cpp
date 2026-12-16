@@ -93,22 +93,30 @@ void PatchBrowser::refresh()
     const auto chosen = instruments.getText();
     instruments.clear (juce::dontSendNotification);
     instruments.addItem ("All instruments", 1);
-    instruments.addSeparator();
-    // Plugins can be thousands. The one being played is shown, the others are found with "Plugins..."
+    // A sub-menu for each group, with what adds to the group at its end. Plugins can be thousands:
+    // the one being played is shown, the others are found with "Plugins..."
     const auto& names = library.instruments();
-    for (int k = 0; k < names.size(); ++k)
-        if (! library.isPlugin (names[k]) || names[k] == shownPlugin) instruments.addItem (names[k], k + 2);
     const auto i = names.indexOf (chosen) >= 0 && (! library.isPlugin (chosen) || chosen == shownPlugin) ? names.indexOf (chosen) : -1;
-    instruments.addSeparator();
     auto id = downloadId;
     auto anyMissing = false;
-    for (const auto& p : SamplePack::all())
-        if (! p.isInstalled()) { instruments.addItem (p.name + " (download)", ++id); anyMissing = true; }
-    instruments.addItem ("Downloaded instruments...", downloadId);
+    for (const auto& group : PatchLibrary::groups())
+    {
+        juce::PopupMenu sub;
+        for (int k = 0; k < names.size(); ++k)
+            if (library.groupOf (names[k]) == group && (! library.isPlugin (names[k]) || names[k] == shownPlugin)) sub.addItem (k + 2, names[k]);
+        if (sub.getNumItems() > 0) sub.addSeparator();
+        if (group == "Synthesizers") sub.addItem (importId, "Import DX7 sounds...");
+        if (group == "Samplers")
+        {
+            for (const auto& p : SamplePack::all())
+                if (! p.isInstalled()) { sub.addItem (++id, p.name + " (download)"); anyMissing = true; }
+            sub.addItem (downloadId, "Downloaded instruments...");
+        }
+        if (group == PatchLibrary::pluginCategory) sub.addItem (pluginsId, "Plugins...");
+        instruments.getRootMenu()->addSubMenu (group, sub);
+    }
     download.setVisible (anyMissing);
     resized();
-    instruments.addItem ("Import DX7 sounds...", importId);
-    instruments.addItem ("Plugins...", pluginsId);
     chosenId = i >= 0 ? i + 2 : 1;
     instruments.setSelectedId (chosenId, juce::dontSendNotification);
     rebuild();

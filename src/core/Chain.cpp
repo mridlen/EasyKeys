@@ -12,6 +12,10 @@
 #include "../instruments/SamplerModule.h"
 #include "../instruments/VocoderModule.h"
 #include "../instruments/WaveModule.h"
+#include "../instruments/SupersawModule.h"
+#include "../instruments/BassLineModule.h"
+#include "../instruments/MonoSynthModule.h"
+#include "../instruments/VintagePolyModule.h"
 #include "../effects/Arpeggiator.h"
 
 namespace ek
@@ -35,6 +39,10 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<WaveModule>());
         instruments.push_back (std::make_unique<PlayerModule>());
         instruments.push_back (std::make_unique<PluginModule>());
+        instruments.push_back (std::make_unique<SupersawModule>());
+        instruments.push_back (std::make_unique<BassLineModule>());
+        instruments.push_back (std::make_unique<MonoSynthModule>());
+        instruments.push_back (std::make_unique<VintagePolyModule>());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -101,7 +109,17 @@ ClavModule& Chain::clav() const noexcept       { return static_cast<ClavModule&>
 WaveModule& Chain::wave() const noexcept       { return static_cast<WaveModule&> (*instruments[7]); }
 PlayerModule& Chain::player() const noexcept   { return static_cast<PlayerModule&> (*instruments[8]); }
 PluginModule& Chain::plugin() const noexcept   { return static_cast<PluginModule&> (*instruments[9]); }
+SupersawModule& Chain::supersaw() const noexcept { return static_cast<SupersawModule&> (*instruments[10]); }
+BassLineModule& Chain::bassLine() const noexcept { return static_cast<BassLineModule&> (*instruments[11]); }
+MonoSynthModule& Chain::monoSynth() const noexcept { return static_cast<MonoSynthModule&> (*instruments[12]); }
+VintagePolyModule& Chain::vintagePoly() const noexcept { return static_cast<VintagePolyModule&> (*instruments[13]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
+
+Module* Chain::instrumentWithId (const juce::String& id) const
+{
+    for (auto& m : instruments) if (m->info.id == id) return m.get();
+    return nullptr;
+}
 
 void Chain::use (Module& m)
 {
@@ -266,6 +284,11 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     auto& source = *instruments[(size_t) playingInstrument];
     if (source.info.id == "vocoder") static_cast<VocoderModule&> (source).listenTo (voices);
     if (arp != nullptr) arp->run (midi, buffer.getNumSamples(), voices);
+    if (voices.beat >= 0.0) // for an instrument with an LFO that follows the tempo
+    {
+        source.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
+        source.clock.beat.store (voices.beat, std::memory_order_relaxed);
+    }
     source.process (buffer, midi);
     if (dry != nullptr)
         for (int i = 0; i < buffer.getNumSamples(); ++i) dry[i] = 0.5f * (buffer.getSample (0, i) + buffer.getSample (1, i));

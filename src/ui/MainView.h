@@ -47,6 +47,9 @@ public:
     void playInstrument (const juce::String& name); // with the sound it last had
     void playPlugin (const juce::PluginDescription&); // an instrument
     void show (Module&, int page = 0);
+    /** A preset of the instrument or an effect of the part being worked on, as its Presets button does. */
+    bool loadPreset (Module&, const juce::String& name);
+    juce::Result savePreset (Module&, const juce::String& name);
     void select (Part&);
     enum class Screen { sound, keysplit, parts, mixer, notes }; // the mixer is the whole song's, and parts that of the layout
     void showScreen (Screen);
@@ -101,6 +104,9 @@ private:
     };
     void step (int direction);
     void chooseWhatToSave();
+    void showPresets (Module&, juce::Component& button);
+    void askPresetName (Module&);
+    bool isInPart (const Module&) const;
     enum class Saving { song, keysplit, sound };
     void askToSave (Saving, std::function<void()> afterwards = {});
     Keysplit& keysplit() const { return song.current().keysplit; }
