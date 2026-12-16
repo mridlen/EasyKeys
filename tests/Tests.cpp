@@ -280,7 +280,8 @@ int main (int argc, char** argv)
     if (const juce::StringArray all (argv + 1, argc - 1); PluginWorker::isWorker (all))
     {
         const auto worker = PluginWorker::start (all);
-        juce::MessageManager::getInstance()->runDispatchLoop();
+        // Turned by hand: on macOS a console program's runDispatchLoop() can return at once, leaving the work undone
+        while (! juce::MessageManager::getInstance()->hasStopMessageBeenSent()) juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
         return 0;
     }
 

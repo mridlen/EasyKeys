@@ -135,6 +135,10 @@ enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
 target_sources(easykeys_tests PRIVATE tests/Tests.cpp)
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)
+if(MSVC)
+    # All the tests are in one long main(), whose locals outgrow Windows's usual 1 MB of stack
+    target_link_options(easykeys_tests PRIVATE /STACK:67108864)
+endif()
 # A CLAP plugin of the tests' own, so that EasyKeys's CLAP host is tried on a real file
 add_library(easykeys_test_clap MODULE tests/TestClap.cpp)
 target_link_libraries(easykeys_test_clap PRIVATE clap_headers)
