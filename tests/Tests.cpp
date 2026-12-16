@@ -9,6 +9,7 @@
  #endif
 #endif
 #include <complex>
+#include <cstdlib>
 #include <iostream>
 #include <thread>
 #include <juce_audio_utils/juce_audio_utils.h>
@@ -282,6 +283,16 @@ int main (int argc, char** argv)
         juce::MessageManager::getInstance()->runDispatchLoop();
         return 0;
     }
+
+    // Each line as it is written, so that a crash on a build machine still shows how far it got, and where
+    std::cout << std::unitbuf;
+   #if ! JUCE_LINUX // where the memory and thread checks have handlers of their own
+    juce::SystemStats::setApplicationCrashHandler ([] (void*)
+    {
+        std::cout << "CRASHED\n" << juce::SystemStats::getStackBacktrace() << std::endl;
+        std::_Exit (3);
+    });
+   #endif
 
     auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-test", "");
     deletedGoToTrash = false; // the tests leave the player's Trash alone
@@ -3296,6 +3307,17 @@ int main (int argc, char** argv)
         juce::StringArray names;
         for (const auto& d : list->instruments()) names.add (d.name);
         check (names.joinIntoString (",") == "Refuses,Sine,Other", "those that crash or hang are passed over, effects aren't instruments, and nothing is there twice: " + names.joinIntoString (","));
+        if (names.isEmpty()) // then say why, for a machine that can't be looked at directly
+        {
+            const auto request = temp.getChildFile ("scan.txt");
+            request.replaceWithText ("Test\n" + first.getChildFile ("Sine.testplugin").getFullPathName() + "\n");
+            juce::ChildProcess p;
+            const auto program = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+            const auto started = p.start (juce::StringArray { program.getFullPathName(), "--plugin-scan=" + request.getFullPathName() });
+            const auto said = started ? p.readAllProcessOutput() : juce::String();
+            std::cout << "scanning by hand: " << program.getFullPathName() << (started ? " started" : " didn't start") << ", ended " << (int) p.getExitCode()
+                      << ", said [" << said << "], answer " << (request.withFileExtension ("xml").existsAsFile() ? request.withFileExtension ("xml").loadFileAsString() : juce::String ("missing")) << std::endl;
+        }
         const auto sineOf = [&] { for (const auto& d : list->instruments()) if (d.name == "Sine") return d; return juce::PluginDescription(); };
         check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == first, "the first folder goes first");
         list->setFolders ({ second.getFullPathName(), first.getFullPathName() });
