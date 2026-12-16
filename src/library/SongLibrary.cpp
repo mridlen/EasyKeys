@@ -51,6 +51,12 @@ juce::Result SongLibrary::rename (const juce::String& from, const juce::String& 
     if (! onlySpelling && exists (to)) return juce::Result::fail ("There is already a song called \"" + to + "\".");
     if (const auto r = write (to, *xml); r.failed()) return r;
     if (! onlySpelling) fileFor (from).deleteFile(); // it lives on under the new name
+    else if (fileFor (from).getFileName() != fileFor (to).getFileName())
+    {
+        // Where names ignore case (macOS, Windows) the file keeps its old spelling unless it is moved, by way of another name
+        const auto between = fileFor (to).getSiblingFile (fileFor (to).getFileName() + ".renaming");
+        if (! fileFor (from).moveFileTo (between) || ! between.moveFileTo (fileFor (to))) return juce::Result::fail ("\"" + from + "\" could not be renamed.");
+    }
     return juce::Result::ok();
 }
 

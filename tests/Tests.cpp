@@ -3271,7 +3271,8 @@ int main (int argc, char** argv)
             panel.choose (70);
             panel.startMoving (true);
             run (0.05, { on (72), off (72) });
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
+            for (int i = 0; i < 100 && m.isUsed (70); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20); // however busy the machine
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
             check (! m.isUsed (70) && m.nameOf (72) == "high" && panel.chosen() == 72, "or it goes to the next key that is played");
             panel.startMoving (true); panel.startMoving (false);
             run (0.05, { on (73), off (73) });
@@ -3577,7 +3578,12 @@ int main (int argc, char** argv)
 
         ClapFormat format;
         const auto paths = format.searchPathsForPlugins (juce::FileSearchPath (place.getFullPathName()), true, false);
-        check (paths.size() == 2 && paths.contains (file.getFullPathName()), "CLAP files are found, and folders named so aren't: " + paths.joinIntoString (","));
+       #if JUCE_MAC
+        const auto expected = 3; // there a plugin is a folder, a bundle
+       #else
+        const auto expected = 2;
+       #endif
+        check (paths.size() == expected && paths.contains (file.getFullPathName()), "CLAP files are found, and folders named so aren't: " + paths.joinIntoString (","));
         juce::OwnedArray<juce::PluginDescription> found;
         format.findAllTypesForFile (found, place.getChildFile ("Not a plugin.clap").getFullPathName());
         check (found.isEmpty(), "a file that isn't one is passed over");
@@ -5485,8 +5491,11 @@ int main (int argc, char** argv)
             for (int v : { 127, 0 }) { host.noteMoved (M::controllerEvent (1, 80, v)); turn (60); }
             check (s.current().name == "Two 3", "or for each change, if it says itself whether it is down");
 
+            // Against the time that truly passed, as a busy machine oversleeps
+            const auto firstTap = juce::Time::getMillisecondCounterHiRes();
             for (int i = 0; i < 4; ++i) { if (i > 0) juce::Thread::sleep (400); view.tapTempo(); }
-            check (std::abs (s.tempo.natural() - 150.0f) <= 4.0f, "tapped at 150 beats a minute: " + s.tempo.text());
+            const auto tapped = (float) (60000.0 * 3.0 / (juce::Time::getMillisecondCounterHiRes() - firstTap));
+            check (std::abs (s.tempo.natural() - tapped) <= 4.0f && tapped > 100.0f, "tapped at " + juce::String (tapped, 1) + " beats a minute: " + s.tempo.text());
 
             auto* arp = view.selectedPart().chain.arpeggiator();
             view.show (*arp);

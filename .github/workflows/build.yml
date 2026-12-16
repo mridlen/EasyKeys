@@ -46,7 +46,8 @@ jobs:
 
       - name: Audio tests
         if: runner.os != 'Linux'
-        run: ctest --test-dir "${{ env.BUILD_DIR }}" -C Release --output-on-failure
+        # Shown as it goes and stopped if it stalls, so a hang says where it is
+        run: ctest --test-dir "${{ env.BUILD_DIR }}" -C Release --output-on-failure -V --timeout 1500
 
       - name: Audio tests (virtual display)
         if: runner.os == 'Linux'
