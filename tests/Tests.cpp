@@ -61,7 +61,7 @@ static const bool everyCheck = std::getenv ("EASYKEYS_EVERY_CHECK") != nullptr; 
 static void check (bool ok, const juce::String& what)
 {
     if (! ok) { ++failures; std::cout << "FAIL  " << what << std::endl; }
-    else if (everyCheck) std::cout << "ok    " << what << std::endl;
+    else if (static std::set<juce::String> shown; everyCheck && shown.insert (what).second) std::cout << "ok    " << what << std::endl; // each once, as some are run thousands of times
 }
 static void section (const char* name) { std::cout << "--- " << name << std::endl; }
 
