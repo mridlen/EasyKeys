@@ -5083,7 +5083,9 @@ int main (int argc, char** argv)
         check (matches (got, startedAt), "with the sound as it was");
         check (rec.lastSaved() == file && rec.problem().isEmpty() && rec.finishedCount() == 1, "and says it is finished");
 
-        check (! rec.start (juce::File ("/proc/no-such-place/x.flac")) && rec.problem().isNotEmpty() && ! rec.isRecording(), "a file that can't be written is said so");
+        const auto plain = temp.getChildFile ("a plain file"); // which nothing can go inside, on any system
+        plain.replaceWithText ("not a folder");
+        check (! rec.start (plain.getChildFile ("x.flac")) && rec.problem().isNotEmpty() && ! rec.isRecording(), "a file that can't be written is said so");
 
         // The last minutes
         rec.keepLast (1);
