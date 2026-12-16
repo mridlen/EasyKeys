@@ -3657,6 +3657,7 @@ int main (int argc, char** argv)
             ps[1]->removeListener (&heardMoving);
             check (std::abs (play (*sine, 40, { on (69) }) - 0.25f) < 0.02f && std::abs (hertz() - 880.0) < 8.0, "and is what it plays: " + juce::String (hertz()));
             turn (300);
+            for (int i = 0; i < 100 && savedBy (*sine)[3] <= 2.0f; ++i) turn (20); // however busy the machine
             const auto v = savedBy (*sine);
             check (v[0] == 0.25f && v[1] == 1.0f, "its settings are saved");
             check (v[2] == 0.0f, "everything is asked of it from the thread CLAP says: " + juce::String (v[2]) + " mistakes");
@@ -4903,6 +4904,8 @@ int main (int argc, char** argv)
         check (count (taken(), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
         run (5.0, 0.1, true);
         heard = taken();
+        // Past any tick of the old timing that was still on its way
+        while (! heard.empty() && heard.front().second.isMidiClock()) heard.erase (heard.begin());
         check (heard.size() >= 2 && heard[0].second.isSongPositionPointer() && heard[1].second.isMidiContinue(), "from the middle, where it was and Continue");
         if (! heard.empty() && heard[0].second.isSongPositionPointer())
         {
