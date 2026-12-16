@@ -29,6 +29,7 @@
 #include "instruments/BassLineModule.h"
 #include "instruments/MonoSynthModule.h"
 #include "instruments/VintagePolyModule.h"
+#include "instruments/FmMatrixModule.h"
 #include "ui/PlayerPanel.h"
 #include "instruments/PlayerModule.h"
 #include "instruments/PluginModule.h"
@@ -691,6 +692,7 @@ int main (int argc, char** argv)
         view.show (c.bassLine()); save ("bassline");
         for (int p = 0; p < 2; ++p) { view.show (c.monoSynth(), p); save ("mono" + juce::String (p)); }
         for (int p = 0; p < 2; ++p) { view.show (c.vintagePoly(), p); save ("poly" + juce::String (p)); }
+        for (int p : { 0, 1, 7, 8 }) { view.show (c.fmMatrix(), p); save ("fmmatrix" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
         view.setSize (800, 600); view.show (c.wave()); save ("wave-small"); view.show (c.wave(), 1); save ("wave1-small"); view.setSize (1280, 800);
         library.load (library.indexOf ("Rock Drive", "Drawbar organs"), c);
@@ -2413,6 +2415,95 @@ int main (int argc, char** argv)
             const auto from = juce::Time::getMillisecondCounterHiRes();
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74 });
             std::cout << "vintage poly, ten notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        }
+
+        section ("fm matrix");
+        auto& fx = c.fmMatrix();
+        c.use (fx);
+        check (&c.instrument() == &fx && fx.info.isInstrument, "an instrument of its own");
+        check (FmMatrixModule::depthOf (0.0f) == 0.0f && FmMatrixModule::ratioOf (2, 0.0f) == 1.0f && FmMatrixModule::ratioOf (3, 0.5f) == 3.0f && FmMatrixModule::ratioOf (0, 0.0f) == 0.25f,
+               "ratios and depths");
+        const Module::Settings pure { { "op1sustain", 1 }, { "op1touch", 0 }, { "touch", 0 } };
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 24, 36, 48, 60, 76, 100 })
+            {
+                fx.apply (pure);
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.05 && partOf (x, hz (key) * 2.5, sr) < right * 0.01, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+            }
+        for (int wave = 1; wave < 8; ++wave)
+        {
+            fx.apply ({ { "op1sustain", 1 }, { "op1wave", (float) wave } });
+            const auto x = render (c, 1.0, 1.0, 48000, 256, { 100 }).left;
+            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (100) * between < 19000) worst = juce::jmax (worst, partOf (x, hz (100) * between, 48000));
+            const auto loudest = juce::jmax (partOf (x, hz (100), 48000), partOf (x, 2 * hz (100), 48000)); // bumps start an octave up
+            check (worst < loudest * 0.01, "wave " + juce::String (wave) + " has no whistles at the top: " + juce::String (worst, 6));
+        }
+        {
+            const auto overtone = [&] (const Module::Settings& s)
+            {
+                fx.apply (s);
+                const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+                return partOf (x, 2 * hz (57), 48000) / partOf (x, hz (57), 48000);
+            };
+            const auto plain = overtone ({ { "op1sustain", 1 } }), changed = overtone ({ { "op1sustain", 1 }, { "op2sustain", 1 }, { "mod12", 0.4f } }),
+                       itself = overtone ({ { "op1sustain", 1 }, { "mod11", 0.6f } });
+            check (plain < 0.01 && changed > 0.1 && itself > 0.1, "one operator changes another, or itself: " + juce::String (plain) + ", " + juce::String (changed) + ", " + juce::String (itself));
+            fx.apply ({ { "op1sustain", 1 }, { "out1", 0 }, { "op2sustain", 1 }, { "op2coarse", 3 }, { "out2", 1 } });
+            const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+            check (partOf (x, 2 * hz (57), 48000) > 10 * partOf (x, hz (57), 48000), "what is heard is chosen, at its own ratio");
+            for (int key : { 40, 64 })
+            {
+                fx.apply ({ { "op1sustain", 1 }, { "op1fixed", 1 }, { "op1hz", 1000 } });
+                const auto y = render (c, 1.0, 1.0, 48000, 256, { key }).left;
+                check (partOf (y, 1000, 48000) > 0.05, "a fixed pitch stays, whatever the key");
+            }
+            // The wheel deepens all of it, through a route
+            const auto withWheel = [&] (int value)
+            {
+                fx.apply ({ { "op1sustain", 1 }, { "op2sustain", 1 }, { "mod12", 0.25f }, { "route1from", 4 }, { "route1to", 7 }, { "route1amount", 100 } });
+                const auto y = play ({ { 0.0, M::controllerEvent (1, 1, value) }, { 0.01, M::noteOn (1, 57, 0.8f) }, { 1.0, M::noteOff (1, 57) } }, 1.3);
+                return partOf (y, 3 * hz (57), 48000) / partOf (y, hz (57), 48000);
+            };
+            check (withWheel (127) > 2.0 * withWheel (0), "routes move it: " + juce::String (withWheel (0)) + ", " + juce::String (withWheel (127)));
+        }
+        for (int mode : { 0, 1, 2 })
+        {
+            fx.apply ({ { "voices", (float) mode }, { "op2sustain", 1 }, { "mod12", 0.3f }, { "mod22", 0.3f } });
+            const auto q = render (c, 0.5, 1.5);
+            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+            const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
+            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        }
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : fx.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            for (int n = 1; n <= 6; ++n) { fx.param ("op" + juce::String (n) + "release").set (0.1f); fx.param ("op" + juce::String (n) + "attack").set (0.1f); }
+            fx.param ("volume").reset(); // six operators at full over four notes are loud by design; this is about staying stable
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) fx.params()[(size_t) rnd.nextInt ((int) fx.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
+        }
+        count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.fmMatrix < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::fmMatrixName && library.load (i, c) && &c.instrument() == &fx, "loads " + e.name);
+            for (const auto& [id, value] : fmMatrixSounds()[(size_t) e.fmMatrix].settings) check (std::abs (fx.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (fx.param (id).natural()));
+            const auto isChords = fx.param ("voices").choiceIndex() == 0;
+            const auto one = render (c, 2.0, 7.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 7.0);
+            std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
+            check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        }
+        check (count == (int) fmMatrixSounds().size() && count >= 24, "every sound is in the library");
+        {
+            library.load (library.indexOf ("Tine Piano", "FM Matrix keys"), c);
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
+            std::cout << "fm matrix, eight notes of four operators: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
     }
 
@@ -5771,8 +5862,8 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.wave(), &chain.sampler() };
-                    chain.use (*any[r.nextInt (10)]);
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.wave(), &chain.sampler() };
+                    chain.use (*any[r.nextInt (11)]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());
                     chain.vocoder().status(); chain.vocoder().remedy();

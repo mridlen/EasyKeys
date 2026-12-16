@@ -30,6 +30,9 @@ the early 1980s.
 **Vintage Poly** and its sounds were made for EasyKeys, after the five-voice polyphonic synths of the late
 1970s and their poly mod.
 
+**FM Matrix** and its sounds were made for EasyKeys, after the modern FM synths that let any operator change any
+other, with many waves and free modulation routes. Its engine is our own, not Dexed's.
+
 **Electric Clav** and its sounds were made for EasyKeys.
 
 **Vocoder** and its sounds were made for EasyKeys.

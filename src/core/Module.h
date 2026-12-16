@@ -17,7 +17,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope, picture, drawbars, arpeggio }; // arpeggio: the arpeggiator's own grid
+    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, matrix }; // arpeggio: the arpeggiator's own grid
 
     Type type = Type::none;
 
@@ -35,6 +35,9 @@ struct Graph
     // drawbars: a parameter for each, pulled down for more
     juce::StringArray bars;
     std::vector<juce::uint32> barColours;
+
+    // matrix: a percentage in each cell, row by row; dragging one sets it, tapping switches it on or off
+    juce::StringArray cells, rowNames, columnNames; // the last column is set apart
 
     juce::StringArray watched; // parameters that trigger a redraw
     bool live = false;         // redrawn all the time, for showing what is being heard

@@ -17,6 +17,7 @@
 #include "../instruments/BassLineModule.h"
 #include "../instruments/MonoSynthModule.h"
 #include "../instruments/VintagePolyModule.h"
+#include "../instruments/FmMatrixModule.h"
 
 namespace ek
 {
@@ -92,6 +93,7 @@ juce::String PatchLibrary::instrumentOf (const juce::XmlElement& module)
         if (m->getStringAttribute ("id") == "bassline") return PatchLibrary::bassLineName;
         if (m->getStringAttribute ("id") == "mono")     return PatchLibrary::monoName;
         if (m->getStringAttribute ("id") == "poly")     return PatchLibrary::polyName;
+        if (m->getStringAttribute ("id") == "fmmatrix") return PatchLibrary::fmMatrixName;
         if (m->getStringAttribute ("id") == "plugin")  return m->getStringAttribute ("plugin");
         if (m->getStringAttribute ("id") == "player")  return PatchLibrary::playerName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
@@ -204,6 +206,13 @@ void PatchLibrary::rescan()
         e.poly = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < fmMatrixSounds().size(); ++i)
+    {
+        Entry e { fmMatrixSounds()[i].name, fmMatrixSounds()[i].category };
+        e.instrument = fmMatrixName;
+        e.fmMatrix = (int) i;
+        list.push_back (std::move (e));
+    }
     {
         Entry e { playerName, playerName };
         e.instrument = playerName;
@@ -246,6 +255,7 @@ void PatchLibrary::rescan()
     instrumentNames.add (bassLineName);
     instrumentNames.add (monoName);
     instrumentNames.add (fmName);
+    instrumentNames.add (fmMatrixName);
     instrumentNames.add (vocoderName);
     for (const auto& s : sampledSounds())
         if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
@@ -294,7 +304,7 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0 || e.fmMatrix == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
 }
 
@@ -400,6 +410,15 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         auto& m = chain.supersaw();
         m.apply (supersawSounds()[(size_t) e.supersaw].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.fmMatrix >= 0)
+    {
+        auto& m = chain.fmMatrix();
+        m.apply (fmMatrixSounds()[(size_t) e.fmMatrix].settings);
         m.enabled = true;
         chain.use (m);
         return true;
