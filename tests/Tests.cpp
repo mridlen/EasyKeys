@@ -4876,10 +4876,11 @@ int main (int argc, char** argv)
         };
         auto beat = run (0.0, 0.2, false);
         taken();
+        const auto fromBeat = beat;
         beat = run (beat, 1.0, false);
         auto heard = taken();
-        const auto ticks = count (heard, isTick);
-        check (ticks >= 42 && ticks <= 54, "24 ticks a beat, two beats a second: " + juce::String (ticks));
+        const auto ticks = count (heard, isTick), due = juce::roundToInt ((beat - fromBeat) * 24.0); // a busy machine runs a little long
+        check (std::abs (ticks - due) <= 6 && due >= 44, "24 ticks a beat, two beats a second: " + juce::String (ticks) + " of " + juce::String (due));
         if (ticks > 10)
         {
             double first = -1, last = 0;

@@ -9,6 +9,9 @@
  #include <poll.h>
 #endif
 #include <juce_gui_extra/juce_gui_extra.h>
+#if JUCE_WINDOWS
+ #include <windows.h> // after JUCE, as elsewhere
+#endif
 
 namespace ek
 {
@@ -37,7 +40,22 @@ namespace
             if (file.isDirectory()) binary = file.getChildFile ("Contents/MacOS/" + file.getFileNameWithoutExtension());
            #endif
             auto m = std::make_unique<Module>();
-            if (! m->library.open (binary.getFullPathName())) { problem = "The plugin's file couldn't be opened"; return nullptr; }
+           #if JUCE_WINDOWS
+            // Windows answers a file that isn't a program with a box for someone to click, which stops everything
+            // until they do: so it is looked at first, and the box is turned off for anything else wrong with it
+            if (char start[2] {}; binary.createInputStream() == nullptr || binary.createInputStream()->read (start, 2) != 2 || start[0] != 'M' || start[1] != 'Z')
+            {
+                problem = "It isn't a CLAP plugin that EasyKeys understands";
+                return nullptr;
+            }
+            DWORD before = 0;
+            SetThreadErrorMode (SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, &before);
+            const auto opened = m->library.open (binary.getFullPathName());
+            SetThreadErrorMode (before, nullptr);
+           #else
+            const auto opened = m->library.open (binary.getFullPathName());
+           #endif
+            if (! opened) { problem = "The plugin's file couldn't be opened"; return nullptr; }
             m->entry = static_cast<const clap_plugin_entry*> (m->library.getFunction ("clap_entry"));
             if (m->entry == nullptr || ! clap_version_is_compatible (m->entry->clap_version)) { problem = "It isn't a CLAP plugin that EasyKeys understands"; return nullptr; }
             if (! m->entry->init (path.toRawUTF8())) { problem = "The plugin wouldn't start"; return nullptr; }
