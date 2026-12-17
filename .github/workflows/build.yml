@@ -55,22 +55,70 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir "${{ env.BUILD_DIR }}" --output-on-failure
 
+      # Zip for Windows and macOS (ditto keeps the app bundle whole), tar for Linux, as each system expects
       - name: Package
         shell: bash
-        run: tar -czf "EasyKeys-${{ matrix.name }}.tar.gz" -C build/EasyKeys_artefacts/Release .
+        run: |
+          cd build/EasyKeys_artefacts/Release
+          case "${{ runner.os }}" in
+            Linux)   tar -czf "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.tar.gz" . ;;
+            macOS)   ditto -c -k --sequesterRsrc --keepParent EasyKeys.app "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.zip" ;;
+            Windows) 7z a -tzip "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.zip" . > /dev/null ;;
+          esac
 
       - uses: actions/upload-artifact@v5
         with:
           name: EasyKeys-${{ matrix.name }}
-          path: EasyKeys-${{ matrix.name }}.tar.gz
+          path: EasyKeys-${{ matrix.name }}.*
           retention-days: 14
 
+      # The plugin likewise: the whole bundle, with the worker inside it. Released along with the program.
       - name: Package the plugin
         shell: bash
-        run: tar -czf "EasyKeys-VST3-${{ matrix.name }}.tar.gz" -C build/EasyKeysPlugin_artefacts/Release/VST3 EasyKeys.vst3
+        run: |
+          cd build/EasyKeysPlugin_artefacts/Release/VST3
+          case "${{ runner.os }}" in
+            Linux)   tar -czf "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.tar.gz" EasyKeys.vst3 ;;
+            macOS)   ditto -c -k --sequesterRsrc --keepParent EasyKeys.vst3 "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.zip" ;;
+            Windows) 7z a -tzip "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.zip" EasyKeys.vst3 > /dev/null ;;
+          esac
 
       - uses: actions/upload-artifact@v5
         with:
           name: EasyKeys-VST3-${{ matrix.name }}
-          path: EasyKeys-VST3-${{ matrix.name }}.tar.gz
+          path: EasyKeys-VST3-${{ matrix.name }}.*
           retention-days: 14
+
+  # Every build of main that passes on all three systems becomes a release, with what changed since the last
+  release:
+    name: Release
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # to make the tag and the release; the builds above only read
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v5
+        with:
+          path: packages
+          merge-multiple: true
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed -nE 's/^project\(EasyKeys VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
+          [ -n "$version" ] || { echo "No version found in CMakeLists.txt"; exit 1; }
+          tag="v$version-build.${{ github.run_number }}"
+          cd packages
+          for f in EasyKeys-*; do mv "$f" "EasyKeys-$version-build.${{ github.run_number }}-${f#EasyKeys-}"; done
+          ls -l
+          # What changed since the last build's release; the sample packs have releases of their own, not counted
+          since=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith("v"))][0].tagName // ""')
+          gh release create "$tag" EasyKeys-* \
+            --target "${{ github.sha }}" \
+            --title "EasyKeys $version (build ${{ github.run_number }})" \
+            --generate-notes ${since:+--notes-start-tag "$since"} \
+            --latest

@@ -159,6 +159,8 @@ there. It shares the program's saved sounds, songs and list of plugins, and keep
 playing, with your MIDI-learned controls, in the DAW's project. A stereo input can be switched on in the
 DAW for microphones and the vocoder. Plugins played inside it run in `easykeys-worker`, which comes in
 the bundle. Not yet: following the DAW's tempo and transport (EasyKeys keeps its own).
+Each release has it as `EasyKeys-…-VST3-<system>`: unpack `EasyKeys.vst3` into your VST3 folder
+(`~/.vst3` on Linux, `~/Library/Audio/Plug-Ins/VST3` on macOS, `C:\Program Files\Common Files\VST3` on Windows).
 
 ## Recordings
 
@@ -196,8 +198,11 @@ Tests render audio offline and play every factory sound:
     .../easykeys_tests --snapshot=some/folder    # PNG of every panel
     .../easykeys_tests --vst3=path/to/EasyKeys.vst3   # loads the plugin as a DAW does (ctest runs both)
 
-Every push is built and tested on Linux, macOS and Windows by GitHub Actions, which keeps the
-programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
+Every push is built and tested on Linux, macOS and Windows by GitHub Actions. When all three pass
+on `main`, the programs are published as a [release](https://github.com/mridlen/EasyKeys/releases/latest),
+named for the version and build (such as `v0.1.0-build.42`), with what changed since the one before.
+They aren't signed, so macOS and Windows ask before opening them the first time. Only Linux has been
+tried by hand, with a real keyboard.
 
 ## Layout
 
