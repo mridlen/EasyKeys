@@ -15,6 +15,9 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "core/Song.h"
+#include "core/Keyboards.h"
+#include "ui/KeyboardNumbers.h"
+#include "ui/SplitView.h"
 #include "effects/Effects.h"
 #if defined (__GLIBC__)
  #include <malloc.h>
@@ -3940,6 +3943,31 @@ int main (int argc, char** argv)
         check (! host.sustain, "a pedal that is a switch doesn't sustain");
         host.usePedalAsSwitch (false);
 
+        // Its tempo and transport
+        check (! s.transportRuns() && s.tempoNow() == (double) s.tempo.natural(), "keeps its own tempo while the DAW says none");
+        host.setDawPosition ({ true, 123.4, 16.0, true, 3 });
+        block (441);
+        check (s.tempoNow() == 123.4 && s.transportRuns(), "plays at the DAW's exact tempo, and with its transport");
+        const auto expected = 16.0 + 441.0 * 123.4 / 60.0 / 44100.0;
+        check (std::abs (s.beatNow() - expected) < 1.0e-6, "on its beat: " + juce::String (s.beatNow(), 6));
+        host.setDawPosition ({ true, 123.4, 4.0, true, 3 }); // looped back
+        block (441);
+        check (s.beatNow() < 4.1, "and goes back with it when it loops");
+        host.setDawPosition ({ true, 90.0, 4.0, false, 3 });
+        block (441);
+        check (! s.transportRuns() && s.tempoNow() == 90.0 && host.dawTempo == 90.0 && host.dawBeatsInBar == 3, "stops with it, still at its tempo");
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        check (s.tempo.natural() == 90.0f && s.beatsInBar.choiceIndex() + 2 == 3, "and the screen shows its tempo and bars");
+        host.followsDaw = false;
+        host.setDawPosition ({ true, 140.0, 4.0, true, 4 });
+        block (441);
+        check (! s.transportRuns() && s.tempoNow() == (double) s.tempo.natural() && host.dawTempo == 0.0, "or keeps its own, if told to");
+        host.followsDaw = true;
+        view->saveSession();
+        check (session.getBoolValue ("followsDaw", false), "which is saved with the project");
+        host.setDawPosition ({});
+        block (441);
+
         host.panic();
         for (int i = 0; i < 40; ++i) block (512);
         s.addInput (AudioInput::Kind::other);
@@ -3970,6 +3998,198 @@ int main (int argc, char** argv)
         host.release();
         check (block (256) == 0.0f, "silent once the DAW has let it go");
         host.prepare (48000.0, 256);
+    }
+
+    section ("several keyboards");
+    {
+        // Between threads a keyboard's message is one; in a block, its keyboard and itself
+        const auto note = juce::MidiMessage::noteOn (3, 64, 0.5f);
+        const auto wrapped = keyboards::wrap (note, 2);
+        check (wrapped.isSysEx() && keyboards::wrap (note, 0).getRawDataSize() == 3 && keyboards::wrap (juce::MidiMessage::midiClock(), 2).getRawDataSize() == 1,
+               "a keyboard's message travels as one");
+        {
+            juce::MidiBuffer in, out;
+            in.addEvent (wrapped, 7);
+            in.addEvent (juce::MidiMessage::controllerEvent (1, 7, 9), 7);
+            check (keyboards::hasWrapped (in), "and is found");
+            keyboards::unwrap (in, out);
+            std::vector<std::pair<int, juce::MidiMessage>> got;
+            for (const auto e : out) got.emplace_back (e.samplePosition, e.getMessage());
+            check (got.size() == 3 && keyboards::markerOf (got[0].second) == 2 && got[1].second.getRawDataSize() == 3
+                   && std::memcmp (got[1].second.getRawData(), note.getRawData(), 3) == 0 && keyboards::markerOf (got[2].second) == 0
+                   && got[2].second.isController() && got[0].first == 7 && got[1].first == 7 && ! keyboards::hasWrapped (out),
+                   "and is spread out into its keyboard and itself, in place");
+        }
+
+        // Parts that play from one keyboard: the first is heard on the left, the second on the right
+        constexpr int block = 256;
+        Keysplit k;
+        k.prepare (48000, block);
+        auto& a = *k.parts()[0];
+        auto& b = *k.addPart();
+        for (auto* p : { &a, &b })
+        {
+            for (int i = 0; i < p->chain.numEffects(); ++i) p->chain.effectAt (i).enabled = false;
+            p->chain.use (p->chain.wave());
+        }
+        a.param ("pan").set (0.0f);
+        b.param ("pan").set (1.0f);
+        a.param ("keyboard").set (1.0f / keyboards::count);
+        b.param ("keyboard").set (2.0f / keyboards::count);
+        check (a.keyboard() == 1 && b.keyboard() == 2 && a.channel() == 0 && a.param ("keyboard").text() == "Keyboard 1", "each part plays from a keyboard of its own");
+        juce::AudioBuffer<float> out (2, block);
+        using From = std::vector<std::pair<juce::MidiMessage, int>>;
+        const auto play = [&] (From events, int blocks = 30)
+        {
+            juce::MidiBuffer m;
+            for (auto& [e, from] : events) keyboards::add (m, e, from, 3);
+            std::pair<float, float> level;
+            for (int i = 0; i < blocks; ++i)
+            {
+                k.render (out, m);
+                m.clear();
+                if (i >= blocks / 2) level = { juce::jmax (level.first, out.getMagnitude (0, 0, block)), juce::jmax (level.second, out.getMagnitude (1, 0, block)) };
+            }
+            return level;
+        };
+        constexpr float quiet = 1.0e-3f, heard = 1.0e-2f;
+        const auto on = [] (int n, int ch = 1) { return juce::MidiMessage::noteOn (ch, n, 0.8f); };
+        const auto off = [] (int n, int ch = 1) { return juce::MidiMessage::noteOff (ch, n); };
+        const auto silence = [&] { play ({ { juce::MidiMessage::allNotesOff (1), 0 }, { juce::MidiMessage::allNotesOff (10), 0 } }, 300); };
+
+        const auto levels = [] (std::pair<float, float> l) { return ": " + juce::String (l.first) + ", " + juce::String (l.second); };
+        play ({}, 100); // until the instruments just chosen have faded in
+        auto l = play ({ { on (60), 1 } });
+        check (l.first > heard && l.second < quiet, "keyboard 1 plays the first part alone" + levels (l));
+        l = play ({ { off (60), 2 } });
+        check (l.first > heard, "the same key coming up on another keyboard doesn't end it" + levels (l));
+        l = play ({ { juce::MidiMessage::controllerEvent (1, 64, 127), 2 }, { off (60), 1 } }, 300);
+        check (l.first < quiet, "it ends when it comes up on its own, and another keyboard's pedal doesn't hold it");
+        play ({ { juce::MidiMessage::controllerEvent (1, 64, 0), 2 } });
+        l = play ({ { on (62), 2 } });
+        check (l.second > heard && l.first < quiet, "keyboard 2 plays the second");
+        play ({ { off (62), 2 } }, 300);
+        l = play ({ { on (64), 0 } });
+        check (l.first > heard && l.second > heard, "the screen and the DAW play both");
+        play ({ { off (64), 0 } }, 300);
+
+        b.param ("keyboard").set (0.0f);
+        b.param ("channel").set (10.0f / 16.0f);
+        check (b.channel() == 10, "a part can play from one channel");
+        l = play ({ { on (60, 10), 2 } });
+        check (l.second > heard && l.first < quiet, "on any keyboard");
+        silence();
+        l = play ({ { on (60, 1), 2 } });
+        check (l.first < quiet && l.second < quiet, "and not from another channel");
+        silence();
+        l = play ({ { on (60, 10), 0 } });
+        check (l.second > heard, "a DAW's track plays it by its channel");
+        silence();
+
+        // Numbers for keyboards, which songs name, and swapping them
+        Song s;
+        AudioHost host (s);
+        host.setKeyboardNumbers ({ "KeyStudio MIDI 1", "Kurzweil PC3 MIDI 1" });
+        check (host.numberOf ("KeyStudio MIDI 1") == 1 && host.numberOf ("Kurzweil PC3 MIDI 1") == 2 && host.numberOf ("Other") == 0 && host.numberOf ({}) == 0,
+               "keyboards have numbers");
+        host.setKeyboardNumber ("Kurzweil PC3 MIDI 1", 1);
+        check (host.numberOf ("Kurzweil PC3 MIDI 1") == 1 && host.numberOf ("KeyStudio MIDI 1") == 2 && host.keyboardNumbers().size() == 2, "and can swap them");
+        host.setKeyboardNumber ("New", 4);
+        check (host.numberOf ("New") == 4 && host.keyboardNumbers().size() == 4 && host.keyboardNumbers()[2].isEmpty(), "or take a free one");
+        host.setKeyboardNumbers ({ "A", "A", "B" });
+        check (host.numberOf ("A") == 1 && host.numberOf ("B") == 3 && host.keyboardNumbers().size() == 3, "each once");
+
+        // From a keyboard through the song to its part
+        host.setKeyboardNumbers ({ "KeyStudio MIDI 1", "Kurzweil PC3 MIDI 1" });
+        host.prepare (48000.0, block);
+        auto& first = *s.current().keysplit.parts().front();
+        auto& second = *s.current().keysplit.addPart();
+        for (auto* p : { &first, &second })
+        {
+            for (int i = 0; i < p->chain.numEffects(); ++i) p->chain.effectAt (i).enabled = false;
+            p->chain.use (p->chain.wave());
+        }
+        first.param ("pan").set (0.0f);
+        second.param ("pan").set (1.0f);
+        first.param ("keyboard").set (1.0f / keyboards::count);
+        second.param ("keyboard").set (2.0f / keyboards::count);
+        juce::AudioBuffer<float> card (2, block);
+        const auto run = [&] (int blocks)
+        {
+            std::pair<float, float> level;
+            for (int i = 0; i < blocks; ++i)
+            {
+                host.process (nullptr, 0, card.getArrayOfWritePointers(), 2, block);
+                if (i >= blocks / 2) level = { juce::jmax (level.first, card.getMagnitude (0, 0, block)), juce::jmax (level.second, card.getMagnitude (1, 0, block)) };
+            }
+            return level;
+        };
+        const auto now = [] (juce::MidiMessage m) { m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001); return m; };
+        run (4);
+        host.receive (now (on (67)), host.numberOf ("Kurzweil PC3 MIDI 1"));
+        l = run (40);
+        check (l.second > heard && l.first < quiet, "the PC3 plays the part set to Keyboard 2: " + juce::String (l.first) + ", " + juce::String (l.second));
+        host.receive (now (off (67)), 2);
+        run (300);
+        host.receive (now (on (67)), 1);
+        l = run (40);
+        check (l.first > heard && l.second < quiet, "and the KeyStudio the one set to Keyboard 1");
+        host.receive (now (off (67)), 1);
+        run (300);
+
+        const auto saved = s.saveState();
+        Song again;
+        check (again.loadState (*saved) && again.current().keysplit.parts()[1]->keyboard() == 2, "a song keeps which keyboard each part plays from");
+
+        // Numbered by playing a key on each in turn
+        {
+            KeyboardNumbers numbers (host);
+            numbers.setSize (440, KeyboardNumbers::heightFor (numbers.count()));
+            juce::TextButton* byPlaying = nullptr;
+            for (auto* c : numbers.getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "Set by playing") byPlaying = b;
+            check (byPlaying != nullptr, "keyboards can be numbered by playing them");
+            if (byPlaying != nullptr)
+            {
+                byPlaying->triggerClick();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                host.heardFrom ("Kurzweil PC3 MIDI 1", juce::MidiMessage::noteOff (1, 40)); // only a key going down counts
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                check (host.numberOf ("KeyStudio MIDI 1") == 1, "not by letting go of one");
+                host.heardFrom ("Kurzweil PC3 MIDI 1", on (40));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                host.heardFrom ("Kurzweil PC3 MIDI 1", on (41)); // again, while it asks for the next
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                check (host.numberOf ("Kurzweil PC3 MIDI 1") == 1 && host.numberOf ("KeyStudio MIDI 1") == 2, "the first played is Keyboard 1");
+                host.heardFrom ("KeyStudio MIDI 1", on (40));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                check (host.numberOf ("KeyStudio MIDI 1") == 2 && byPlaying->getButtonText() == "Set by playing", "and the next Keyboard 2, which is all of them");
+            }
+            host.setKeyboardNumbers ({ "KeyStudio MIDI 1", "Kurzweil PC3 MIDI 1" });
+        }
+
+        // The keysplit page, a keyboard at a time
+        {
+            auto& any = *s.current().keysplit.addPart();
+            SplitView page (s, host, { [] (int a, int b) { return juce::Range<float> ((float) a * 8.0f, (float) (b + 1) * 8.0f); },
+                                       [] (float x) { return (int) (x / 8.0f); } });
+            page.setSize (1200, 400);
+            int asked = -1;
+            page.onShowKeyboard = [&] (int k) { asked = k; };
+            page.update (&first);
+            juce::StringArray tabs;
+            for (auto* c : page.getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->isVisible()) tabs.add (b->getButtonText());
+            check (tabs.contains ("All keyboards") && tabs.contains ("1  KeyStudio") && tabs.contains ("2  Kurzweil PC3") && tabs.contains ("Number keyboards..."),
+                   "the keysplit page offers each keyboard: " + tabs.joinIntoString (", "));
+            check (page.partsShown().size() == 3, "and shows every part until one is chosen");
+            page.showKeyboard (2);
+            check (asked == 2 && page.partsShown() == std::vector<Part*> { &second }, "a keyboard shows the parts that play from it alone");
+            page.showKeyboard (0);
+            check (page.partsShown().size() == 3, "and All keyboards every part again");
+            s.current().keysplit.removePart (any);
+        }
+        host.release();
     }
 
     section ("downloading instruments");
@@ -4708,8 +4928,8 @@ int main (int argc, char** argv)
             check (std::abs (peak - 0.5f) < 0.02f, "and plays: " + juce::String (peak));
             const auto before = c.saveState()->toString();
             m.extraParams()[0]->set (0.25f);
-            turn (700);
-            check (c.saveState()->toString() != before && m.extraParams()[0]->text() == "25 %", "and its settings are kept: " + m.extraParams()[0]->text());
+            const auto kept = until ([&] { return c.saveState()->toString() != before; }); // from its program, however slow the machine
+            check (kept && m.extraParams()[0]->text() == "25 %", "and its settings are kept: " + m.extraParams()[0]->text());
             c.use (c.wave());
             check (until ([&] { return ! m.isRunning(); }), "and ends when it isn't wanted");
             list->setFolders ({});
@@ -5862,6 +6082,18 @@ int main (int argc, char** argv)
         MidiClock clock;
         clock.sendInstead ([&] (const M& m) { const std::scoped_lock l (lock); sent.push_back ({ juce::Time::getMillisecondCounterHiRes(), m }); });
         const auto taken = [&] { const std::scoped_lock l (lock); auto v = sent; sent.clear(); return v; };
+        // What was sent, until one message that should be among it is: the clock's thread may be behind
+        const auto takenWith = [&] (std::function<bool (const juce::MidiMessage&)> is)
+        {
+            std::vector<std::pair<double, juce::MidiMessage>> all;
+            for (const auto end = juce::Time::getMillisecondCounterHiRes() + 2000.0;;)
+            {
+                for (auto& e : taken()) all.push_back (e);
+                if (std::any_of (all.begin(), all.end(), [&] (const auto& e) { return is (e.second); })
+                    || juce::Time::getMillisecondCounterHiRes() > end) return all;
+                juce::Thread::sleep (5);
+            }
+        };
         const auto count = [] (const std::vector<std::pair<double, M>>& v, std::function<bool (const M&)> is) { int n = 0; for (auto& [t, m] : v) n += is (m); return n; };
         const auto isTick = [] (const M& m) { return m.isMidiClock(); };
 
@@ -5902,9 +6134,9 @@ int main (int argc, char** argv)
             check (start != heard.end() && lateTicks == 0, "Start, from the first beat, before any tick");
         }
         beat = run (beat, 0.1, false);
-        check (count (taken(), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
+        check (count (takenWith ([] (const M& m) { return m.isMidiStop(); }), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
         run (5.0, 0.1, true);
-        heard = taken();
+        heard = takenWith ([] (const M& m) { return m.isMidiContinue(); });
         // Past any tick of the old timing that was still on its way
         while (! heard.empty() && heard.front().second.isMidiClock()) heard.erase (heard.begin());
         check (heard.size() >= 2 && heard[0].second.isSongPositionPointer() && heard[1].second.isMidiContinue(), "from the middle, where it was and Continue");
@@ -6501,10 +6733,14 @@ int main (int argc, char** argv)
             auto& next = view.stepParam (1);
             next.learn (Param::codeOf (1, 80));
             for (int v : { 127, 0 }) host.noteMoved (M::controllerEvent (1, 80, v));
-            turn (60);
+            waitFor ([&] { return s.name == "Two"; }); // as soon as it has come through, however slow the machine
+            turn (60);                                  // and a little longer, for a second step that shouldn't come
             check (s.name == "Two" && s.current().name == "Two 1", "a pedal steps once for each press");
             next.learned.isLatching = true;
-            for (int v : { 127, 0 }) { host.noteMoved (M::controllerEvent (1, 80, v)); turn (60); }
+            host.noteMoved (M::controllerEvent (1, 80, 127));
+            waitFor ([&] { return s.current().name == "Two 2"; });
+            host.noteMoved (M::controllerEvent (1, 80, 0));
+            waitFor ([&] { return s.current().name == "Two 3"; });
             check (s.current().name == "Two 3", "or for each change, if it says itself whether it is down");
 
             // Against the time that truly passed, as a busy machine oversleeps

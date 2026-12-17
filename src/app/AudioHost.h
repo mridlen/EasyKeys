@@ -6,6 +6,7 @@
 #include "../core/Urgency.h"
 #include "../core/Recorder.h"
 #include "../core/MidiClock.h"
+#include "../core/Keyboards.h"
 
 namespace ek
 {
@@ -23,6 +24,20 @@ public:
     ~AudioHost() override;
 
     bool isPlugin() const noexcept { return kind == Kind::plugin; }
+
+    /** Where the DAW is, before each block it asks for. Audio thread. */
+    struct DawPosition
+    {
+        bool known = false;       // whether it said its tempo
+        double bpm = 0.0, quarterNotes = 0.0;
+        bool plays = false;       // and where it is, as it plays
+        int beatsInBar = 0;       // 0 if not in quarter notes
+    };
+    void setDawPosition (const DawPosition& p) noexcept { daw = p; }
+    std::atomic<bool> followsDaw { true }; // its tempo and transport, in a plugin
+    // As followed, for the screen: 0 when it isn't
+    std::atomic<double> dawTempo { 0.0 };
+    std::atomic<int> dawBeatsInBar { 0 };
     juce::String dawName; // in a plugin, for the screen
 
     /** Opens the saved device, or the system default at a low-latency buffer size.
@@ -55,7 +70,21 @@ public:
     struct Moved { int code; float value; };
     std::vector<Moved> takeMoved();
     void noteMoved (const juce::MidiMessage&); // any thread but the audio thread
-    void receive (const juce::MidiMessage&);   // from the player's keyboard, as it arrives; not the audio thread
+    void receive (const juce::MidiMessage&, int keyboard = 0); // from the player's keyboard, as it arrives; not the audio thread
+
+    /** The numbers of the keyboards, by name: the first is Keyboard 1, and a part that plays from
+        Keyboard 1 hears that one alone. A song names numbers rather than keyboards, so it plays the
+        same on another stage with others. Names stay when unplugged, until their place is wanted.
+        A keyboard that is plugged in takes the first free number. Message thread. */
+    juce::StringArray keyboardNumbers() const;  // the empty for numbers that are free
+    void setKeyboardNumbers (const juce::StringArray&);
+    void setKeyboardNumber (const juce::String& name, int number); // swaps with whoever had it
+    int numberOf (const juce::String& name) const; // 0 for none. Any thread.
+
+    /** A message from the keyboard of that name, as a MIDI input gives it. */
+    void heardFrom (const juce::String& keyboard, const juce::MidiMessage&);
+    /** The keyboard a key was last pressed on, and how many keys have been, to tell a new one. */
+    std::pair<juce::String, int> lastPlayed() const;
     bool hasQueued(); // MIDI that the next block will hear: for the tests
 
     void sendPitchBend (float minusOneToOne);
@@ -94,6 +123,13 @@ private:
     std::optional<Urgency> urgency; // not in a plugin: the DAW's threads are its own business
     std::atomic<int> audioThread { -1 }; // -1 until it has signed up for urgency
     juce::MidiMessageCollector collector;
+    void numberNewKeyboards();
+    mutable juce::SpinLock numbersLock; // held for a few instructions, by a MIDI thread too
+    std::array<juce::String, keyboards::count> numbers;
+    juce::String playedOn;
+    int keysPlayed = 0;
+    juce::MidiBuffer spread; // with markers for the keyboards
+    DawPosition daw;
     juce::CriticalSection movedLock;
     std::vector<Moved> moved;
     // From the DAW, on the audio thread, which takes no lock

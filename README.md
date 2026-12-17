@@ -115,7 +115,14 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - A footswitch: the sustain pedal can work Next and Back, Tap, Record, the backing track's Play, the arpeggiator
   and its Hold, or an effect's switch (*Switch with a button or pedal...* in an effect's menu). Connect it with MIDI
   learn; while anything follows it, it no longer sustains. Forget it to have sustain back
-- Opens every connected MIDI keyboard by itself, including ones plugged in later
+- Opens every connected MIDI keyboard by itself, including ones plugged in later, and numbers them: Keyboard 1, 2 and
+  so on, in the order it first sees them. Click their names at the top left (or *Audio*) for the list, and *Set by
+  playing* to number them by pressing a key on each in turn. Each part of a keysplit plays from any keyboard or from
+  one (*From* on the keysplit page), and from any MIDI channel or one: a keyboard each for an organ's manuals and a
+  pedalboard, or a sound on a keyboard of its own. With several keyboards the keysplit page shows them one at a time
+  (*All keyboards*, *1*, *2*...), and a sound added or split there plays from that keyboard. A song names the
+  numbers, not the keyboards, so it plays the same with other keyboards; the screen, and a DAW, play every part by
+  its channel
 - Keysplits: up to 64 sounds, split across the keyboard or layered, or one for each key, with a page that shows where each of
   them lies and another to mix them. Each has its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch
@@ -158,7 +165,9 @@ it MIDI and takes its sound; the program's own sound card, keyboard and latency 
 there. It shares the program's saved sounds, songs and list of plugins, and keeps the song you were
 playing, with your MIDI-learned controls, in the DAW's project. A stereo input can be switched on in the
 DAW for microphones and the vocoder. Plugins played inside it run in `easykeys-worker`, which comes in
-the bundle. Not yet: following the DAW's tempo and transport (EasyKeys keeps its own).
+the bundle. It follows the DAW's tempo, beats in a bar and transport: arpeggiators and the click play on
+its beat, start with its Play and go back with it when it loops. *Follow the DAW* in the tempo box turns
+that off, for EasyKeys' own tempo; the choice is kept in the project.
 Each release has it as `EasyKeys-…-VST3-<system>`: unpack `EasyKeys.vst3` into your VST3 folder
 (`~/.vst3` on Linux, `~/Library/Audio/Plug-Ins/VST3` on macOS, `C:\Program Files\Common Files\VST3` on Windows).
 

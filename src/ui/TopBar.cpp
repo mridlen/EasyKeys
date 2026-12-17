@@ -99,10 +99,42 @@ void TopBar::timerCallback()
         else
         {
             cpu = host.devices.getCpuUsage();
-            keyboards = host.connectedKeyboards().joinIntoString (", ");
+            juce::StringArray names; // by number, the way parts know them
+            for (const auto& k : host.connectedKeyboards())
+            {
+                const auto n = host.numberOf (k);
+                names.add ((n > 0 ? juce::String (n) + " " : juce::String()) + k.upToFirstOccurrenceOf (" MIDI", false, false).trim());
+            }
+            names.sort (true);
+            keyboards = names.joinIntoString (", ");
         }
         repaint (statusArea);
     }
+}
+
+juce::Rectangle<int> TopBar::keyboardsButton() const
+{
+    if (host.isPlugin() || problem.isNotEmpty() || ! onKeyboards) return {};
+    return statusArea.withTrimmedRight (86); // not the latency
+}
+
+void TopBar::mouseMove (const juce::MouseEvent& e)
+{
+    const auto over = keyboardsButton().contains (e.getPosition());
+    if (over == overKeyboards) return;
+    overKeyboards = over;
+    setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    repaint (statusArea);
+}
+
+void TopBar::mouseExit (const juce::MouseEvent&)
+{
+    if (overKeyboards) { overKeyboards = false; setMouseCursor (juce::MouseCursor::NormalCursor); repaint (statusArea); }
+}
+
+void TopBar::mouseUp (const juce::MouseEvent& e)
+{
+    if (keyboardsButton().contains (e.getPosition()) && e.mouseWasClicked()) onKeyboards();
 }
 
 void TopBar::resized()
@@ -157,6 +189,11 @@ void TopBar::paint (juce::Graphics& g)
     }
     else
     {
+        if (const auto b = keyboardsButton(); ! b.isEmpty() && overKeyboards)
+        {
+            g.setColour (theme::raised);
+            g.fillRoundedRectangle (b.toFloat(), theme::corner);
+        }
         const auto lamp = s.removeFromLeft (14).toFloat().withSizeKeepingCentre (8.0f, 8.0f);
         g.setColour (activity ? theme::amber : keyboards.isEmpty() ? theme::line : theme::dim);
         g.fillEllipse (lamp);
@@ -164,7 +201,13 @@ void TopBar::paint (juce::Graphics& g)
         if (! host.isPlugin()) // a DAW shows its own
             g.drawText (juce::String (host.latencyMs(), 1) + " ms  " + juce::String (juce::roundToInt (cpu * 100.0)) + "%",
                         s.removeFromRight (82), juce::Justification::centredRight);
-        g.drawText (keyboards.isEmpty() ? "No keyboard found" : keyboards, s, juce::Justification::centredLeft);
+        auto text = keyboards.isEmpty() ? juce::String ("No keyboard found") : keyboards;
+        if (! keyboardsButton().isEmpty())
+        {
+            g.drawText (juce::String::fromUTF8 ("\xe2\x96\xbe"), s.removeFromRight (16), juce::Justification::centred);
+            s.removeFromRight (2);
+        }
+        g.drawFittedText (text, s, juce::Justification::centredLeft, 1, 0.8f);
     }
 
     auto n = nameArea.withSizeKeepingCentre (nameArea.getWidth(), 52);

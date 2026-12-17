@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "KeyboardNumbers.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/PluginModule.h"
 #include "../instruments/Samples.h"
@@ -68,6 +69,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     topBar.onRecordMenu = [this] { showRecordMenu(); };
     topBar.onCredits = [this] { showCredits(); };
     topBar.onAudioSettings = [this] { showAudioSettings(); };
+    if (! host.isPlugin())
+        topBar.onKeyboards = [this] { KeyboardNumbers::open (host, this, [this] { saveSession(); splitView.update (part); }); };
     layouts.onSelect = [this] (Layout& l) { selectLayout (song.indexOf (l)); };
     layouts.onAction = [this] (LayoutBar::Action a) { layoutAction (a); };
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
@@ -75,7 +78,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     layouts.onTap = [this] { tapTempo(); };
     layouts.onTempo = [this] (juce::Component& button)
     {
-        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo(); }, [this] { saveSession(); });
+        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo(); }, [this] { saveSession(); },
+                                                 host.isPlugin() ? &host : nullptr);
         juce::CallOutBox::launchAsynchronously (std::move (box), surface.getLocalArea (&button, button.getLocalBounds()), &surface);
     };
     layouts.onMixer = [this] { showScreen (screen == Screen::mixer ? Screen::sound : Screen::mixer); };
@@ -94,6 +98,11 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     tabs.onToggleSplit = [this] { showSplit (screen != Screen::keysplit); };
     tabs.onToggleMixer = [this] { showScreen (screen != Screen::parts ? Screen::parts : Screen::sound); };
     splitView.onSelect = partMixer.onSelect = [this] (Part& p) { if (part != &p) select (p); };
+    splitView.onShowKeyboard = [this] (int)
+    {
+        const auto shown = splitView.partsShown();
+        if (! shown.empty() && std::find (shown.begin(), shown.end(), part) == shown.end()) select (*shown.front());
+    };
     splitView.onEdit = partMixer.onEdit = [this] (Part& p) { select (p); showSplit (false); };
     splitView.onRemove = partMixer.onRemove = [this] (Part& p)
     {
@@ -350,6 +359,8 @@ void MainView::showName()
 
 void MainView::dividePart (int pieces)
 {
+    const auto k = splitView.shownKeyboard();
+    if (k > 0 && part->keyboard() != k) return; // not one on show
     if (pieces - 1 > song.room() || ! keysplit().divide (*part, pieces)) return;
     partsChanged (*part);
     showSplit (true);
@@ -359,10 +370,17 @@ Part* MainView::addPart (PartTabs::NewPart where)
 {
     if (song.room() < 1) return nullptr;
     auto* old = part;
+    // It plays from the keyboard on show, or else from where the one it came from does
+    const auto shownKeyboard = splitView.shownKeyboard();
+    const auto oldIsShown = shownKeyboard == 0 || old->keyboard() == shownKeyboard;
+    if (! oldIsShown) where = PartTabs::NewPart::layer; // another keyboard's isn't cut in two
     auto* p = where == PartTabs::NewPart::layer ? keysplit().addPart()
                                                 : keysplit().split (*old, where == PartTabs::NewPart::left);
     if (p == nullptr) return nullptr;
-    if (where == PartTabs::NewPart::layer) p->setRange (old->lowKey(), old->highKey());
+    if (where == PartTabs::NewPart::layer && oldIsShown) p->setRange (old->lowKey(), old->highKey());
+    else if (where == PartTabs::NewPart::layer)          p->setRange (0, 127);
+    for (auto* id : { "keyboard", "channel" }) p->param (id).set (old->param (id).get());
+    if (shownKeyboard > 0) p->param ("keyboard").set ((float) shownKeyboard / (float) keyboards::count);
 
     // Start from something likely to suit its place; the browser is right there to change it
     const juce::String category = where == PartTabs::NewPart::layer ? "Strings" : where == PartTabs::NewPart::left ? "Basses" : "Leads";
@@ -950,6 +968,13 @@ void MainView::followControllers()
     if (const auto followed = host.clock.followedTempo(); followed > 0.0)
         if (const auto bpm = juce::jlimit (40.0, 240.0, std::round (followed)); bpm != song.tempo.natural())
             song.tempo.set ((float) ((bpm - 40.0) / 200.0));
+    if (const auto daw = host.dawTempo.load(); daw > 0.0) // the song plays at the DAW's exact tempo; its own shows it near enough
+    {
+        if (const auto bpm = juce::jlimit (40.0, 240.0, std::round (daw)); bpm != song.tempo.natural())
+            song.tempo.set ((float) ((bpm - 40.0) / 200.0));
+        if (const auto beats = host.dawBeatsInBar.load(); beats >= 2 && beats <= 7 && beats != song.beatsInBar.choiceIndex() + 2)
+            song.beatsInBar.set ((float) (beats - 2) / 5.0f);
+    }
     const auto moved = host.takeMoved();
     if (moved.empty()) return;
     song.sync(); // a program change may have come just before
@@ -1247,23 +1272,28 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
 /** JUCE's own page, and under it how well the sound is keeping up. */
 struct AudioSettings final : juce::Component, private juce::Timer
 {
-    AudioSettings (juce::AudioDeviceManager& d, std::unique_ptr<juce::Component> c) : devices (d), chooser (std::move (c))
+    AudioSettings (AudioHost& h, std::unique_ptr<juce::Component> c) : devices (h.devices), chooser (std::move (c)), keyboards (h)
     {
         addAndMakeVisible (*chooser);
+        addAndMakeVisible (keyboards);
         addAndMakeVisible (health);
         health.setFont (theme::body (15.0f));
         health.setColour (juce::Label::textColourId, theme::dim);
         health.setJustificationType (juce::Justification::topLeft);
         health.setMinimumHorizontalScale (1.0f);
-        setSize (chooser->getWidth(), chooser->getHeight() + 64);
+        keyboards.onCountChanged = [this] { fit(); };
+        fit();
         timerCallback();
         startTimer (500);
     }
+
+    void fit() { setSize (chooser->getWidth(), chooser->getHeight() + KeyboardNumbers::heightFor (keyboards.count()) + 64); }
 
     void resized() override
     {
         auto r = getLocalBounds();
         health.setBounds (r.removeFromBottom (64).reduced (12, 6));
+        keyboards.setBounds (r.removeFromBottom (KeyboardNumbers::heightFor (keyboards.count())));
         chooser->setBounds (r);
     }
 
@@ -1279,6 +1309,7 @@ private:
 
     juce::AudioDeviceManager& devices;
     std::unique_ptr<juce::Component> chooser;
+    KeyboardNumbers keyboards;
     juce::Label health;
 };
 
@@ -1290,7 +1321,7 @@ void MainView::showAudioSettings()
                                                                           false, false, true, false);
     selector->setSize (480, song.inputs().empty() ? 300 : 460);
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (new AudioSettings (host.devices, std::move (selector)));
+    o.content.setOwned (new AudioSettings (host, std::move (selector)));
     o.dialogTitle = "Audio";
     o.dialogBackgroundColour = theme::panel;
     o.componentToCentreAround = this;
@@ -1458,6 +1489,8 @@ void MainView::saveSession()
     settings->setValue ("recordWithTrack", recordWithTrack);
     settings->setValue ("clockTo", host.clock.sendsTo().joinIntoString ("\n"));
     settings->setValue ("clockFollows", host.clock.follows.load());
+    if (host.isPlugin()) settings->setValue ("followsDaw", host.followsDaw.load());
+    if (! host.isPlugin()) settings->setValue ("keyboards", host.keyboardNumbers().joinIntoString ("\n")); // a DAW has none
     settings->setValue ("keepMinutes", host.recorder.keepsMinutes());
     settings->setValue ("learned", &learned);
     if (const auto device = host.devices.createStateXml()) settings->setValue ("audioDevice", device.get());
@@ -1484,6 +1517,8 @@ void MainView::restoreSession()
         notesView.setTextSize ((float) settings->getDoubleValue ("notesSize", notesView.textSize()));
         host.clock.sendTo ([&] { auto a = juce::StringArray::fromLines (settings->getValue ("clockTo")); a.removeEmptyStrings(); return a; }());
         host.clock.follows = settings->getBoolValue ("clockFollows", false);
+        if (host.isPlugin()) host.followsDaw = settings->getBoolValue ("followsDaw", true);
+        if (! host.isPlugin()) host.setKeyboardNumbers (juce::StringArray::fromLines (settings->getValue ("keyboards")));
         host.recorder.keepLast (settings->getIntValue ("keepMinutes", 0));
         host.mainVolume.set (AudioHost::positionOf (juce::jlimit (0.0f, 1.0f, (float) settings->getDoubleValue ("volume", 0.8))));
         if (const auto learned = settings->getXmlValue ("learned"))
