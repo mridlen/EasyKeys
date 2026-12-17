@@ -6082,6 +6082,18 @@ int main (int argc, char** argv)
         MidiClock clock;
         clock.sendInstead ([&] (const M& m) { const std::scoped_lock l (lock); sent.push_back ({ juce::Time::getMillisecondCounterHiRes(), m }); });
         const auto taken = [&] { const std::scoped_lock l (lock); auto v = sent; sent.clear(); return v; };
+        // What was sent, until one message that should be among it is: the clock's thread may be behind
+        const auto takenWith = [&] (std::function<bool (const juce::MidiMessage&)> is)
+        {
+            std::vector<std::pair<double, juce::MidiMessage>> all;
+            for (const auto end = juce::Time::getMillisecondCounterHiRes() + 2000.0;;)
+            {
+                for (auto& e : taken()) all.push_back (e);
+                if (std::any_of (all.begin(), all.end(), [&] (const auto& e) { return is (e.second); })
+                    || juce::Time::getMillisecondCounterHiRes() > end) return all;
+                juce::Thread::sleep (5);
+            }
+        };
         const auto count = [] (const std::vector<std::pair<double, M>>& v, std::function<bool (const M&)> is) { int n = 0; for (auto& [t, m] : v) n += is (m); return n; };
         const auto isTick = [] (const M& m) { return m.isMidiClock(); };
 
@@ -6122,9 +6134,9 @@ int main (int argc, char** argv)
             check (start != heard.end() && lateTicks == 0, "Start, from the first beat, before any tick");
         }
         beat = run (beat, 0.1, false);
-        check (count (taken(), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
+        check (count (takenWith ([] (const M& m) { return m.isMidiStop(); }), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
         run (5.0, 0.1, true);
-        heard = taken();
+        heard = takenWith ([] (const M& m) { return m.isMidiContinue(); });
         // Past any tick of the old timing that was still on its way
         while (! heard.empty() && heard.front().second.isMidiClock()) heard.erase (heard.begin());
         check (heard.size() >= 2 && heard[0].second.isSongPositionPointer() && heard[1].second.isMidiContinue(), "from the middle, where it was and Continue");
