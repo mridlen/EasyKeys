@@ -24,6 +24,20 @@ public:
     ~AudioHost() override;
 
     bool isPlugin() const noexcept { return kind == Kind::plugin; }
+
+    /** Where the DAW is, before each block it asks for. Audio thread. */
+    struct DawPosition
+    {
+        bool known = false;       // whether it said its tempo
+        double bpm = 0.0, quarterNotes = 0.0;
+        bool plays = false;       // and where it is, as it plays
+        int beatsInBar = 0;       // 0 if not in quarter notes
+    };
+    void setDawPosition (const DawPosition& p) noexcept { daw = p; }
+    std::atomic<bool> followsDaw { true }; // its tempo and transport, in a plugin
+    // As followed, for the screen: 0 when it isn't
+    std::atomic<double> dawTempo { 0.0 };
+    std::atomic<int> dawBeatsInBar { 0 };
     juce::String dawName; // in a plugin, for the screen
 
     /** Opens the saved device, or the system default at a low-latency buffer size.
@@ -108,6 +122,7 @@ private:
     mutable juce::SpinLock numbersLock; // held for a few instructions, by a MIDI thread too
     std::array<juce::String, keyboards::count> numbers;
     juce::MidiBuffer spread; // with markers for the keyboards
+    DawPosition daw;
     juce::CriticalSection movedLock;
     std::vector<Moved> moved;
     // From the DAW, on the audio thread, which takes no lock

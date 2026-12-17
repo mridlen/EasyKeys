@@ -3,8 +3,8 @@
 namespace ek
 {
 
-TempoView::TempoView (Song& s, MidiClock& c, std::function<void()> onTap, std::function<void()> chosen)
-    : song (s), clock (c), onClockChosen (std::move (chosen)),
+TempoView::TempoView (Song& s, MidiClock& c, std::function<void()> onTap, std::function<void()> chosen, AudioHost* inDaw)
+    : song (s), clock (c), daw (inDaw), onClockChosen (std::move (chosen)),
       tempo (s.tempo, "Tempo", theme::amber), volume (s.clickLevel, "Click volume", theme::amber),
       beats (s.beatsInBar, "Beats in a bar", theme::amber), click (s.click, "Click", theme::amber)
 {
@@ -24,6 +24,21 @@ TempoView::TempoView (Song& s, MidiClock& c, std::function<void()> onTap, std::f
         x->setWantsKeyboardFocus (false);
         addAndMakeVisible (x);
     }
+    followDaw.setClickingTogglesState (true);
+    followDaw.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.6f));
+    followDaw.setTooltip ("Play at the DAW's tempo, on its beat, and start and stop with it");
+    followDaw.onClick = [this]
+    {
+        daw->followsDaw = followDaw.getToggleState();
+        if (onClockChosen) onClockChosen(); // saved with the project
+        timerCallback();
+    };
+    if (daw != nullptr)
+    {
+        followDaw.setWantsKeyboardFocus (false);
+        addAndMakeVisible (followDaw);
+        clockMenu.setVisible (false); // the DAW keeps time, and sends any clock
+    }
     setSize (420, 218);
     timerCallback();
     startTimerHz (4);
@@ -33,7 +48,18 @@ void TempoView::timerCallback()
 {
     start.setButtonText (song.clockRuns ? "Stop" : "Start");
     juce::String text;
-    if (const auto followed = clock.followedTempo(); followed > 0.0)
+    const auto inDaw = daw != nullptr && daw->followsDaw;
+    if (daw != nullptr) followDaw.setToggleState (daw->followsDaw, juce::dontSendNotification);
+    tempo.setEnabled (! inDaw || daw->dawTempo <= 0.0);
+    tap.setEnabled (tempo.isEnabled());
+    start.setEnabled (! inDaw || daw->dawTempo <= 0.0);
+    if (inDaw && daw->dawTempo > 0.0)
+        text = "Following the DAW at " + juce::String (daw->dawTempo.load(), 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " BPM.";
+    else if (inDaw)
+        text = "Following the DAW's tempo once it says it.";
+    else if (daw != nullptr)
+        text = "Keeping its own tempo, not the DAW's.";
+    else if (const auto followed = clock.followedTempo(); followed > 0.0)
         text = "Following a MIDI clock at " + juce::String (juce::roundToInt (followed)) + " BPM.";
     else if (clock.follows)
         text = "Following a MIDI clock when one comes in.";
@@ -94,6 +120,7 @@ void TempoView::resized()
     r.removeFromTop (8);
     auto row = r.removeFromTop (34);
     clockMenu.setBounds (row.removeFromRight (110));
+    if (daw != nullptr) followDaw.setBounds (clockMenu.getBounds().withLeft (clockMenu.getX() - 20));
     row.removeFromRight (8);
     start.setBounds (row.removeFromRight (70));
     row.removeFromRight (8);

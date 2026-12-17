@@ -162,7 +162,9 @@ it MIDI and takes its sound; the program's own sound card, keyboard and latency 
 there. It shares the program's saved sounds, songs and list of plugins, and keeps the song you were
 playing, with your MIDI-learned controls, in the DAW's project. A stereo input can be switched on in the
 DAW for microphones and the vocoder. Plugins played inside it run in `easykeys-worker`, which comes in
-the bundle. Not yet: following the DAW's tempo and transport (EasyKeys keeps its own).
+the bundle. It follows the DAW's tempo, beats in a bar and transport: arpeggiators and the click play on
+its beat, start with its Play and go back with it when it loops. *Follow the DAW* in the tempo box turns
+that off, for EasyKeys' own tempo; the choice is kept in the project.
 Each release has it as `EasyKeys-…-VST3-<system>`: unpack `EasyKeys.vst3` into your VST3 folder
 (`~/.vst3` on Linux, `~/Library/Audio/Plug-Ins/VST3` on macOS, `C:\Program Files\Common Files\VST3` on Windows).
 

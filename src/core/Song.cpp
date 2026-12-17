@@ -448,6 +448,14 @@ void Song::prepare (double sampleRate, int maxBlock)
     running = true;
 }
 
+void Song::followDaw (double bpm, double quarterNotes, bool plays) noexcept
+{
+    followsDaw = true;
+    dawTempo = juce::jlimit (10.0, 999.0, bpm);
+    dawPlays = plays;
+    if (plays && std::isfinite (quarterNotes)) beat = quarterNotes; // stopped, the beat goes on by itself, for arpeggiators
+}
+
 void Song::stopped()
 {
     running = false;
@@ -480,10 +488,10 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     const auto trackPlays = track.isPlaying();
     if (trackPlays && ! trackWasPlaying && track.position() < 0.05) beat = 0.0; // its first beat is the song's
     trackWasPlaying = trackPlays;
-    const auto started = clockRuns.load(); // before the beat, which Start sets first
+    const auto started = clockRuns.load() || dawPlays; // before the beat, which Start sets first
     if (beatStarts.exchange (false)) beat = 0.0;
     runs = trackPlays || started;
-    voices.tempo = tempo.natural();
+    voices.tempo = tempoNow();
     voices.beat = beat;
     for (auto& v : visibleInputs)
         if (auto* input = v.load(); input != nullptr && input->renderAdding (out, feed, voices.live, voices))
