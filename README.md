@@ -183,8 +183,11 @@ Tests render audio offline and play every factory sound:
     ~/.cache/easykeys/build/easykeys_tests_artefacts/Release/easykeys_tests
     .../easykeys_tests --snapshot=some/folder    # PNG of every panel
 
-Every push is built and tested on Linux, macOS and Windows by GitHub Actions, which keeps the
-programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
+Every push is built and tested on Linux, macOS and Windows by GitHub Actions. When all three pass
+on `main`, the programs are published as a [release](https://github.com/mridlen/EasyKeys/releases/latest),
+named for the version and build (such as `v0.1.0-build.42`), with what changed since the one before.
+They aren't signed, so macOS and Windows ask before opening them the first time. Only Linux has been
+tried by hand, with a real keyboard.
 
 ## Layout
 
