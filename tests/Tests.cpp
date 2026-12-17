@@ -6721,10 +6721,14 @@ int main (int argc, char** argv)
             auto& next = view.stepParam (1);
             next.learn (Param::codeOf (1, 80));
             for (int v : { 127, 0 }) host.noteMoved (M::controllerEvent (1, 80, v));
-            turn (60);
+            waitFor ([&] { return s.name == "Two"; }); // as soon as it has come through, however slow the machine
+            turn (60);                                  // and a little longer, for a second step that shouldn't come
             check (s.name == "Two" && s.current().name == "Two 1", "a pedal steps once for each press");
             next.learned.isLatching = true;
-            for (int v : { 127, 0 }) { host.noteMoved (M::controllerEvent (1, 80, v)); turn (60); }
+            host.noteMoved (M::controllerEvent (1, 80, 127));
+            waitFor ([&] { return s.current().name == "Two 2"; });
+            host.noteMoved (M::controllerEvent (1, 80, 0));
+            waitFor ([&] { return s.current().name == "Two 3"; });
             check (s.current().name == "Two 3", "or for each change, if it says itself whether it is down");
 
             // Against the time that truly passed, as a busy machine oversleeps
