@@ -95,6 +95,12 @@ public:
     std::atomic<bool> clockRuns { false };
     /** Whether whatever follows the clock should be playing: the backing track, or Start. Audio thread. */
     bool transportRuns() const noexcept { return runs; }
+
+    /** In a DAW: its tempo and position, from the next block on, instead of the song's own. While it
+        plays, the beat is its beat, and what follows the clock plays too. Audio thread. */
+    void followDaw (double bpm, double quarterNotes, bool plays) noexcept;
+    void stopFollowingDaw() noexcept { followsDaw = dawPlays = false; }
+    double tempoNow() const noexcept { return followsDaw ? dawTempo : (double) tempo.natural(); } // audio thread
     static Param::Spec tempoSpec(); // 40 to 240 beats a minute, in whole ones
 
     /** Everything that a controller on the player's keyboard may move at this moment: the mixer, the
@@ -195,6 +201,8 @@ private:
     std::atomic<double> shownBeat { 0.0 };
     std::atomic<bool> beatStarts { false };
     bool runs = false;
+    bool followsDaw = false, dawPlays = false;
+    double dawTempo = 120.0;
     bool trackWasPlaying = false;
     int clickLeft = 0, clickDone = 0;
     float clickPitch = 0.0f, clickLoudness = 0.0f;

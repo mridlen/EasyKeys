@@ -327,6 +327,14 @@ void AudioHost::process (const float* const* in, int numIn, float* const* out, i
     collector.removeNextBlockOfMessages (midi, numSamples);
     if (keyboards::hasWrapped (midi)) { keyboards::unwrap (midi, spread); midi.swapWith (spread); }
     if (fromDaw != nullptr) receiveFromDaw (*fromDaw, numSamples);
+    if (isPlugin())
+    {
+        const auto follows = followsDaw.load (std::memory_order_relaxed) && daw.known && daw.bpm > 0.0;
+        if (follows) song.followDaw (daw.bpm, daw.quarterNotes, daw.plays);
+        else         song.stopFollowingDaw();
+        dawTempo.store (follows ? daw.bpm : 0.0, std::memory_order_relaxed);
+        dawBeatsInBar.store (follows ? daw.beatsInBar : 0, std::memory_order_relaxed);
+    }
     keyboard.processNextMidiBuffer (midi, 0, numSamples, true);
 
     if (panicRequested.exchange (false))
@@ -416,7 +424,7 @@ void AudioHost::process (const float* const* in, int numIn, float* const* out, i
                     juce::FloatVectorOperations::clear (out[ch] + done, n);
             }
         done += n;
-        clock.heard (song.beatNow(), song.tempo.natural(), song.transportRuns(),
+        clock.heard (song.beatNow(), song.tempoNow(), song.transportRuns(),
                      startedAt + outputMs + 1000.0 * done / rateHz); // when the end of this piece is heard
     }
 }

@@ -3941,6 +3941,31 @@ int main (int argc, char** argv)
         check (! host.sustain, "a pedal that is a switch doesn't sustain");
         host.usePedalAsSwitch (false);
 
+        // Its tempo and transport
+        check (! s.transportRuns() && s.tempoNow() == (double) s.tempo.natural(), "keeps its own tempo while the DAW says none");
+        host.setDawPosition ({ true, 123.4, 16.0, true, 3 });
+        block (441);
+        check (s.tempoNow() == 123.4 && s.transportRuns(), "plays at the DAW's exact tempo, and with its transport");
+        const auto expected = 16.0 + 441.0 * 123.4 / 60.0 / 44100.0;
+        check (std::abs (s.beatNow() - expected) < 1.0e-6, "on its beat: " + juce::String (s.beatNow(), 6));
+        host.setDawPosition ({ true, 123.4, 4.0, true, 3 }); // looped back
+        block (441);
+        check (s.beatNow() < 4.1, "and goes back with it when it loops");
+        host.setDawPosition ({ true, 90.0, 4.0, false, 3 });
+        block (441);
+        check (! s.transportRuns() && s.tempoNow() == 90.0 && host.dawTempo == 90.0 && host.dawBeatsInBar == 3, "stops with it, still at its tempo");
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+        check (s.tempo.natural() == 90.0f && s.beatsInBar.choiceIndex() + 2 == 3, "and the screen shows its tempo and bars");
+        host.followsDaw = false;
+        host.setDawPosition ({ true, 140.0, 4.0, true, 4 });
+        block (441);
+        check (! s.transportRuns() && s.tempoNow() == (double) s.tempo.natural() && host.dawTempo == 0.0, "or keeps its own, if told to");
+        host.followsDaw = true;
+        view->saveSession();
+        check (session.getBoolValue ("followsDaw", false), "which is saved with the project");
+        host.setDawPosition ({});
+        block (441);
+
         host.panic();
         for (int i = 0; i < 40; ++i) block (512);
         s.addInput (AudioInput::Kind::other);

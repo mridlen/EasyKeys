@@ -98,6 +98,16 @@ void PluginProcessor::releaseResources() { host->release(); }
 
 void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    AudioHost::DawPosition at;
+    if (auto* head = getPlayHead())
+        if (const auto p = head->getPosition())
+        {
+            if (const auto bpm = p->getBpm()) { at.known = true; at.bpm = *bpm; }
+            if (const auto ppq = p->getPpqPosition()) { at.quarterNotes = *ppq; at.plays = p->getIsPlaying(); }
+            if (const auto sig = p->getTimeSignature(); sig && sig->denominator == 4) at.beatsInBar = sig->numerator;
+        }
+    host->setDawPosition (at);
+
     // The inputs are the first channels of the outputs; each piece is read before it is written
     host->process (buffer.getArrayOfReadPointers(), getTotalNumInputChannels(),
                    buffer.getArrayOfWritePointers(), getTotalNumOutputChannels(), buffer.getNumSamples(), &midi);
