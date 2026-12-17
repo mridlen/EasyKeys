@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "KeyboardNumbers.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/PluginModule.h"
 #include "../instruments/Samples.h"
@@ -68,6 +69,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     topBar.onRecordMenu = [this] { showRecordMenu(); };
     topBar.onCredits = [this] { showCredits(); };
     topBar.onAudioSettings = [this] { showAudioSettings(); };
+    if (! host.isPlugin())
+        topBar.onKeyboards = [this] { KeyboardNumbers::open (host, this, [this] { saveSession(); splitView.update (part); }); };
     layouts.onSelect = [this] (Layout& l) { selectLayout (song.indexOf (l)); };
     layouts.onAction = [this] (LayoutBar::Action a) { layoutAction (a); };
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
@@ -95,6 +98,11 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     tabs.onToggleSplit = [this] { showSplit (screen != Screen::keysplit); };
     tabs.onToggleMixer = [this] { showScreen (screen != Screen::parts ? Screen::parts : Screen::sound); };
     splitView.onSelect = partMixer.onSelect = [this] (Part& p) { if (part != &p) select (p); };
+    splitView.onShowKeyboard = [this] (int)
+    {
+        const auto shown = splitView.partsShown();
+        if (! shown.empty() && std::find (shown.begin(), shown.end(), part) == shown.end()) select (*shown.front());
+    };
     splitView.onEdit = partMixer.onEdit = [this] (Part& p) { select (p); showSplit (false); };
     splitView.onRemove = partMixer.onRemove = [this] (Part& p)
     {
@@ -351,6 +359,8 @@ void MainView::showName()
 
 void MainView::dividePart (int pieces)
 {
+    const auto k = splitView.shownKeyboard();
+    if (k > 0 && part->keyboard() != k) return; // not one on show
     if (pieces - 1 > song.room() || ! keysplit().divide (*part, pieces)) return;
     partsChanged (*part);
     showSplit (true);
@@ -360,10 +370,17 @@ Part* MainView::addPart (PartTabs::NewPart where)
 {
     if (song.room() < 1) return nullptr;
     auto* old = part;
+    // It plays from the keyboard on show, or else from where the one it came from does
+    const auto shownKeyboard = splitView.shownKeyboard();
+    const auto oldIsShown = shownKeyboard == 0 || old->keyboard() == shownKeyboard;
+    if (! oldIsShown) where = PartTabs::NewPart::layer; // another keyboard's isn't cut in two
     auto* p = where == PartTabs::NewPart::layer ? keysplit().addPart()
                                                 : keysplit().split (*old, where == PartTabs::NewPart::left);
     if (p == nullptr) return nullptr;
-    if (where == PartTabs::NewPart::layer) p->setRange (old->lowKey(), old->highKey());
+    if (where == PartTabs::NewPart::layer && oldIsShown) p->setRange (old->lowKey(), old->highKey());
+    else if (where == PartTabs::NewPart::layer)          p->setRange (0, 127);
+    for (auto* id : { "keyboard", "channel" }) p->param (id).set (old->param (id).get());
+    if (shownKeyboard > 0) p->param ("keyboard").set ((float) shownKeyboard / (float) keyboards::count);
 
     // Start from something likely to suit its place; the browser is right there to change it
     const juce::String category = where == PartTabs::NewPart::layer ? "Strings" : where == PartTabs::NewPart::left ? "Basses" : "Leads";
@@ -1253,87 +1270,6 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
 }
 
 /** JUCE's own page, and under it how well the sound is keeping up. */
-/** The number of each keyboard, which parts choose to play from. Each row is a keyboard that is
-    plugged in, or one that has a number and isn't. */
-struct KeyboardNumbers final : juce::Component, private juce::Timer
-{
-    static constexpr int rowHeight = 34, maxRows = keyboards::count;
-
-    explicit KeyboardNumbers (AudioHost& h) : host (h)
-    {
-        heading.setText ("Keyboards", juce::dontSendNotification);
-        heading.setFont (theme::body (16.0f, true));
-        addAndMakeVisible (heading);
-        for (int i = 0; i < maxRows; ++i)
-        {
-            auto& r = rows[(size_t) i];
-            r.name.setFont (theme::body (15.0f));
-            r.number.setWantsKeyboardFocus (false);
-            for (int n = 1; n <= keyboards::count; ++n) r.number.addItem ("Keyboard " + juce::String (n), n);
-            r.number.onChange = [this, i]
-            {
-                host.setKeyboardNumber (rows[(size_t) i].keyboard, rows[(size_t) i].number.getSelectedId());
-                refresh();
-            };
-            addChildComponent (r.name);
-            addChildComponent (r.number);
-        }
-        refresh();
-        startTimer (1000); // for keyboards plugged in or out
-    }
-
-    static int heightFor (int count) { return 30 + rowHeight * juce::jmax (1, count); }
-    int count() const { return (int) shown.size(); }
-
-    void resized() override
-    {
-        auto r = getLocalBounds().reduced (12, 0);
-        heading.setBounds (r.removeFromTop (30));
-        for (auto& row : rows)
-        {
-            auto line = r.removeFromTop (rowHeight).reduced (0, 3);
-            row.number.setBounds (line.removeFromRight (150));
-            row.name.setBounds (line);
-        }
-    }
-
-    std::function<void()> onCountChanged;
-
-private:
-    void timerCallback() override { refresh(); }
-
-    void refresh()
-    {
-        const auto connected = host.connectedKeyboards();
-        std::vector<juce::String> now;
-        for (const auto& k : host.keyboardNumbers()) if (k.isNotEmpty()) now.push_back (k);
-        for (const auto& k : connected) if (std::find (now.begin(), now.end(), k) == now.end()) now.push_back (k);
-        std::sort (now.begin(), now.end(), [this] (auto& a, auto& b) { return host.numberOf (a) < host.numberOf (b); });
-        if (now.size() > (size_t) maxRows) now.resize ((size_t) maxRows);
-        const auto changed = now.size() != shown.size();
-        shown = now;
-        for (int i = 0; i < maxRows; ++i)
-        {
-            auto& row = rows[(size_t) i];
-            const auto has = i < (int) shown.size();
-            row.name.setVisible (has);
-            row.number.setVisible (has);
-            if (! has) continue;
-            row.keyboard = shown[(size_t) i];
-            row.name.setText (row.keyboard + (connected.contains (row.keyboard) ? "" : "  (not plugged in)"), juce::dontSendNotification);
-            row.name.setColour (juce::Label::textColourId, connected.contains (row.keyboard) ? theme::text : theme::dim);
-            row.number.setSelectedId (host.numberOf (row.keyboard), juce::dontSendNotification);
-        }
-        if (changed && onCountChanged) onCountChanged();
-    }
-
-    struct Row { juce::String keyboard; juce::Label name; juce::ComboBox number; };
-    AudioHost& host;
-    juce::Label heading;
-    std::array<Row, maxRows> rows;
-    std::vector<juce::String> shown;
-};
-
 struct AudioSettings final : juce::Component, private juce::Timer
 {
     AudioSettings (AudioHost& h, std::unique_ptr<juce::Component> c) : devices (h.devices), chooser (std::move (c)), keyboards (h)

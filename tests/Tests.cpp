@@ -16,6 +16,8 @@
 
 #include "core/Song.h"
 #include "core/Keyboards.h"
+#include "ui/KeyboardNumbers.h"
+#include "ui/SplitView.h"
 #include "effects/Effects.h"
 #if defined (__GLIBC__)
  #include <malloc.h>
@@ -4138,6 +4140,55 @@ int main (int argc, char** argv)
         const auto saved = s.saveState();
         Song again;
         check (again.loadState (*saved) && again.current().keysplit.parts()[1]->keyboard() == 2, "a song keeps which keyboard each part plays from");
+
+        // Numbered by playing a key on each in turn
+        {
+            KeyboardNumbers numbers (host);
+            numbers.setSize (440, KeyboardNumbers::heightFor (numbers.count()));
+            juce::TextButton* byPlaying = nullptr;
+            for (auto* c : numbers.getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->getButtonText() == "Set by playing") byPlaying = b;
+            check (byPlaying != nullptr, "keyboards can be numbered by playing them");
+            if (byPlaying != nullptr)
+            {
+                byPlaying->triggerClick();
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                host.heardFrom ("Kurzweil PC3 MIDI 1", juce::MidiMessage::noteOff (1, 40)); // only a key going down counts
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                check (host.numberOf ("KeyStudio MIDI 1") == 1, "not by letting go of one");
+                host.heardFrom ("Kurzweil PC3 MIDI 1", on (40));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                host.heardFrom ("Kurzweil PC3 MIDI 1", on (41)); // again, while it asks for the next
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                check (host.numberOf ("Kurzweil PC3 MIDI 1") == 1 && host.numberOf ("KeyStudio MIDI 1") == 2, "the first played is Keyboard 1");
+                host.heardFrom ("KeyStudio MIDI 1", on (40));
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                check (host.numberOf ("KeyStudio MIDI 1") == 2 && byPlaying->getButtonText() == "Set by playing", "and the next Keyboard 2, which is all of them");
+            }
+            host.setKeyboardNumbers ({ "KeyStudio MIDI 1", "Kurzweil PC3 MIDI 1" });
+        }
+
+        // The keysplit page, a keyboard at a time
+        {
+            auto& any = *s.current().keysplit.addPart();
+            SplitView page (s, host, { [] (int a, int b) { return juce::Range<float> ((float) a * 8.0f, (float) (b + 1) * 8.0f); },
+                                       [] (float x) { return (int) (x / 8.0f); } });
+            page.setSize (1200, 400);
+            int asked = -1;
+            page.onShowKeyboard = [&] (int k) { asked = k; };
+            page.update (&first);
+            juce::StringArray tabs;
+            for (auto* c : page.getChildren())
+                if (auto* b = dynamic_cast<juce::TextButton*> (c); b != nullptr && b->isVisible()) tabs.add (b->getButtonText());
+            check (tabs.contains ("All keyboards") && tabs.contains ("1  KeyStudio") && tabs.contains ("2  Kurzweil PC3") && tabs.contains ("Number keyboards..."),
+                   "the keysplit page offers each keyboard: " + tabs.joinIntoString (", "));
+            check (page.partsShown().size() == 3, "and shows every part until one is chosen");
+            page.showKeyboard (2);
+            check (asked == 2 && page.partsShown() == std::vector<Part*> { &second }, "a keyboard shows the parts that play from it alone");
+            page.showKeyboard (0);
+            check (page.partsShown().size() == 3, "and All keyboards every part again");
+            s.current().keysplit.removePart (any);
+        }
         host.release();
     }
 

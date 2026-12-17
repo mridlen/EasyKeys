@@ -57,7 +57,7 @@ add_library(easykeys_core STATIC
     src/app/AudioHost.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
-    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/PluginPanel.cpp src/ui/PluginsView.cpp src/ui/PluginPicker.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp
+    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/PluginPanel.cpp src/ui/PluginsView.cpp src/ui/PluginPicker.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp src/ui/KeyboardNumbers.cpp
     src/ui/SongMixer.cpp src/ui/SetListsView.cpp src/ui/SongsView.cpp src/ui/TempoView.cpp src/ui/NotesView.cpp src/ui/PatternGrid.cpp src/ui/InputPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp
     third_party/mts-esp/libMTSClient.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc
