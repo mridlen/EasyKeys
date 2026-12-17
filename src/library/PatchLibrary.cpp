@@ -19,6 +19,10 @@
 #include "../instruments/VintagePolyModule.h"
 #include "../instruments/FmMatrixModule.h"
 #include "../instruments/GrandPolyModule.h"
+#include "../instruments/MorphLeadModule.h"
+#include "../instruments/HyperSynthModule.h"
+#include "../instruments/PatchSynthModule.h"
+#include "../instruments/PipeOrganModule.h"
 
 namespace ek
 {
@@ -96,6 +100,10 @@ juce::String PatchLibrary::instrumentOf (const juce::XmlElement& module)
         if (m->getStringAttribute ("id") == "poly")     return PatchLibrary::polyName;
         if (m->getStringAttribute ("id") == "fmmatrix") return PatchLibrary::fmMatrixName;
         if (m->getStringAttribute ("id") == "grand")    return PatchLibrary::grandName;
+        if (m->getStringAttribute ("id") == "morph") return PatchLibrary::morphName;
+        if (m->getStringAttribute ("id") == "hyper") return PatchLibrary::hyperName;
+        if (m->getStringAttribute ("id") == "patch") return PatchLibrary::patchName;
+        if (m->getStringAttribute ("id") == "pipe") return PatchLibrary::pipeName;
         if (m->getStringAttribute ("id") == "plugin")  return m->getStringAttribute ("plugin");
         if (m->getStringAttribute ("id") == "player")  return PatchLibrary::playerName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
@@ -222,6 +230,34 @@ void PatchLibrary::rescan()
         e.grand = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < morphLeadSounds().size(); ++i)
+    {
+        Entry e { morphLeadSounds()[i].name, morphLeadSounds()[i].category };
+        e.instrument = morphName;
+        e.morph = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < hyperSynthSounds().size(); ++i)
+    {
+        Entry e { hyperSynthSounds()[i].name, hyperSynthSounds()[i].category };
+        e.instrument = hyperName;
+        e.hyper = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < patchSynthSounds().size(); ++i)
+    {
+        Entry e { patchSynthSounds()[i].name, patchSynthSounds()[i].category };
+        e.instrument = patchName;
+        e.patch = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < pipeOrganSounds().size(); ++i)
+    {
+        Entry e { pipeOrganSounds()[i].name, pipeOrganSounds()[i].category };
+        e.instrument = pipeName;
+        e.pipe = (int) i;
+        list.push_back (std::move (e));
+    }
     {
         Entry e { playerName, playerName };
         e.instrument = playerName;
@@ -260,8 +296,11 @@ void PatchLibrary::rescan()
     instrumentNames.add (ladderName);
     instrumentNames.add (polyName);
     instrumentNames.add (grandName);
+    instrumentNames.add (morphName);
     instrumentNames.add (waveName);
     instrumentNames.add (supersawName);
+    instrumentNames.add (hyperName);
+    instrumentNames.add (patchName);
     instrumentNames.add (bassLineName);
     instrumentNames.add (monoName);
     instrumentNames.add (fmName);
@@ -271,6 +310,7 @@ void PatchLibrary::rescan()
         if (SampleStore::isInstalled (s.bank)) instrumentNames.addIfNotAlreadyThere (nameOfBank (s.bank));
     instrumentNames.add (playerName);
     instrumentNames.add (organName);
+    instrumentNames.add (pipeName);
     instrumentNames.add (clavName);
     for (const auto& d : juce::SharedResourcePointer<PluginList>()->instruments())
     {
@@ -314,14 +354,14 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0 || e.fmMatrix == 0 || e.grand == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0 || e.fmMatrix == 0 || e.grand == 0 || e.morph == 0 || e.hyper == 0 || e.patch == 0 || e.pipe == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
 }
 
 juce::String PatchLibrary::groupOf (const juce::String& instrument) const
 {
     if (pluginNames.contains (instrument)) return pluginCategory;
-    if (instrument == organName || instrument == clavName) return "Organs and keys";
+    if (instrument == organName || instrument == pipeName || instrument == clavName) return "Organs and keys";
     if (instrument == playerName || std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.sampled >= 0 && e.instrument == instrument; }))
         return "Samplers";
     return "Synthesizers";
@@ -420,6 +460,42 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         auto& m = chain.supersaw();
         m.apply (supersawSounds()[(size_t) e.supersaw].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.morph >= 0)
+    {
+        auto& m = chain.morphLead();
+        m.apply (morphLeadSounds()[(size_t) e.morph].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.hyper >= 0)
+    {
+        auto& m = chain.hyperSynth();
+        m.apply (hyperSynthSounds()[(size_t) e.hyper].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.patch >= 0)
+    {
+        auto& m = chain.patchSynth();
+        m.apply (patchSynthSounds()[(size_t) e.patch].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.pipe >= 0)
+    {
+        auto& m = chain.pipeOrgan();
+        m.apply (pipeOrganSounds()[(size_t) e.pipe].settings);
         m.enabled = true;
         chain.use (m);
         return true;

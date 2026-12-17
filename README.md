@@ -30,6 +30,22 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
   envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
   Vintage knob lets the voices drift apart. Twenty-four sounds of brass, pads, leads, keys and basses
+- **Pipe Organ**, Aeolus by Fons Adriaensen as made into a plugin by Arthur Benilov: three manuals and a pedal
+  with fifty-four stops made by additive synthesis, couplers, tremulants and a swell box that follows an expression
+  pedal. The keys play one manual or the pedal, so a keysplit puts the pedal under the left hand. Twenty-five
+  registrations, four of them for the pedal
+- **Patch Synth**, a semi-modular synth patched without cables: every input has a switch that picks what feeds
+  it, from any output there is. Three oscillators that can slow down to sweep the others, noise of three colours, a
+  ring modulator, sample and hold, a lag, a four-pole filter, two envelopes and a spring reverb; wired from the
+  start as a plain synth, and a page that says in words what goes where. Nineteen sounds, many of them effects
+- **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
+  pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or singing grains of one; a sub oscillator, noise
+  and ring modulation; two filters in a row, side by side or one for each oscillator, with saturation; three LFOs
+  and six free routes; unison of up to four voices to a key; and its own chorus or phaser, echo and reverb.
+  Twenty-two sounds of leads, pads, stabs, basses and movement
+- **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
+  them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
+  knobs at once from the mod wheel, touch or pressure. Twenty-two sounds of leads, basses, pads, brass, keys and effects
 - **Grand Poly**, in the style of the big late-70s two-layer polys: eight voices, each of two layers with
   their own oscillator, high-pass and low-pass filters and envelopes. How hard a key is struck and how hard
   it is pressed after brighten, swell, bend and shake each note; a ring modulator adds bells, and a ribbon

@@ -19,6 +19,10 @@ class MonoSynthModule;
 class VintagePolyModule;
 class FmMatrixModule;
 class GrandPolyModule;
+class MorphLeadModule;
+class HyperSynthModule;
+class PatchSynthModule;
+class PipeOrganModule;
 class PlayerModule;
 class PluginModule;
 class Arpeggiator;
@@ -48,6 +52,10 @@ public:
     VintagePolyModule& vintagePoly() const noexcept;
     FmMatrixModule& fmMatrix() const noexcept;
     GrandPolyModule& grandPoly() const noexcept;
+    MorphLeadModule& morphLead() const noexcept;
+    HyperSynthModule& hyperSynth() const noexcept;
+    PatchSynthModule& patchSynth() const noexcept;
+    PipeOrganModule& pipeOrgan() const noexcept;
     PlayerModule& player() const noexcept;
     PluginModule& plugin() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
