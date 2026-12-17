@@ -6,6 +6,7 @@
 #include "../core/Urgency.h"
 #include "../core/Recorder.h"
 #include "../core/MidiClock.h"
+#include "../core/Keyboards.h"
 
 namespace ek
 {
@@ -55,7 +56,16 @@ public:
     struct Moved { int code; float value; };
     std::vector<Moved> takeMoved();
     void noteMoved (const juce::MidiMessage&); // any thread but the audio thread
-    void receive (const juce::MidiMessage&);   // from the player's keyboard, as it arrives; not the audio thread
+    void receive (const juce::MidiMessage&, int keyboard = 0); // from the player's keyboard, as it arrives; not the audio thread
+
+    /** The numbers of the keyboards, by name: the first is Keyboard 1, and a part that plays from
+        Keyboard 1 hears that one alone. A song names numbers rather than keyboards, so it plays the
+        same on another stage with others. Names stay when unplugged, until their place is wanted.
+        A keyboard that is plugged in takes the first free number. Message thread. */
+    juce::StringArray keyboardNumbers() const;  // the empty for numbers that are free
+    void setKeyboardNumbers (const juce::StringArray&);
+    void setKeyboardNumber (const juce::String& name, int number); // swaps with whoever had it
+    int numberOf (const juce::String& name) const; // 0 for none. Any thread.
     bool hasQueued(); // MIDI that the next block will hear: for the tests
 
     void sendPitchBend (float minusOneToOne);
@@ -94,6 +104,10 @@ private:
     std::optional<Urgency> urgency; // not in a plugin: the DAW's threads are its own business
     std::atomic<int> audioThread { -1 }; // -1 until it has signed up for urgency
     juce::MidiMessageCollector collector;
+    void numberNewKeyboards();
+    mutable juce::SpinLock numbersLock; // held for a few instructions, by a MIDI thread too
+    std::array<juce::String, keyboards::count> numbers;
+    juce::MidiBuffer spread; // with markers for the keyboards
     juce::CriticalSection movedLock;
     std::vector<Moved> moved;
     // From the DAW, on the audio thread, which takes no lock

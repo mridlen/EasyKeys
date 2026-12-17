@@ -72,6 +72,56 @@ void AudioHost::openAllKeyboards()
     for (const auto& d : juce::MidiInput::getAvailableDevices())
         if (! d.name.containsIgnoreCase ("Midi Through") && ! devices.isMidiInputDeviceEnabled (d.identifier))
             devices.setMidiInputDeviceEnabled (d.identifier, true);
+    numberNewKeyboards();
+}
+
+void AudioHost::numberNewKeyboards()
+{
+    for (const auto& name : connectedKeyboards())
+    {
+        if (numberOf (name) > 0) continue;
+        const juce::SpinLock::ScopedLockType l (numbersLock);
+        for (auto& n : numbers) if (n.isEmpty()) { n = name; break; }
+    }
+}
+
+juce::StringArray AudioHost::keyboardNumbers() const
+{
+    const juce::SpinLock::ScopedLockType l (numbersLock);
+    juce::StringArray a;
+    for (auto& n : numbers) a.add (n);
+    while (! a.isEmpty() && a[a.size() - 1].isEmpty()) a.remove (a.size() - 1);
+    return a;
+}
+
+void AudioHost::setKeyboardNumbers (const juce::StringArray& a)
+{
+    {
+        const juce::SpinLock::ScopedLockType l (numbersLock);
+        for (size_t i = 0; i < numbers.size(); ++i)
+        {
+            const auto& name = a[(int) i];
+            numbers[i] = a.indexOf (name) == (int) i ? name : juce::String(); // each once
+        }
+    }
+    numberNewKeyboards();
+}
+
+void AudioHost::setKeyboardNumber (const juce::String& name, int number)
+{
+    if (name.isEmpty() || ! juce::isPositiveAndNotGreaterThan (number, keyboards::count)) return;
+    const juce::SpinLock::ScopedLockType l (numbersLock);
+    auto& wanted = numbers[(size_t) number - 1];
+    for (auto& n : numbers) if (n == name) n = wanted; // and the other takes its old number
+    wanted = name;
+}
+
+int AudioHost::numberOf (const juce::String& name) const
+{
+    if (name.isEmpty()) return 0;
+    const juce::SpinLock::ScopedLockType l (numbersLock);
+    for (size_t i = 0; i < numbers.size(); ++i) if (numbers[i] == name) return (int) i + 1;
+    return 0;
 }
 
 juce::StringArray AudioHost::connectedKeyboards() const
@@ -99,7 +149,10 @@ double AudioHost::throughLatencyMs() const
 }
 
 //==============================================================================
-void AudioHost::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage& m) { receive (m); }
+void AudioHost::handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& m)
+{
+    receive (m, source != nullptr ? numberOf (source->getName()) : 0);
+}
 
 bool AudioHost::hasQueued()
 {
@@ -108,7 +161,7 @@ bool AudioHost::hasQueued()
     return ! b.isEmpty();
 }
 
-void AudioHost::receive (const juce::MidiMessage& m)
+void AudioHost::receive (const juce::MidiMessage& m, int keyboard)
 {
     if (m.isActiveSense()) return;
     if (clock.received (m, juce::Time::getMillisecondCounterHiRes()))
@@ -120,7 +173,7 @@ void AudioHost::receive (const juce::MidiMessage& m)
     ++midiCount;
     noteMoved (m);
     if (m.isControllerOfType (64) && pedalIsSwitch.load (std::memory_order_relaxed)) return;
-    collector.addMessageToQueue (m);
+    collector.addMessageToQueue (keyboards::wrap (m, keyboard)); // one message, so that nothing comes between its parts
 }
 
 void AudioHost::noteMoved (const juce::MidiMessage& m)
@@ -198,6 +251,7 @@ void AudioHost::prepare (double sr, int maxBlock, double outputLatencyMs)
     const auto block = juce::jmax (maxBlock, 32);
     collector.reset (sr);
     midi.ensureSize (4096);
+    spread.ensureSize (8192);
     buffer.setSize (2, block);
     clicks.setSize (2, block);
     recorded.setSize (2, block);
@@ -271,6 +325,7 @@ void AudioHost::process (const float* const* in, int numIn, float* const* out, i
     const auto startedAt = juce::Time::getMillisecondCounterHiRes();
     midi.clear();
     collector.removeNextBlockOfMessages (midi, numSamples);
+    if (keyboards::hasWrapped (midi)) { keyboards::unwrap (midi, spread); midi.swapWith (spread); }
     if (fromDaw != nullptr) receiveFromDaw (*fromDaw, numSamples);
     keyboard.processNextMidiBuffer (midi, 0, numSamples, true);
 

@@ -1,4 +1,5 @@
 #include "Keysplit.h"
+#include "Keyboards.h"
 #include "../instruments/PlayerModule.h"
 #include "../instruments/PluginModule.h"
 
@@ -37,12 +38,26 @@ Part::Part() : Module ({ "part", "Part", {}, 0xffffffff, true })
     mute = &add (Param::toggle ("mute", "Mute", false));
     solo = &add (Param::toggle ("solo", "Solo", false));
     pedal = &add (Param::toggle ("pedal", "Sustain pedal", true));
+    {
+        juce::StringArray keyboards { "Any keyboard" }, channels { "Any channel" };
+        for (int i = 1; i <= keyboards::count; ++i) keyboards.add ("Keyboard " + juce::String (i));
+        for (int i = 1; i <= 16; ++i) channels.add ("Channel " + juce::String (i));
+        fromKeyboard = &add (Param::choice ("keyboard", "Keyboard", keyboards, 0));
+        fromChannel = &add (Param::choice ("channel", "MIDI channel", channels, 0));
+    }
 
     forgetKeys();
 }
 
+bool Part::hears (int from, const juce::MidiMessage& m) const noexcept
+{
+    const auto k = keyboard(), c = channel();
+    return (k == 0 || from == 0 || from == k) && (c == 0 || m.getChannel() == 0 || m.getChannel() == c);
+}
+
 void Part::forgetKeys()
 {
+    for (auto& ch : soundingFrom) ch.fill (0);
     for (auto& ch : sounding) ch.fill (-1);
     numHeld = 0;
 }
@@ -95,25 +110,33 @@ void Part::route (const juce::MidiBuffer& in)
 
     const auto shift = (int) octave->natural() * 12 + (int) semitones->natural();
 
+    int from = 0; // the keyboard of the next message, as its marker says
     for (const auto e : in)
     {
         auto m = e.getMessage();
+        if (const auto k = keyboards::markerOf (m); k > 0) { from = k; continue; } // for this part alone
+        const auto source = std::exchange (from, 0);
+        const auto heard = hears (source, m);
+
         if (m.isNoteOnOrOff())
         {
-            auto& note = sounding[(size_t) (m.getChannel() - 1)][(size_t) m.getNoteNumber()];
-            if (note >= 0)
+            const auto ch = (size_t) (m.getChannel() - 1), key = (size_t) m.getNoteNumber();
+            auto& note = sounding[ch][key];
+            // A key comes up on the keyboard it went down on; one struck here ends what it played before
+            if (note >= 0 && (m.isNoteOn() ? heard : soundingFrom[ch][key] == source))
             {
                 routed.addEvent (juce::MidiMessage::noteOff (m.getChannel(), note, m.isNoteOff() ? m.getVelocity() : (juce::uint8) 0),
                                  e.samplePosition);
                 note = -1;
                 --numHeld;
             }
-            if (m.isNoteOn() && covers (m.getNoteNumber()))
+            if (m.isNoteOn() && heard && covers (m.getNoteNumber()))
             {
                 const auto target = m.getNoteNumber() + shift;
                 if (juce::isPositiveAndBelow (target, 128))
                 {
                     note = (juce::int8) target;
+                    soundingFrom[ch][key] = (juce::int8) source;
                     ++numHeld;
                     m.setNoteNumber (target);
                     routed.addEvent (m, e.samplePosition);
@@ -121,6 +144,7 @@ void Part::route (const juce::MidiBuffer& in)
             }
             continue;
         }
+        if (! heard) continue; // another keyboard's wheels and pedals are its own
 
         if (m.isControllerOfType (64) && ! usesPedal)
             continue;

@@ -1,4 +1,5 @@
 #include "SplitView.h"
+#include "../core/Keyboards.h"
 
 namespace ek
 {
@@ -58,8 +59,11 @@ public:
         : part (p), colour (c), low (p.param ("low"), "Lowest key"), high (p.param ("high"), "Highest key"),
           octave (p.param ("octave"), "Octave"), semitones (p.param ("semitones"), "Semitones"), pedal (p.param ("pedal"), "Pedal", c)
     {
-        for (auto* x : std::initializer_list<juce::Component*> { &low, &high, &keys, &octave, &semitones, &pedal, &edit, &remove }) addAndMakeVisible (x);
-        for (auto* b : { &keys, &edit, &remove }) b->setWantsKeyboardFocus (false);
+        for (auto* x : std::initializer_list<juce::Component*> { &low, &high, &keys, &from, &octave, &semitones, &pedal, &edit, &remove }) addAndMakeVisible (x);
+        for (auto* b : { &keys, &from, &edit, &remove }) b->setWantsKeyboardFocus (false);
+        from.setTooltip ("Which keyboard and MIDI channel this part plays from");
+        from.onClick = [this] { chooseSource(); };
+        showSource();
         low.onStep = [&p] (int by) { p.setRange (juce::jmin (p.lowKey() + by, p.highKey()), p.highKey()); };
         high.onStep = [&p] (int by) { p.setRange (p.lowKey(), juce::jmax (p.highKey() + by, p.lowKey())); };
         keys.onClick = [&v] { v.learn (! v.isLearning); };
@@ -75,6 +79,15 @@ public:
         keys.setColour (juce::TextButton::textColourOffId, step == 0 ? theme::text : colour);
     }
     void allowRemoving (bool b) { remove.setEnabled (b); }
+
+    /** "Any keyboard", "Keyboard 2", "Channel 10" or "Keyboard 2, ch 10": what it plays from. */
+    static juce::String sourceText (const Part& p)
+    {
+        if (p.keyboard() == 0 && p.channel() == 0) return "Any keyboard";
+        if (p.channel() == 0) return "Keyboard " + juce::String (p.keyboard());
+        if (p.keyboard() == 0) return "Channel " + juce::String (p.channel());
+        return "Keyboard " + juce::String (p.keyboard()) + ", ch " + juce::String (p.channel());
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -97,19 +110,44 @@ public:
         button (edit, 82);
         r.removeFromRight (10);
         button (pedal, 84);
-        stepper (semitones, 112);
-        stepper (octave, 112);
+        stepper (semitones, 100);
+        stepper (octave, 100);
         r.removeFromRight (10);
+        button (from, 130);
         button (keys, 124);
-        stepper (high, 142);
-        stepper (low, 142);
+        stepper (high, 124);
+        stepper (low, 124);
     }
 
 private:
+    void showSource() { from.setButtonText (sourceText (part)); }
+
+    void chooseSource()
+    {
+        auto& keyboard = part.param ("keyboard");
+        auto& channel = part.param ("channel");
+        juce::PopupMenu keyboardMenu, channelMenu;
+        for (int i = 0; i <= keyboards::count; ++i)
+            keyboardMenu.addItem (i == 0 ? "Any keyboard" : "Keyboard " + juce::String (i), true, part.keyboard() == i,
+                               [&keyboard, i] { keyboard.set ((float) i / (float) keyboards::count); });
+        for (int i = 0; i <= 16; ++i)
+            channelMenu.addItem (i == 0 ? "Any channel" : "Channel " + juce::String (i), true, part.channel() == i,
+                              [&channel, i] { channel.set ((float) i / 16.0f); });
+        juce::PopupMenu m;
+        m.addSectionHeader ("Plays from");
+        m.addSubMenu ("Keyboard: " + keyboard.text(), keyboardMenu);
+        m.addSubMenu ("MIDI channel: " + channel.text(), channelMenu);
+        m.addSeparator();
+        m.addItem ("Keyboard numbers are set in Audio settings", false, false, [] {});
+        juce::Component::SafePointer<Details> self (this);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (from), [self] (int) { if (self != nullptr) self->showSource(); });
+    }
+
     juce::Colour colour;
     Stepper low, high, octave, semitones;
     Switch pedal;
-    juce::TextButton keys { "Set by playing" }, edit { "Sound" }, remove { "Remove" };
+    juce::TextButton keys { "Set by playing" }, from, edit { "Sound" }, remove { "Remove" };
+    ParamWatcher sourceWatcher { { &part.param ("keyboard"), &part.param ("channel") }, [this] { showSource(); } };
 };
 
 //==============================================================================

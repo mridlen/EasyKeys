@@ -15,6 +15,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 
 #include "core/Song.h"
+#include "core/Keyboards.h"
 #include "effects/Effects.h"
 #if defined (__GLIBC__)
  #include <malloc.h>
@@ -3970,6 +3971,149 @@ int main (int argc, char** argv)
         host.release();
         check (block (256) == 0.0f, "silent once the DAW has let it go");
         host.prepare (48000.0, 256);
+    }
+
+    section ("several keyboards");
+    {
+        // Between threads a keyboard's message is one; in a block, its keyboard and itself
+        const auto note = juce::MidiMessage::noteOn (3, 64, 0.5f);
+        const auto wrapped = keyboards::wrap (note, 2);
+        check (wrapped.isSysEx() && keyboards::wrap (note, 0).getRawDataSize() == 3 && keyboards::wrap (juce::MidiMessage::midiClock(), 2).getRawDataSize() == 1,
+               "a keyboard's message travels as one");
+        {
+            juce::MidiBuffer in, out;
+            in.addEvent (wrapped, 7);
+            in.addEvent (juce::MidiMessage::controllerEvent (1, 7, 9), 7);
+            check (keyboards::hasWrapped (in), "and is found");
+            keyboards::unwrap (in, out);
+            std::vector<std::pair<int, juce::MidiMessage>> got;
+            for (const auto e : out) got.emplace_back (e.samplePosition, e.getMessage());
+            check (got.size() == 3 && keyboards::markerOf (got[0].second) == 2 && got[1].second.getRawDataSize() == 3
+                   && std::memcmp (got[1].second.getRawData(), note.getRawData(), 3) == 0 && keyboards::markerOf (got[2].second) == 0
+                   && got[2].second.isController() && got[0].first == 7 && got[1].first == 7 && ! keyboards::hasWrapped (out),
+                   "and is spread out into its keyboard and itself, in place");
+        }
+
+        // Parts that play from one keyboard: the first is heard on the left, the second on the right
+        constexpr int block = 256;
+        Keysplit k;
+        k.prepare (48000, block);
+        auto& a = *k.parts()[0];
+        auto& b = *k.addPart();
+        for (auto* p : { &a, &b })
+        {
+            for (int i = 0; i < p->chain.numEffects(); ++i) p->chain.effectAt (i).enabled = false;
+            p->chain.use (p->chain.wave());
+        }
+        a.param ("pan").set (0.0f);
+        b.param ("pan").set (1.0f);
+        a.param ("keyboard").set (1.0f / keyboards::count);
+        b.param ("keyboard").set (2.0f / keyboards::count);
+        check (a.keyboard() == 1 && b.keyboard() == 2 && a.channel() == 0 && a.param ("keyboard").text() == "Keyboard 1", "each part plays from a keyboard of its own");
+        juce::AudioBuffer<float> out (2, block);
+        using From = std::vector<std::pair<juce::MidiMessage, int>>;
+        const auto play = [&] (From events, int blocks = 30)
+        {
+            juce::MidiBuffer m;
+            for (auto& [e, from] : events) keyboards::add (m, e, from, 3);
+            std::pair<float, float> level;
+            for (int i = 0; i < blocks; ++i)
+            {
+                k.render (out, m);
+                m.clear();
+                if (i >= blocks / 2) level = { juce::jmax (level.first, out.getMagnitude (0, 0, block)), juce::jmax (level.second, out.getMagnitude (1, 0, block)) };
+            }
+            return level;
+        };
+        constexpr float quiet = 1.0e-3f, heard = 1.0e-2f;
+        const auto on = [] (int n, int ch = 1) { return juce::MidiMessage::noteOn (ch, n, 0.8f); };
+        const auto off = [] (int n, int ch = 1) { return juce::MidiMessage::noteOff (ch, n); };
+        const auto silence = [&] { play ({ { juce::MidiMessage::allNotesOff (1), 0 }, { juce::MidiMessage::allNotesOff (10), 0 } }, 300); };
+
+        const auto levels = [] (std::pair<float, float> l) { return ": " + juce::String (l.first) + ", " + juce::String (l.second); };
+        play ({}, 100); // until the instruments just chosen have faded in
+        auto l = play ({ { on (60), 1 } });
+        check (l.first > heard && l.second < quiet, "keyboard 1 plays the first part alone" + levels (l));
+        l = play ({ { off (60), 2 } });
+        check (l.first > heard, "the same key coming up on another keyboard doesn't end it" + levels (l));
+        l = play ({ { juce::MidiMessage::controllerEvent (1, 64, 127), 2 }, { off (60), 1 } }, 300);
+        check (l.first < quiet, "it ends when it comes up on its own, and another keyboard's pedal doesn't hold it");
+        play ({ { juce::MidiMessage::controllerEvent (1, 64, 0), 2 } });
+        l = play ({ { on (62), 2 } });
+        check (l.second > heard && l.first < quiet, "keyboard 2 plays the second");
+        play ({ { off (62), 2 } }, 300);
+        l = play ({ { on (64), 0 } });
+        check (l.first > heard && l.second > heard, "the screen and the DAW play both");
+        play ({ { off (64), 0 } }, 300);
+
+        b.param ("keyboard").set (0.0f);
+        b.param ("channel").set (10.0f / 16.0f);
+        check (b.channel() == 10, "a part can play from one channel");
+        l = play ({ { on (60, 10), 2 } });
+        check (l.second > heard && l.first < quiet, "on any keyboard");
+        silence();
+        l = play ({ { on (60, 1), 2 } });
+        check (l.first < quiet && l.second < quiet, "and not from another channel");
+        silence();
+        l = play ({ { on (60, 10), 0 } });
+        check (l.second > heard, "a DAW's track plays it by its channel");
+        silence();
+
+        // Numbers for keyboards, which songs name, and swapping them
+        Song s;
+        AudioHost host (s);
+        host.setKeyboardNumbers ({ "KeyStudio MIDI 1", "Kurzweil PC3 MIDI 1" });
+        check (host.numberOf ("KeyStudio MIDI 1") == 1 && host.numberOf ("Kurzweil PC3 MIDI 1") == 2 && host.numberOf ("Other") == 0 && host.numberOf ({}) == 0,
+               "keyboards have numbers");
+        host.setKeyboardNumber ("Kurzweil PC3 MIDI 1", 1);
+        check (host.numberOf ("Kurzweil PC3 MIDI 1") == 1 && host.numberOf ("KeyStudio MIDI 1") == 2 && host.keyboardNumbers().size() == 2, "and can swap them");
+        host.setKeyboardNumber ("New", 4);
+        check (host.numberOf ("New") == 4 && host.keyboardNumbers().size() == 4 && host.keyboardNumbers()[2].isEmpty(), "or take a free one");
+        host.setKeyboardNumbers ({ "A", "A", "B" });
+        check (host.numberOf ("A") == 1 && host.numberOf ("B") == 3 && host.keyboardNumbers().size() == 3, "each once");
+
+        // From a keyboard through the song to its part
+        host.setKeyboardNumbers ({ "KeyStudio MIDI 1", "Kurzweil PC3 MIDI 1" });
+        host.prepare (48000.0, block);
+        auto& first = *s.current().keysplit.parts().front();
+        auto& second = *s.current().keysplit.addPart();
+        for (auto* p : { &first, &second })
+        {
+            for (int i = 0; i < p->chain.numEffects(); ++i) p->chain.effectAt (i).enabled = false;
+            p->chain.use (p->chain.wave());
+        }
+        first.param ("pan").set (0.0f);
+        second.param ("pan").set (1.0f);
+        first.param ("keyboard").set (1.0f / keyboards::count);
+        second.param ("keyboard").set (2.0f / keyboards::count);
+        juce::AudioBuffer<float> card (2, block);
+        const auto run = [&] (int blocks)
+        {
+            std::pair<float, float> level;
+            for (int i = 0; i < blocks; ++i)
+            {
+                host.process (nullptr, 0, card.getArrayOfWritePointers(), 2, block);
+                if (i >= blocks / 2) level = { juce::jmax (level.first, card.getMagnitude (0, 0, block)), juce::jmax (level.second, card.getMagnitude (1, 0, block)) };
+            }
+            return level;
+        };
+        const auto now = [] (juce::MidiMessage m) { m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001); return m; };
+        run (4);
+        host.receive (now (on (67)), host.numberOf ("Kurzweil PC3 MIDI 1"));
+        l = run (40);
+        check (l.second > heard && l.first < quiet, "the PC3 plays the part set to Keyboard 2: " + juce::String (l.first) + ", " + juce::String (l.second));
+        host.receive (now (off (67)), 2);
+        run (300);
+        host.receive (now (on (67)), 1);
+        l = run (40);
+        check (l.first > heard && l.second < quiet, "and the KeyStudio the one set to Keyboard 1");
+        host.receive (now (off (67)), 1);
+        run (300);
+
+        const auto saved = s.saveState();
+        Song again;
+        check (again.loadState (*saved) && again.current().keysplit.parts()[1]->keyboard() == 2, "a song keeps which keyboard each part plays from");
+        host.release();
     }
 
     section ("downloading instruments");
