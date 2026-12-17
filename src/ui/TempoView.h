@@ -3,6 +3,7 @@
 #include "Controls.h"
 #include "../core/Song.h"
 #include "../core/MidiClock.h"
+#include "../app/AudioHost.h"
 
 namespace ek
 {
@@ -12,7 +13,8 @@ namespace ek
 class TempoView final : public juce::Component, private juce::Timer
 {
 public:
-    TempoView (Song&, MidiClock&, std::function<void()> onTap, std::function<void()> onClockChosen);
+    /** With a host in a DAW, it offers to follow the DAW's tempo and transport instead. */
+    TempoView (Song&, MidiClock&, std::function<void()> onTap, std::function<void()> onClockChosen, AudioHost* inDaw = nullptr);
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -22,11 +24,12 @@ private:
 
     Song& song;
     MidiClock& clock;
+    AudioHost* daw;
     std::function<void()> onClockChosen;
     Knob tempo, volume;
     Selector beats;
     Switch click;
-    juce::TextButton tap { "Tap" }, start { "Start" }, clockMenu { "MIDI clock" };
+    juce::TextButton tap { "Tap" }, start { "Start" }, clockMenu { "MIDI clock" }, followDaw { "Follow the DAW" };
     juce::String clockText;
 };
 

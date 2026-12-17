@@ -78,7 +78,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     layouts.onTap = [this] { tapTempo(); };
     layouts.onTempo = [this] (juce::Component& button)
     {
-        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo(); }, [this] { saveSession(); });
+        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo(); }, [this] { saveSession(); },
+                                                 host.isPlugin() ? &host : nullptr);
         juce::CallOutBox::launchAsynchronously (std::move (box), surface.getLocalArea (&button, button.getLocalBounds()), &surface);
     };
     layouts.onMixer = [this] { showScreen (screen == Screen::mixer ? Screen::sound : Screen::mixer); };
@@ -967,6 +968,13 @@ void MainView::followControllers()
     if (const auto followed = host.clock.followedTempo(); followed > 0.0)
         if (const auto bpm = juce::jlimit (40.0, 240.0, std::round (followed)); bpm != song.tempo.natural())
             song.tempo.set ((float) ((bpm - 40.0) / 200.0));
+    if (const auto daw = host.dawTempo.load(); daw > 0.0) // the song plays at the DAW's exact tempo; its own shows it near enough
+    {
+        if (const auto bpm = juce::jlimit (40.0, 240.0, std::round (daw)); bpm != song.tempo.natural())
+            song.tempo.set ((float) ((bpm - 40.0) / 200.0));
+        if (const auto beats = host.dawBeatsInBar.load(); beats >= 2 && beats <= 7 && beats != song.beatsInBar.choiceIndex() + 2)
+            song.beatsInBar.set ((float) (beats - 2) / 5.0f);
+    }
     const auto moved = host.takeMoved();
     if (moved.empty()) return;
     song.sync(); // a program change may have come just before
@@ -1481,6 +1489,7 @@ void MainView::saveSession()
     settings->setValue ("recordWithTrack", recordWithTrack);
     settings->setValue ("clockTo", host.clock.sendsTo().joinIntoString ("\n"));
     settings->setValue ("clockFollows", host.clock.follows.load());
+    if (host.isPlugin()) settings->setValue ("followsDaw", host.followsDaw.load());
     if (! host.isPlugin()) settings->setValue ("keyboards", host.keyboardNumbers().joinIntoString ("\n")); // a DAW has none
     settings->setValue ("keepMinutes", host.recorder.keepsMinutes());
     settings->setValue ("learned", &learned);
@@ -1508,6 +1517,7 @@ void MainView::restoreSession()
         notesView.setTextSize ((float) settings->getDoubleValue ("notesSize", notesView.textSize()));
         host.clock.sendTo ([&] { auto a = juce::StringArray::fromLines (settings->getValue ("clockTo")); a.removeEmptyStrings(); return a; }());
         host.clock.follows = settings->getBoolValue ("clockFollows", false);
+        if (host.isPlugin()) host.followsDaw = settings->getBoolValue ("followsDaw", true);
         if (! host.isPlugin()) host.setKeyboardNumbers (juce::StringArray::fromLines (settings->getValue ("keyboards")));
         host.recorder.keepLast (settings->getIntValue ("keepMinutes", 0));
         host.mainVolume.set (AudioHost::positionOf (juce::jlimit (0.0f, 1.0f, (float) settings->getDoubleValue ("volume", 0.8))));
