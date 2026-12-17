@@ -148,8 +148,17 @@ Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` pl
 
     ./install.sh
 
-Builds EasyKeys and adds it to your app menu, plus an `easykeys` command. Run it again after
-changing or pulling code; `./install.sh --remove` uninstalls it.
+Builds EasyKeys and adds it to your app menu, plus an `easykeys` command, and puts the VST3 plugin in
+`~/.vst3`. Run it again after changing or pulling code; `./install.sh --remove` uninstalls both.
+
+## In a DAW
+
+EasyKeys is also a VST3 instrument, with the same sounds, songs and screen as the program. Your DAW sends
+it MIDI and takes its sound; the program's own sound card, keyboard and latency settings are the DAW's
+there. It shares the program's saved sounds, songs and list of plugins, and keeps the song you were
+playing, with your MIDI-learned controls, in the DAW's project. A stereo input can be switched on in the
+DAW for microphones and the vocoder. Plugins played inside it run in `easykeys-worker`, which comes in
+the bundle. Not yet: following the DAW's tempo and transport (EasyKeys keeps its own).
 
 ## Recordings
 
@@ -175,6 +184,9 @@ X11 development packages. Other dependencies are downloaded at pinned versions.
     cmake --preset linux          # also for macOS; on Windows: --preset windows
     cmake --build --preset linux
     ~/.cache/easykeys/build/EasyKeys_artefacts/Release/EasyKeys
+    ~/.cache/easykeys/build/EasyKeysPlugin_artefacts/Release/VST3/EasyKeys.vst3   # the plugin
+
+`-DEASYKEYS_PLUGIN=OFF` leaves the plugin out.
 
 The build tree is kept outside this folder so that Dropbox doesn't sync it.
 
@@ -182,6 +194,7 @@ Tests render audio offline and play every factory sound:
 
     ~/.cache/easykeys/build/easykeys_tests_artefacts/Release/easykeys_tests
     .../easykeys_tests --snapshot=some/folder    # PNG of every panel
+    .../easykeys_tests --vst3=path/to/EasyKeys.vst3   # loads the plugin as a DAW does (ctest runs both)
 
 Every push is built and tested on Linux, macOS and Windows by GitHub Actions, which keeps the
 programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
@@ -194,7 +207,8 @@ programs for two weeks. Only Linux has been tried by hand, with a real keyboard.
 | `src/instruments`, `src/effects` | the built-ins |
 | `src/library` | factory and user sounds, songs and set lists |
 | `src/plugins` | finding external plugins, and running them in another process |
-| `src/app` | audio/MIDI devices, `main` |
+| `src/app` | audio/MIDI devices, `main`, and the worker that runs plugins for the VST3 |
+| `src/plugin` | EasyKeys as a VST3: the processor, and a window that borrows the program's screen |
 | `src/ui` | theme, controls, and `ModulePanel`, which draws any module |
 | `third_party/obxf` | forked synth engine; see its `UPSTREAM.md` |
 | `third_party/msfa` | forked FM engine, likewise |

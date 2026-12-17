@@ -1,5 +1,6 @@
 #include "../ui/MainView.h"
 #include "../plugins/PluginWorker.h"
+#include "Folders.h"
 
 namespace ek
 {
@@ -45,16 +46,7 @@ public:
             return;
         }
 
-        juce::PropertiesFile::Options o;
-        o.applicationName = "EasyKeys";
-       #if JUCE_LINUX || JUCE_BSD
-        o.folderName = ".config/EasyKeys"; // JUCE puts this directly in the home folder
-       #else
-        o.folderName = "EasyKeys";
-       #endif
-        o.filenameSuffix = ".settings";
-        o.osxLibrarySubFolder = "Application Support";
-        settings = std::make_unique<juce::PropertiesFile> (o);
+        settings = std::make_unique<juce::PropertiesFile> (settingsOptions());
 
         const auto folder = settings->getFile().getParentDirectory();
         PluginList::settings = folder.getChildFile ("Plugins.xml");

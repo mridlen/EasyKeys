@@ -1,0 +1,145 @@
+#include "Plugin.h"
+#include "../app/Folders.h"
+#include "../plugins/PluginWorker.h"
+
+namespace ek
+{
+
+/** Shows the screen, which the processor keeps, and gives it back when the DAW closes it. */
+class PluginEditor final : public juce::AudioProcessorEditor
+{
+public:
+    explicit PluginEditor (PluginProcessor& p) : AudioProcessorEditor (p), owner (p)
+    {
+        addAndMakeVisible (owner.view());
+        setResizable (true, false); // by the DAW's window: a corner of its own would cover the screen
+        setResizeLimits (800, 500, 10000, 10000);
+        auto size = owner.editorSize;
+        if (size.x <= 0 || size.y <= 0)
+        {
+            // As the application's window first opens: the whole panel, smaller if the screen is
+            const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+            const auto area = screen != nullptr ? screen->userBounds.reduced (60.0f, 90.0f).toNearestInt() : juce::Rectangle<int> (1280, 800);
+            const auto scale = juce::jlimit (0.625f, 1.0f, juce::jmin ((float) area.getWidth() / 1280.0f, (float) area.getHeight() / 800.0f));
+            size = { juce::roundToInt (1280.0f * scale), juce::roundToInt (800.0f * scale) };
+        }
+        setSize (size.x, size.y);
+    }
+
+    ~PluginEditor() override { removeChildComponent (&owner.view()); }
+
+    void paint (juce::Graphics& g) override { g.fillAll (theme::background); }
+
+    void resized() override
+    {
+        owner.view().setBounds (getLocalBounds());
+        owner.editorSize = { getWidth(), getHeight() };
+    }
+
+private:
+    PluginProcessor& owner;
+};
+
+//==============================================================================
+PluginProcessor::PluginProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Input", juce::AudioChannelSet::stereo(), false)) // for microphones and the vocoder
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+
+    // The worker that runs other plugins is carried in the bundle, beside this
+   #if JUCE_WINDOWS
+    constexpr auto helperName = "easykeys-worker.exe";
+   #else
+    constexpr auto helperName = "easykeys-worker";
+   #endif
+    PluginWorker::helper = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getSiblingFile (helperName);
+
+    // The same sounds, songs and plugins as the application
+    folder = settingsOptions().getDefaultFile().getParentDirectory();
+    if (PluginList::settings == juce::File()) PluginList::settings = folder.getChildFile ("Plugins.xml");
+    song = std::make_unique<Song>();
+    library = std::make_unique<PatchLibrary> (folder.getChildFile ("Sounds"));
+    songs = std::make_unique<SongLibrary> (folder.getChildFile ("Songs"));
+    host = std::make_unique<AudioHost> (*song, AudioHost::Kind::plugin);
+    host->dawName = juce::PluginHostType().getHostDescription();
+    screen = std::make_unique<MainView> (*song, *host, *library, *songs, &session);
+
+    // Once for all the EasyKeys in this DAW: they share the list
+    static bool scanned = false;
+    if (! std::exchange (scanned, true)) juce::SharedResourcePointer<PluginList>()->scan();
+}
+
+PluginProcessor::~PluginProcessor()
+{
+    JUCE_ASSERT_MESSAGE_THREAD
+    screen = nullptr;
+    host = nullptr;
+    songs = nullptr;
+    library = nullptr;
+    song = nullptr;
+}
+
+bool PluginProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
+{
+    const auto out = layout.getMainOutputChannelSet();
+    if (out != juce::AudioChannelSet::stereo() && out != juce::AudioChannelSet::mono()) return false;
+    const auto in = layout.getMainInputChannelSet();
+    return in.isDisabled() || in == juce::AudioChannelSet::stereo() || in == juce::AudioChannelSet::mono();
+}
+
+void PluginProcessor::prepareToPlay (double sampleRate, int maxBlock)
+{
+    host->prepare (sampleRate, maxBlock);
+}
+
+void PluginProcessor::releaseResources() { host->release(); }
+
+void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    // The inputs are the first channels of the outputs; each piece is read before it is written
+    host->process (buffer.getArrayOfReadPointers(), getTotalNumInputChannels(),
+                   buffer.getArrayOfWritePointers(), getTotalNumOutputChannels(), buffer.getNumSamples(), &midi);
+    for (int ch = getTotalNumOutputChannels(); ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, buffer.getNumSamples());
+    midi.clear(); // none goes out
+}
+
+juce::AudioProcessorEditor* PluginProcessor::createEditor() { return new PluginEditor (*this); }
+
+//==============================================================================
+static constexpr auto stateTag = "EasyKeys";
+
+void PluginProcessor::getStateInformation (juce::MemoryBlock& data)
+{
+    // Kept up to date by the screen every second or two; brought fully up to date when that can be done here
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread()) screen->saveSession();
+    juce::XmlElement state (stateTag);
+    state.setAttribute ("version", 1);
+    if (editorSize.x > 0) { state.setAttribute ("width", editorSize.x); state.setAttribute ("height", editorSize.y); }
+    state.addChildElement (session.createXml ("Session").release());
+    copyXmlToBinary (state, data);
+}
+
+void PluginProcessor::setStateInformation (const void* data, int size)
+{
+    const auto state = getXmlFromBinary (data, size);
+    if (state == nullptr || ! state->hasTagName (stateTag)) return;
+    const auto* saved = state->getChildByName ("Session");
+    if (saved == nullptr) return;
+
+    editorSize = { state->getIntAttribute ("width"), state->getIntAttribute ("height") };
+    // Both at once on the message thread: in between, the screen would save the old song over it
+    const auto reload = [this, view = juce::Component::SafePointer<MainView> (screen.get()), copy = std::make_shared<juce::XmlElement> (*saved)]
+    {
+        if (view == nullptr) return; // this has gone too
+        session.restoreFromXml (*copy);
+        view->reloadSession();
+    };
+    if (juce::MessageManager::getInstance()->isThisTheMessageThread()) reload();
+    else juce::MessageManager::callAsync (reload);
+}
+
+} // namespace ek
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ek::PluginProcessor(); }

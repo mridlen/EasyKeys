@@ -34,8 +34,9 @@ namespace ek
 class MainView final : public juce::Component, private juce::Timer, private juce::ChangeListener
 {
 public:
-    /** The settings file may be null, in which case nothing is remembered (used by tests). */
-    MainView (Song&, AudioHost&, PatchLibrary&, SongLibrary&, juce::PropertiesFile*);
+    /** The settings may be null, in which case nothing is remembered (used by tests). A settings
+        file is saved as it changes; other settings, such as a plugin's, are only kept up to date. */
+    MainView (Song&, AudioHost&, PatchLibrary&, SongLibrary&, juce::PropertySet*);
     ~MainView() override;
 
     void paint (juce::Graphics& g) override { g.fillAll (theme::background); }
@@ -65,6 +66,7 @@ public:
     Part& selectedPart() const { return *part; }
     void setAudioProblem (juce::String p) { topBar.setProblem (std::move (p)); }
     void saveSession();
+    void reloadSession(); // from the settings, which have been replaced: for a DAW opening a project
     LearnView& learning() { return learnView; }
 
     void stepThrough (int direction); // the layouts, and in a set its songs
@@ -152,7 +154,7 @@ private:
     AudioHost& host;
     PatchLibrary& library;
     SongLibrary& songs;
-    juce::PropertiesFile* settings;
+    juce::PropertySet* settings;
     Param backStep { Param::toggle ("back", "Back", false) }, nextStep { Param::toggle ("next", "Next", false) }; // for a pedal
     Param tap { Param::toggle ("tap", "Tap tempo", false) };
     Param record { Param::toggle ("record", "Record", false) };

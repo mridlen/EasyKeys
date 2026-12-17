@@ -64,3 +64,13 @@ jobs:
           name: EasyKeys-${{ matrix.name }}
           path: EasyKeys-${{ matrix.name }}.tar.gz
           retention-days: 14
+
+      - name: Package the plugin
+        shell: bash
+        run: tar -czf "EasyKeys-VST3-${{ matrix.name }}.tar.gz" -C build/EasyKeysPlugin_artefacts/Release/VST3 EasyKeys.vst3
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: EasyKeys-VST3-${{ matrix.name }}
+          path: EasyKeys-VST3-${{ matrix.name }}.tar.gz
+          retention-days: 14

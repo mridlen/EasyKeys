@@ -17,6 +17,11 @@ public:
         messages be dispatched. It ends by itself. */
     static bool isWorker (const juce::StringArray& arguments);
     static std::unique_ptr<PluginWorker> start (const juce::StringArray& arguments);
+
+    /** The program that is started for that: this one, unless a helper is set, as the plugin of
+        EasyKeys does, which lives in a DAW and so can't start itself. */
+    static juce::File program();
+    static juce::File helper;
     ~PluginWorker() override;
 
     /** The formats that can be used. Tests bring one of their own. */

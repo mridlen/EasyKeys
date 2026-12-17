@@ -66,7 +66,7 @@ other, with many waves and free modulation routes. Its engine is our own, not De
 
 **JUCE** by Raw Material Software. Licence: AGPL-3.0. https://juce.com
 
-**VST 3 SDK** by Steinberg Media Technologies, included in JUCE, runs external plugins. Licence: MIT. https://github.com/steinbergmedia/vst3sdk
+**VST 3 SDK** by Steinberg Media Technologies, included in JUCE, runs external plugins and makes EasyKeys a VST3 plugin itself. Licence: MIT. https://github.com/steinbergmedia/vst3sdk
 
 **LV2** by Steve Harris, David Robillard and contributors, and **Lilv**, **Serd**, **Sord** and **Sratom** by David Robillard, included in JUCE, run LV2 plugins. Licence: ISC. https://lv2plug.in
 

@@ -1,4 +1,5 @@
 #include "PluginLink.h"
+#include "PluginWorker.h"
 
 namespace ek
 {
@@ -94,8 +95,7 @@ PluginLink::~PluginLink()
 
 bool PluginLink::launch()
 {
-    const auto program = juce::File::getSpecialLocation (juce::File::currentExecutableFile);
-    return process.start (juce::StringArray { program.getFullPathName(), "--plugin-worker=" + file.getFullPathName() }, 0);
+    return process.start (juce::StringArray { PluginWorker::program().getFullPathName(), "--plugin-worker=" + file.getFullPathName() }, 0);
 }
 
 void PluginLink::run()
