@@ -1,0 +1,869 @@
+#include "HyperSynthModule.h"
+#include "SupersawModule.h"
+#include <complex>
+#include <numeric>
+
+namespace ek
+{
+
+static const juce::StringArray sourceNames { "Off", "LFO 1", "LFO 2", "LFO 3", "Filter envelope", "Loudness envelope", "Mod wheel", "Touch", "Pressure", "Key" };
+static const juce::StringArray targetNames { "Pitch", "Osc 1 pitch", "Osc 2 pitch", "Osc 1 shape", "Osc 2 shape", "Osc 2 level", "Both cutoffs", "Cutoff 1",
+                                             "Cutoff 2", "Resonance", "Saturation", "Formant", "Pan", "Volume" };
+static const juce::StringArray delayNames { "1/16", "1/8 triplet", "1/8", "1/8 dotted", "1/4 triplet", "1/4", "1/4 dotted", "1/2" };
+
+double HyperSynthModule::delayBeats (int choice)
+{
+    static constexpr double beats[] { 0.25, 1.0 / 3.0, 0.5, 0.75, 2.0 / 3.0, 1.0, 1.5, 2.0 };
+    return beats[juce::jlimit (0, 7, choice)];
+}
+
+HyperSynthModule::HyperSynthModule()
+    : Module ({ "hyper", "Hyper Synth", "Hypersaws, wavetables and grains, two filters, a mod matrix and its own effects", 0xff5fb3e8, true }),
+      tables (wavetables())
+{
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& o = osc[(size_t) i];
+        const auto id = "osc" + juce::String (i + 1), name = "Oscillator " + juce::String (i + 1) + " ";
+        o.model = &add (Param::choice (id + "Model", name + "kind", { "Classic", "HyperSaw", "Wavetable", "Grain" }, i == 0 ? hyperSaw : classic));
+        o.semi = &add (Param::linear (id + "Semi", name + "semitones", -24.0f, 24.0f, 0.0f, "st"));
+        o.fine = &add (Param::linear (id + "Fine", name + "fine tune", -50.0f, 50.0f, i == 0 ? 0.0f : 6.0f, "ct"));
+        o.shape = &add (Param::percent (id + "Shape", name + "shape: saw to pulse, detune, or place in the table", i == 0 ? 0.45f : 0.0f));
+        o.width = &add (Param::percent (id + "Width", name + "pulse width, or how loud the outer saws are", 0.5f));
+        o.saws = &add (Param::choice (id + "Saws", name + "saws", { "3", "5", "7", "9" }, 3));
+        o.table = &add (Param::choice (id + "Table", name + "waves", wavetableNames(), 0));
+        o.formant = &add (Param::linear (id + "Formant", name + "formant of its grains", -12.0f, 36.0f, 12.0f, "st"));
+        o.level = &add (Param::percent (id + "Level", name + "level", i == 0 ? 0.8f : 0.0f));
+    }
+    subLevel = &add (Param::percent ("subLevel", "Sub oscillator", 0.0f));
+    subWave = &add (Param::choice ("subWave", "Sub oscillator wave", { "Square", "Triangle" }, 0));
+    noiseLevel = &add (Param::percent ("noise", "Noise", 0.0f));
+    ringLevel = &add (Param::percent ("ring", "Ring modulation of 1 by 2", 0.0f));
+
+    type1 = &add (Param::choice ("type1", "Filter 1", { "Low 24 dB", "Low 12 dB", "High-pass", "Band-pass", "Notch" }, 0));
+    cutoff1 = &add (Param::logarithmic ("cutoff1", "Filter 1 cutoff", 20.0f, 18000.0f, 3000.0f, "Hz"));
+    res1 = &add (Param::percent ("res1", "Filter 1 resonance", 0.15f));
+    type2 = &add (Param::choice ("type2", "Filter 2", { "Low 12 dB", "High-pass", "Band-pass", "Notch" }, 1));
+    cutoff2 = &add (Param::logarithmic ("cutoff2", "Filter 2 cutoff", 20.0f, 18000.0f, 20.0f, "Hz"));
+    res2 = &add (Param::percent ("res2", "Filter 2 resonance", 0.0f));
+    routing = &add (Param::choice ("routing", "Filters", { "In a row", "Side by side", "One for each oscillator" }, 0));
+    auto env = Param::linear ("filterEnv", "Filter envelope", -100.0f, 100.0f, 35.0f, "%");
+    env.bipolar = true;
+    filterEnvAmount = &add (std::move (env));
+    env2 = &add (Param::percent ("env2", "Filter envelope to filter 2", 0.0f));
+    keyTrack = &add (Param::percent ("keyTrack", "Key follow", 0.5f));
+    saturation = &add (Param::percent ("saturation", "Saturation", 0.0f));
+    filterTouch = &add (Param::percent ("filterTouch", "Filter envelope follows touch", 0.3f));
+    const auto contourOf = [this] (Param** to, const juce::String& id, const juce::String& name, float a, float d, float s, float r)
+    {
+        to[0] = &add (Param::logarithmic (id + "Attack", name + " attack", 0.5f, 10000.0f, a, "ms"));
+        to[1] = &add (Param::logarithmic (id + "Decay", name + " decay", 5.0f, 12000.0f, d, "ms"));
+        to[2] = &add (Param::percent (id + "Sustain", name + " sustain", s));
+        to[3] = &add (Param::logarithmic (id + "Release", name + " release", 5.0f, 12000.0f, r, "ms"));
+    };
+    contourOf (filterAdsr, "filter", "Filter", 2.0f, 600.0f, 0.4f, 300.0f);
+    contourOf (loudAdsr, "loud", "Loudness", 2.0f, 600.0f, 1.0f, 300.0f);
+    loudTouch = &add (Param::percent ("loudTouch", "Louder when struck harder", 0.3f));
+
+    for (int i = 0; i < numLfos; ++i)
+    {
+        const auto id = "lfo" + juce::String (i + 1), name = "LFO " + juce::String (i + 1) + " ";
+        lfoShape[(size_t) i] = &add (Param::choice (id + "Shape", name + "shape", { "Sine", "Triangle", "Saw", "Square", "Random", "Smooth random" }, i == 2 ? 4 : 0));
+        lfoRate[(size_t) i] = &add (Param::logarithmic (id + "Rate", name + "speed", 0.02f, 40.0f, i == 0 ? 5.0f : i == 1 ? 0.3f : 2.0f, "Hz"));
+        lfoFollow[(size_t) i] = &add (Param::choice (id + "Follow", name + "follows tempo", { "Off", "1/1", "1/2", "1/4", "1/4 triplet", "1/8", "1/8 triplet", "1/16", "1/16 triplet" }, 0));
+    }
+    for (int i = 0; i < numRoutes; ++i)
+    {
+        const auto id = "route" + juce::String (i + 1), name = "Route " + juce::String (i + 1) + " ";
+        static constexpr int from[] { modWheel, lfo1, none, none, none, none }, to[] { toPitch, toPitch, toPitch, toPitch, toPitch, toPitch };
+        routeFrom[(size_t) i] = &add (Param::choice (id + "From", name + "from", sourceNames, from[i]));
+        routeTo[(size_t) i] = &add (Param::choice (id + "To", name + "to", targetNames, i == 0 ? toCutoffs : to[i]));
+        auto a = Param::linear (id + "Amount", name + "amount", -100.0f, 100.0f, i == 0 ? 25.0f : 0.0f, "%");
+        a.bipolar = true;
+        routeAmount[(size_t) i] = &add (std::move (a));
+    }
+
+    mode = &add (Param::choice ("mode", "Voices", { "Chords", "One note", "Legato" }, 0));
+    unisonVoices = &add (Param::choice ("unison", "Voices to a key", { "1", "2", "3", "4" }, 0));
+    unisonDetune = &add (Param::percent ("unisonDetune", "Unison detune", 0.25f));
+    unisonWidth = &add (Param::percent ("unisonWidth", "Unison width", 0.7f));
+    auto g = Param::logarithmic ("glide", "Glide", 2.0f, 2500.0f, 2.0f, "ms");
+    g.toText = [f = g.toText] (float n) { return n <= 0.0f ? juce::String ("Off") : f (n); };
+    glide = &add (std::move (g));
+    bendRange = &add (Param::linear ("bendRange", "Pitch wheel range", 1.0f, 12.0f, 2.0f, "st"));
+    volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
+
+    chorusMode = &add (Param::choice ("chorusMode", "Chorus or phaser", { "Off", "Chorus", "Phaser" }, 0));
+    chorusRate = &add (Param::logarithmic ("chorusRate", "Chorus speed", 0.05f, 8.0f, 0.6f, "Hz"));
+    chorusDepth = &add (Param::percent ("chorusDepth", "Chorus depth", 0.5f));
+    chorusMix = &add (Param::percent ("chorusMix", "Chorus mix", 0.5f));
+    delayTime = &add (Param::choice ("delayTime", "Echo time", delayNames, 3));
+    delayFeedback = &add (Param::percent ("delayFeedback", "Echo repeats", 0.35f));
+    delayMix = &add (Param::percent ("delayMix", "Echo mix", 0.0f));
+    pingPong = &add (Param::toggle ("pingPong", "Echoes cross from side to side", true));
+    reverbSize = &add (Param::percent ("reverbSize", "Reverb size", 0.6f));
+    reverbMix = &add (Param::percent ("reverbMix", "Reverb mix", 0.0f));
+
+    // Keeps the lower half of what there is at double rate
+    for (int i = 0; i < taps; ++i)
+    {
+        const auto x = (float) (i - taps / 2), pi = juce::MathConstants<float>::pi;
+        const auto sinc = x == 0.0f ? 0.5f : std::sin (0.5f * pi * x) / (pi * x);
+        const auto w = 2.0f * pi * (float) (i + 1) / (float) (taps + 1);
+        kernel[(size_t) i] = sinc * (0.42f - 0.5f * std::cos (w) + 0.08f * std::cos (2.0f * w));
+    }
+    const auto sum = std::accumulate (kernel.begin(), kernel.end(), 0.0f);
+    for (auto& k : kernel) k /= sum;
+}
+
+static float feedbackOf (float resonance) { return 4.2f * std::pow (juce::jlimit (0.0f, 1.0f, resonance), 0.9f); }
+static float dampingOf (float resonance) { return 2.0f - 1.95f * juce::jlimit (0.0f, 1.0f, resonance); }
+
+/** How a filter of two poles answers, for the panel: low, high, band or notch. */
+static std::complex<float> twoPoles (int type, std::complex<float> s, float resonance)
+{
+    const auto k = dampingOf (resonance);
+    const auto d = s * s + k * s + 1.0f;
+    return (type == 0 ? 1.0f : type == 1 ? s * s : type == 2 ? k * s : s * s + 1.0f) / d * (0.4f + 0.3f * k);
+}
+
+std::vector<Page> HyperSynthModule::panel()
+{
+    Graph filters;
+    filters.type = Graph::Type::curve;
+    filters.curve = [this] (float x)
+    {
+        const auto hz = 20.0f * std::pow (900.0f, x);
+        const std::complex<float> s1 (0.0f, hz / cutoff1->natural()), s2 (0.0f, hz / cutoff2->natural());
+        std::complex<float> one;
+        if (const auto t = type1->choiceIndex(); t == 0)
+        {
+            const auto k = juce::jmin (3.9f, feedbackOf (res1->get()));
+            const auto p = 1.0f + s1;
+            one = (1.0f + 0.5f * k) / (p * p * p * p + k);
+        }
+        else one = twoPoles (t - 1, s1, res1->get());
+        const auto two = twoPoles (type2->choiceIndex(), s2, res2->get());
+        const auto h = routing->choiceIndex() == serial ? one * two : 0.5f * (one + two);
+        return juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (std::abs (h), -60.0f) + 36.0f) / 60.0f);
+    };
+    filters.dragX = "cutoff1";
+    filters.dragY = "res1";
+    filters.watched = { "cutoff1", "res1", "cutoff2", "res2", "type1", "type2", "routing" };
+    const auto envelopeGraph = [] (const juce::String& id)
+    {
+        Graph g;
+        g.type = Graph::Type::envelope;
+        g.adsr = { id + "Attack", id + "Decay", id + "Sustain", id + "Release" };
+        g.watched = g.adsr;
+        return g;
+    };
+    const auto knobs = [] (const juce::String& id) -> std::vector<Control>
+    {
+        return { { id + "Attack", "Attack" }, { id + "Decay", "Decay" }, { id + "Sustain", "Sustain" }, { id + "Release", "Release" } };
+    };
+    auto loudKnobs = knobs ("loud");
+    loudKnobs.push_back ({ "loudTouch", "Touch" });
+    const auto oscillator = [] (int i) -> Section
+    {
+        const auto id = "osc" + juce::String (i);
+        return { "Oscillator " + juce::String (i) + ": shape is saw to pulse, the saws' detune, or the place in the waves", 1.0f,
+                 { { { id + "Model", "" }, { id + "Saws", "Saws" }, { id + "Table", "Waves" } },
+                   { { id + "Semi", "Semitones" }, { id + "Fine", "Fine" }, { id + "Shape", "Shape" }, { id + "Width", "Width" }, { id + "Formant", "Formant" }, { id + "Level", "Level" } } } };
+    };
+    const auto lfo = [] (int i) -> Section
+    {
+        const auto id = "lfo" + juce::String (i);
+        return { "LFO " + juce::String (i), 1.0f, { { { id + "Shape", "" }, { id + "Follow", "Tempo" } }, { { id + "Rate", "Speed" } } } };
+    };
+    const auto routes = [] (int from, int to) -> Section
+    {
+        // Each route a column: where from, where to, and how much
+        std::vector<std::vector<Control>> lines (3);
+        for (int i = from; i <= to; ++i)
+        {
+            const auto id = "route" + juce::String (i);
+            lines[0].push_back ({ id + "From", "" });
+            lines[1].push_back ({ id + "To", "" });
+            lines[2].push_back ({ id + "Amount", "Route " + juce::String (i) });
+        }
+        return { "Routes " + juce::String (from) + " to " + juce::String (to) + ": from, to, how much", 1.0f, lines };
+    };
+    return {
+        { "Oscillators", {
+            { oscillator (1), oscillator (2) },
+            { { "Mixer", 1.0f, { { { "subWave", "Sub" } }, { { "subLevel", "Sub" }, { "noise", "Noise" }, { "ring", "Ring" } } } },
+              { "Voices", 1.6f, { { { "mode", "" }, { "unison", "Voices to a key" } },
+                                  { { "unisonDetune", "Detune" }, { "unisonWidth", "Width" }, { "glide", "Glide" }, { "bendRange", "Pitch wheel" }, { "volume", "Volume" } } } } } } },
+        { "Filters", {
+            { { "Filters: drag for filter 1", 1.6f, { { { "routing", "" }, { "type1", "1" }, { "type2", "2" } },
+                                                      { { "cutoff1", "Cutoff 1" }, { "res1", "Resonance 1" }, { "cutoff2", "Cutoff 2" }, { "res2", "Resonance 2" }, { "saturation", "Saturation" } } }, filters },
+              { "What moves the filters", 1.0f, { { { "filterEnv", "Envelope" }, { "env2", "To filter 2" }, { "keyTrack", "Key follow" }, { "filterTouch", "Touch" } } } } },
+            { { "Filter envelope", 1.0f, { knobs ("filter") }, envelopeGraph ("filter") },
+              { "Loudness envelope", 1.2f, { loudKnobs }, envelopeGraph ("loud") } } } },
+        { "Modulation", {
+            { lfo (1), lfo (2), lfo (3) },
+            { routes (1, 3), routes (4, 6) } } },
+        { "Effects", {
+            { { "Chorus or phaser", 1.0f, { { { "chorusMode", "" } }, { { "chorusRate", "Speed" }, { "chorusDepth", "Depth" }, { "chorusMix", "Mix" } } } },
+              { "Echo, in time with the song", 1.0f, { { { "delayTime", "" }, { "pingPong", "Side to side" } }, { { "delayFeedback", "Repeats" }, { "delayMix", "Mix" } } } },
+              { "Reverb", 0.7f, { {}, { { "reverbSize", "Size" }, { "reverbMix", "Mix" } } } } } } }
+    };
+}
+
+//==============================================================================
+/** A falling ramp, without the sharp corner that would fold back as whistles. */
+static float saw (float phase, float step)
+{
+    auto x = 1.0f - 2.0f * phase;
+    if (phase < step)             { const auto t = phase / step;          x -= 1.0f - t * (2.0f - t); }
+    else if (phase > 1.0f - step) { const auto t = (phase - 1.0f) / step; x += 1.0f + t * (2.0f + t); }
+    return x;
+}
+
+/** High for 1 - width of each turn: the difference of two ramps, which has no offset whatever the width. */
+static float pulse (float phase, float width, float step)
+{
+    auto other = phase + width;
+    if (other >= 1.0f) other -= 1.0f;
+    return 0.8f * (saw (phase, step) - saw (other, step));
+}
+
+/** Four poles, solved together so that resonance stays in tune however high it is turned. */
+static float ladder (std::array<float, 4>& stages, float x, float hz, float resonance, float rate)
+{
+    const auto k = feedbackOf (resonance);
+    const auto g = std::tan (juce::MathConstants<float>::pi * juce::jlimit (20.0f, 0.2f * rate, hz) / rate);
+    const auto G = g / (1.0f + g);
+    const auto S = (G * G * G * stages[0] + G * G * stages[1] + G * stages[2] + stages[3]) / (1.0f + g);
+    auto y = std::tanh ((0.5f * (1.0f + 0.5f * k) * x - k * S) / (1.0f + k * G * G * G * G));
+    for (auto& st : stages)
+    {
+        const auto v = G * (y - st);
+        y = v + st;
+        st = y + v;
+    }
+    return y;
+}
+
+/** Two poles, any of four ways out: low, high, band or notch. */
+static float twoPole (float* state, int type, float x, float hz, float resonance, float rate)
+{
+    const auto g = std::tan (juce::MathConstants<float>::pi * juce::jlimit (20.0f, 0.45f * rate, hz) / rate);
+    const auto k = dampingOf (resonance);
+    const auto a1 = 1.0f / (1.0f + g * (g + k)), a2 = g * a1, a3 = g * a2;
+    const auto in = std::tanh (0.7f * x);
+    const auto v3 = in - state[1];
+    const auto v1 = a1 * state[0] + a2 * v3;
+    const auto v2 = state[1] + a2 * state[0] + a3 * v3;
+    state[0] = 2.0f * v1 - state[0];
+    state[1] = 2.0f * v2 - state[1];
+    return (type == 0 ? v2 : type == 1 ? in - k * v1 - v2 : type == 2 ? k * v1 : in - k * v1) * (0.4f + 0.3f * k);
+}
+
+float HyperSynthModule::Contour::next (bool gate)
+{
+    if (! gate) { rising = false; level -= level * release; }
+    else if (rising)
+    {
+        level += (1.3f - level) * attack;
+        if (level >= 1.0f) { level = 1.0f; rising = false; }
+    }
+    else level += (sustain - level) * decay;
+    return level;
+}
+
+float HyperSynthModule::random()
+{
+    seed = seed * 1664525u + 1013904223u;
+    return (float) (juce::int32) seed * 4.6566129e-10f;
+}
+
+float HyperSynthModule::offsetOf (int voice, int count) noexcept
+{
+    // Spread evenly from -1 to 1
+    return count <= 1 ? 0.0f : -1.0f + 2.0f * (float) voice / (float) (count - 1);
+}
+
+//==============================================================================
+void HyperSynthModule::prepareToPlay (double sr, int)
+{
+    rate = 2.0f * (float) sr;
+    baseRate = sr;
+    bend = wheel = channelPressure = 0.0f;
+    pedal = false;
+    fresh = true;
+    seed = 5;
+    for (auto& v : voices)
+    {
+        v = {};
+        for (auto& o : v.saws) for (auto& p : o) p = 0.5f + 0.5f * random();
+        for (auto& p : v.phase) p = 0.5f + 0.5f * random();
+    }
+    for (auto& l : chorusLines) l.prepare ((int) (sr * 0.03));
+    {
+        const juce::ScopedLock lock (making);
+        echoRate = sr;
+        if (echo != nullptr) for (auto& l : echo->lines) l.prepare ((int) (sr * 3.0));
+    }
+    for (auto& t : delayTone) t.setCutoff (5000.0f, sr);
+    delaySamples.prepare (sr, 1000.0f, 0.15);
+    reverb.setSampleRate (sr);
+    reset();
+}
+
+void HyperSynthModule::chosen()
+{
+    const juce::ScopedLock lock (making);
+    if (echo != nullptr) return;
+    auto made = std::make_unique<Echo>();
+    for (auto& l : made->lines) l.prepare ((int) (juce::jmax (44100.0, echoRate) * 3.0));
+    echo = std::move (made);
+    liveEcho.store (echo.get(), std::memory_order_release);
+}
+
+void HyperSynthModule::reset()
+{
+    numHeld = 0;
+    playing = mode->choiceIndex() + 8 * unisonVoices->choiceIndex();
+    for (auto& v : voices) rest (v);
+    for (auto& h : history) h.fill (0.0f);
+    dc.fill (0.0f);
+    quiet = 1 << 20;
+    for (auto& l : chorusLines) l.clear();
+    if (auto* e = liveEcho.load (std::memory_order_acquire)) for (auto& l : e->lines) l.clear();
+    for (auto& a : allpass) a.fill (0.0f);
+    phaserLast.fill (0.0f);
+    for (auto& t : delayTone) t.z = 0.0f;
+    reverb.reset();
+    fxQuiet = 1 << 30;
+    fxClear = true;
+}
+
+void HyperSynthModule::rest (Voice& v)
+{
+    v.gate = v.sounding = false;
+    v.filterEnv.level = v.loudEnv.level = 0.0f;
+    v.filter1.fill (0.0f);
+    v.filter2.fill (0.0f);
+}
+
+void HyperSynthModule::start (Voice& v, int key, int strength, bool again)
+{
+    v.key = key;
+    v.goal = (float) key;
+    if (glide->natural() <= 2.0f) v.note = v.goal; // otherwise it glides from where it was
+    if (! again) return;                            // legato: only the pitch moves
+    v.velocity = (float) strength / 127.0f;
+    v.pressure = 0.0f;
+    v.filterEnv.rising = v.loudEnv.rising = true;
+    v.gate = v.sounding = true;
+    v.age = ++strikes;
+}
+
+void HyperSynthModule::playKey (int key, int strength)
+{
+    // For each voice of a unison: the same key again, else a resting voice, else the one that was let go or struck first
+    const auto n = stack();
+    std::array<Voice*, 4> chosen {};
+    for (int c = 0; c < n; ++c)
+    {
+        Voice* best = nullptr;
+        const auto rank = [key] (const Voice& v) { return v.sounding && v.key == key ? 0 : ! v.sounding ? 1 : ! v.gate ? 2 : 3; };
+        for (auto& v : voices)
+        {
+            if (std::find (chosen.begin(), chosen.begin() + c, &v) != chosen.begin() + c) continue;
+            if (best == nullptr) { best = &v; continue; }
+            if (const auto a = rank (v), b = rank (*best); a < b || (a == b && v.age < best->age)) best = &v;
+        }
+        chosen[(size_t) c] = best;
+        best->detune = best->place = offsetOf (c, n);
+        start (*best, key, strength, true);
+    }
+}
+
+void HyperSynthModule::releaseUnheld()
+{
+    for (auto& v : voices)
+        if (v.gate && std::none_of (held.begin(), held.begin() + numHeld, [&] (const Held& h) { return h.key == v.key; })) v.gate = false;
+}
+
+void HyperSynthModule::toNewest (bool pressed)
+{
+    // One note at a time, on the first voices: the newest key held
+    const auto n = stack();
+    if (numHeld == 0) { for (auto& v : voices) v.gate = false; return; }
+    const auto& newest = held[(size_t) numHeld - 1];
+    for (int c = 0; c < n; ++c)
+    {
+        auto& v = voices[(size_t) c];
+        v.detune = v.place = offsetOf (c, n);
+        const auto smooth = mode->choiceIndex() == legato && v.gate;
+        if (pressed || v.key != newest.key || ! v.gate) start (v, newest.key, newest.velocity, ! smooth);
+    }
+}
+
+void HyperSynthModule::handle (const juce::MidiMessage& m)
+{
+    const auto drop = [this] (auto gone)
+    {
+        const auto end = std::remove_if (held.begin(), held.begin() + numHeld, gone);
+        numHeld = (int) (end - held.begin());
+    };
+    const auto isChords = mode->choiceIndex() == chords;
+    if (m.isNoteOn())
+    {
+        drop ([&] (const Held& h) { return h.key == m.getNoteNumber(); });
+        if (numHeld == (int) held.size()) drop ([first = held[0].key] (const Held& h) { return h.key == first; });
+        held[(size_t) numHeld++] = { m.getNoteNumber(), m.getVelocity(), true };
+        if (isChords) { playKey (m.getNoteNumber(), m.getVelocity()); releaseUnheld(); }
+        else          toNewest (true);
+    }
+    else if (m.isNoteOff())
+    {
+        if (pedal) { for (auto& h : held) if (h.key == m.getNoteNumber()) h.down = false; return; }
+        drop ([&] (const Held& h) { return h.key == m.getNoteNumber(); });
+        if (isChords) releaseUnheld(); else toNewest (false);
+    }
+    else if (m.isSustainPedalOn()) pedal = true;
+    else if (m.isSustainPedalOff())
+    {
+        pedal = false;
+        drop ([] (const Held& h) { return ! h.down; });
+        if (isChords) releaseUnheld(); else toNewest (false);
+    }
+    else if (m.isPitchWheel())         bend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f;
+    else if (m.isControllerOfType (1)) wheel = (float) m.getControllerValue() / 127.0f;
+    else if (m.isChannelPressure())    channelPressure = (float) m.getChannelPressureValue() / 127.0f;
+    else if (m.isAftertouch())
+    {
+        for (auto& v : voices) if (v.gate && v.key == m.getNoteNumber()) v.pressure = (float) m.getAfterTouchValue() / 127.0f;
+    }
+    else if (m.isAllNotesOff())        { numHeld = 0; releaseUnheld(); }
+    else if (m.isAllSoundOff())        { pedal = false; reset(); }
+}
+
+void HyperSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    const auto total = buffer.getNumSamples();
+    float* out[] { buffer.getWritePointer (0), buffer.getWritePointer (1) };
+
+    // A new way of playing starts afresh: the voices fade as they would when let go
+    if (const auto p = mode->choiceIndex() + 8 * unisonVoices->choiceIndex(); p != playing)
+    {
+        playing = p;
+        numHeld = 0;
+        for (auto& v : voices) v.gate = false;
+    }
+
+    enum { cutoff1At, cutoff2At, res1At, res2At, shape1At, shape2At, level1At, level2At, saturationAt, width1At, width2At, formant1At, formant2At };
+    const std::array<float, numKnobs> set { std::log2 (cutoff1->natural()), std::log2 (cutoff2->natural()), res1->get(), res2->get(), osc[0].shape->get(), osc[1].shape->get(),
+                                            osc[0].level->get(), osc[1].level->get(), saturation->get(), osc[0].width->get(), osc[1].width->get(),
+                                            osc[0].formant->natural(), osc[1].formant->natural() };
+    if (std::exchange (fresh, false)) now = set;
+
+    const auto stepOf = [this] (float ms) { return 1.0f - std::exp (-1.0f / (juce::jmax (0.05f, ms) * 0.001f * rate)); };
+    for (auto& v : voices)
+    {
+        v.filterEnv.attack = stepOf (filterAdsr[0]->natural() / 1.466f); // it aims beyond the top, and gets there in the time shown
+        v.filterEnv.decay = stepOf (filterAdsr[1]->natural() / 3.0f);
+        v.filterEnv.sustain = filterAdsr[2]->get();
+        v.filterEnv.release = stepOf (filterAdsr[3]->natural() / 4.6f);
+        v.loudEnv.attack = stepOf (loudAdsr[0]->natural() / 1.466f);
+        v.loudEnv.decay = stepOf (loudAdsr[1]->natural() / 3.0f);
+        v.loudEnv.sustain = loudAdsr[2]->get();
+        v.loudEnv.release = stepOf (loudAdsr[3]->natural() / 4.6f);
+    }
+
+    // The routes that are in use
+    struct Route { int from, to; float amount; };
+    std::array<Route, numRoutes> routes {};
+    int numActive = 0;
+    for (int r = 0; r < numRoutes; ++r)
+        if (const auto f = routeFrom[(size_t) r]->choiceIndex(); f != none && routeAmount[(size_t) r]->natural() != 0.0f)
+            routes[(size_t) numActive++] = { f, routeTo[(size_t) r]->choiceIndex(), routeAmount[(size_t) r]->natural() * 0.01f };
+
+    struct Osc { int model, count; const Wavetable* table; float semis; };
+    std::array<Osc, 2> oscs {};
+    static constexpr int counts[] { 3, 5, 7, 9 };
+    for (size_t o = 0; o < 2; ++o)
+        oscs[o] = { osc[o].model->choiceIndex(), counts[juce::jlimit (0, 3, osc[o].saws->choiceIndex())],
+                    tables.empty() ? nullptr : &tables[(size_t) juce::jlimit (0, (int) tables.size() - 1, osc[o].table->choiceIndex())],
+                    osc[o].semi->natural() + osc[o].fine->natural() * 0.01f };
+
+    const auto pi = juce::MathConstants<float>::pi, twoPi = 2.0f * pi;
+    const auto knob = stepOf (12.0f), lfoEase = stepOf (1.5f);
+    const auto slide = glide->natural() <= 2.0f ? 1.0f : stepOf (glide->natural() / 3.0f);
+    const auto n = stack();
+    const auto loud = 0.4f * juce::Decibels::decibelsToGain (volume->natural()) / std::sqrt ((float) n);
+    const auto blockDc = 1.0f - std::exp (-2.0f * pi * 8.0f / rate);
+    const auto type1Now = type1->choiceIndex(), type2Now = type2->choiceIndex(), routingNow = routing->choiceIndex();
+    const auto envAmount = filterEnvAmount->natural() * 0.01f, env2Now = env2->get(), track = keyTrack->get(), touchFilter = filterTouch->get();
+    const auto touchLoud = loudTouch->get(), subNow = subLevel->get(), noiseNow = noiseLevel->get(), ringNow = ringLevel->get();
+    const auto subSquare = subWave->choiceIndex() == 0;
+    const auto spread = unisonDetune->get() * unisonDetune->get() * 0.6f, widthNow = unisonWidth->get();
+    const auto semis = bendRange->natural();
+
+    // The LFOs, pulled gently into place on the song's beat when they follow it
+    const auto sr = (double) rate;
+    const auto tempo = juce::jmax (1.0, clock.tempo.load (std::memory_order_relaxed));
+    const auto beat = clock.beat.load (std::memory_order_relaxed);
+    static constexpr double lfoBeats[] { 0.0, 4.0, 2.0, 1.0, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0 };
+    std::array<double, numLfos> lfoStep {}, beats {};
+    std::array<int, numLfos> shapes {};
+    for (size_t l = 0; l < numLfos; ++l)
+    {
+        beats[l] = lfoBeats[juce::jlimit (0, 8, lfoFollow[l]->choiceIndex())];
+        lfoStep[l] = beats[l] > 0.0 ? tempo / 60.0 / beats[l] / sr : (double) lfoRate[l]->natural() / sr;
+        shapes[l] = lfoShape[l]->choiceIndex();
+    }
+    const auto beatStep = tempo / 60.0 / sr;
+
+    // One oscillator's wave, by its kind
+    const auto wave = [&] (Voice& v, size_t o, float pitch, float shape, float width, float formant)
+    {
+        const auto& setup = oscs[o];
+        const auto step = juce::jlimit (1.0e-7f, 0.24f, 440.0f * std::exp2 ((pitch - 69.0f) / 12.0f) / rate);
+        auto& phase = v.phase[o];
+        phase += step;
+        if (phase >= 1.0f) phase -= 1.0f;
+        switch (setup.model)
+        {
+            case hyperSaw:
+            {
+                // Each saw a little out of tune, the outer ones as loud as the width says
+                const auto centre = 1.0f - 0.55f * width, side = 0.15f + 0.85f * width;
+                const auto norm = 1.0f / std::sqrt (centre * centre + (float) (setup.count - 1) * side * side);
+                float sum = 0.0f;
+                for (int s = 0; s < setup.count; ++s)
+                {
+                    const auto st = juce::jmin (0.24f, step * (1.0f + 0.05776f * SupersawModule::detuneOf (shape, s, setup.count)));
+                    auto& p = v.saws[o][(size_t) s];
+                    p += st;
+                    if (p >= 1.0f) p -= 1.0f;
+                    sum += saw (p, st) * (s == setup.count / 2 ? centre : side);
+                }
+                return sum * norm * 1.3f;
+            }
+            case wavetable:
+                return setup.table == nullptr ? 0.0f : setup.table->read (Wavetable::levelFor (step), shape, phase);
+            case grain:
+            {
+                // A grain of the wave each turn, played faster or slower: a resonance that stays where it is set
+                if (setup.table == nullptr) return 0.0f;
+                const auto ratio = std::exp2 (formant / 12.0f);
+                auto inner = phase * ratio;
+                inner -= std::floor (inner);
+                const auto window = std::sin (pi * phase);
+                return 1.6f * window * window * setup.table->read (Wavetable::levelFor (step * ratio), shape, inner);
+            }
+            default:
+                return (1.0f - shape) * saw (phase, step) + shape * pulse (phase, juce::jlimit (0.05f, 0.95f, width), step);
+        }
+    };
+
+    auto event = midi.begin();
+    for (int i = 0; i < total; ++i)
+    {
+        for (; event != midi.end() && (*event).samplePosition <= i; ++event) handle ((*event).getMessage());
+
+        auto any = false;
+        for (auto& v : voices)
+        {
+            if (v.sounding && ! v.gate && v.loudEnv.level < 1.0e-5f) rest (v);
+            any = any || v.sounding;
+        }
+        quiet = any ? 0 : quiet + 1;
+        if (quiet > taps && std::abs (dc[0]) + std::abs (dc[1]) < 1.0e-6f)
+        {
+            dc.fill (0.0f);
+            out[0][i] = out[1][i] = 0.0f;
+            continue;
+        }
+        for (size_t k = 0; k < now.size(); ++k) now[k] += (set[k] - now[k]) * knob;
+
+        float sums[2][2] {};
+        for (int twice = 0; twice < 2; ++twice)
+        {
+            for (size_t l = 0; l < numLfos; ++l)
+            {
+                const auto before = lfoTurn[l];
+                lfoTurn[l] += lfoStep[l];
+                if (beats[l] > 0.0 && beat >= 0.0)
+                {
+                    auto off = std::fmod ((beat + (2 * i + twice) * beatStep) / beats[l], 1.0) - lfoTurn[l];
+                    off -= std::round (off);
+                    lfoTurn[l] += off * 0.001;
+                }
+                if (lfoTurn[l] >= 1.0 || lfoTurn[l] < before - 0.5) { lfoFrom[l] = lfoHeld[l]; lfoHeld[l] = random(); }
+                lfoTurn[l] -= std::floor (lfoTurn[l]);
+                const auto t = (float) lfoTurn[l];
+                const float values[] { std::sin (twoPi * t), 1.0f - 4.0f * std::abs (t - 0.5f), 1.0f - 2.0f * t, t < 0.5f ? 1.0f : -1.0f, lfoHeld[l],
+                                       lfoFrom[l] + (lfoHeld[l] - lfoFrom[l]) * t * t * (3.0f - 2.0f * t) };
+                lfoValue[l] += (values[juce::jlimit (0, 5, shapes[l])] - lfoValue[l]) * lfoEase;
+            }
+
+            for (int k = 0; k < numVoices; ++k)
+            {
+                auto& v = voices[(size_t) k];
+                if (! v.sounding) continue;
+                v.note += (v.goal - v.note) * slide;
+                const auto fEnv = v.filterEnv.next (v.gate);
+                const auto aEnv = v.loudEnv.next (v.gate);
+
+                // Where each route takes its target
+                const float sources[numSources] { 0.0f, lfoValue[0], lfoValue[1], lfoValue[2], fEnv, aEnv, wheel, v.velocity,
+                                                  juce::jmax (channelPressure, v.pressure), (v.note - 60.0f) / 24.0f };
+                std::array<float, numTargets> mod {};
+                for (int r = 0; r < numActive; ++r) mod[(size_t) routes[(size_t) r].to] += routes[(size_t) r].amount * sources[routes[(size_t) r].from];
+
+                const auto pitch = v.note + bend * semis + v.detune * spread + 24.0f * mod[toPitch];
+                const auto o1 = wave (v, 0, pitch + oscs[0].semis + 24.0f * mod[toPitch1], juce::jlimit (0.0f, 1.0f, now[shape1At] + mod[toShape1]), now[width1At],
+                                      now[formant1At] + 24.0f * mod[toFormant]);
+                const auto o2 = wave (v, 1, pitch + oscs[1].semis + 24.0f * mod[toPitch2], juce::jlimit (0.0f, 1.0f, now[shape2At] + mod[toShape2]), now[width2At],
+                                      now[formant2At] + 24.0f * mod[toFormant]);
+
+                // The sub oscillator, an octave below the first
+                const auto subStep = juce::jlimit (1.0e-7f, 0.24f, 220.0f * std::exp2 ((pitch + oscs[0].semis - 69.0f) / 12.0f) / rate);
+                v.subPhase += subStep;
+                if (v.subPhase >= 1.0f) v.subPhase -= 1.0f;
+                const auto sub = subSquare ? pulse (v.subPhase, 0.5f, subStep) : 1.0f - 4.0f * std::abs (v.subPhase - 0.5f);
+
+                const auto a = o1 * now[level1At], b = o2 * juce::jlimit (0.0f, 1.0f, now[level2At] + mod[toLevel2]);
+                const auto extras = sub * subNow + random() * noiseNow * 0.7f + o1 * o2 * ringNow;
+
+                // Two filters, swept by the envelope, the keys and the routes
+                const auto swept = envAmount * fEnv * 7.0f * (1.0f - touchFilter * (1.0f - v.velocity));
+                const auto shared = track * (pitch - 60.0f) / 12.0f + 6.0f * mod[toCutoffs];
+                const auto hz1 = std::exp2 (now[cutoff1At] + swept + shared + 6.0f * mod[toCutoff1]);
+                const auto hz2 = std::exp2 (now[cutoff2At] + swept * env2Now + shared + 6.0f * mod[toCutoff2]);
+                const auto r1 = juce::jlimit (0.0f, 1.0f, now[res1At] + mod[toResonance]), r2 = juce::jlimit (0.0f, 1.0f, now[res2At] + mod[toResonance]);
+                const auto sat = juce::jlimit (0.0f, 1.0f, now[saturationAt] + mod[toSaturation]);
+                const auto first = [&] (float x) { return type1Now == 0 ? ladder (v.filter1, x, hz1, r1, rate) : twoPole (v.filter1.data(), type1Now - 1, x, hz1, r1, rate); };
+                const auto second = [&] (float x) { return twoPole (v.filter2.data(), type2Now, x, hz2, r2, rate); };
+                const auto saturate = [sat] (float x) { return sat > 0.0f ? std::tanh (x * (1.0f + 6.0f * sat)) / (1.0f + 1.5f * sat) : x; };
+                float y;
+                if (routingNow == serial)        y = second (saturate (first (a + b + extras)));
+                else if (routingNow == parallel) y = saturate (0.7f * (first (a + b + extras) + second (a + b + extras)));
+                else                             y = saturate (first (a + extras) + second (b));
+
+                const auto heard = y * aEnv * (1.0f - touchLoud * (1.0f - v.velocity)) * juce::jmax (0.0f, 1.0f + mod[toVolume]);
+                const auto place = juce::jlimit (-1.0f, 1.0f, (n > 1 ? v.place * widthNow : 0.15f * ((float) (k % 4) / 1.5f - 1.0f)) + mod[toPan]);
+                const auto angle = pi * 0.25f * (1.0f + place);
+                sums[0][twice] += heard * 1.41421356f * std::cos (angle);
+                sums[1][twice] += heard * 1.41421356f * std::sin (angle);
+            }
+        }
+
+        at = (at + 2) & 63;
+        for (size_t ch = 0; ch < 2; ++ch)
+        {
+            auto& h = history[ch];
+            h[(size_t) ((at - 1) & 63)] = sums[ch][0];
+            h[(size_t) at] = sums[ch][1];
+            float sum = 0.0f;
+            for (int tap = 0; tap < taps; ++tap) sum += kernel[(size_t) tap] * h[(size_t) ((at - tap) & 63)];
+            dc[ch] += (sum - dc[ch]) * blockDc;
+            out[ch][i] = (sum - dc[ch]) * loud;
+        }
+    }
+    for (; event != midi.end(); ++event) handle ((*event).getMessage());
+
+    effects (buffer);
+}
+
+void HyperSynthModule::effects (juce::AudioBuffer<float>& buffer)
+{
+    const auto total = buffer.getNumSamples();
+    float* io[] { buffer.getWritePointer (0), buffer.getWritePointer (1) };
+    const auto chorusKind = chorusMode->choiceIndex();
+    const auto echoes = delayMix->get(), reverbed = reverbMix->get();
+    if (chorusKind == 0 && echoes <= 0.0f && reverbed <= 0.0f)
+    {
+        if (! fxClear) { for (auto& l : chorusLines) l.clear(); if (auto* e = liveEcho.load (std::memory_order_acquire)) for (auto& l : e->lines) l.clear(); reverb.reset(); fxClear = true; }
+        return;
+    }
+
+    // Asleep when nothing has come in or gone out for a while
+    const auto coming = buffer.getMagnitude (0, total);
+    if (coming > 1.0e-6f) fxQuiet = 0; // wakes
+    if (fxQuiet > (int) baseRate)
+    {
+        if (! fxClear) { for (auto& l : chorusLines) l.clear(); if (auto* e = liveEcho.load (std::memory_order_acquire)) for (auto& l : e->lines) l.clear(); reverb.reset(); fxClear = true; }
+        return;
+    }
+    fxClear = false;
+
+    const auto twoPi = juce::MathConstants<float>::twoPi;
+    if (chorusKind > 0)
+    {
+        const auto depth = chorusDepth->get();
+        const tools::MixGains gains (chorusMix->get());
+        const auto step = (double) chorusRate->natural() / baseRate;
+        for (int i = 0; i < total; ++i)
+        {
+            chorusTurn += step;
+            chorusTurn -= std::floor (chorusTurn);
+            for (size_t ch = 0; ch < 2; ++ch)
+            {
+                const auto swing = std::sin (twoPi * ((float) chorusTurn + 0.25f * (float) ch));
+                const auto x = io[ch][i];
+                float wet;
+                if (chorusKind == 1)
+                {
+                    // A copy a few milliseconds late, the lateness swinging
+                    const auto lateness = (float) baseRate * 0.001f * (7.0f + 5.0f * depth * (1.0f + swing));
+                    chorusLines[ch].write (x);
+                    wet = chorusLines[ch].at (lateness);
+                }
+                else
+                {
+                    // Four stages that shift the phase, swept up and down, fed back a little
+                    const auto hz = 200.0f * std::exp2 (depth * 4.0f * (1.0f + swing) * 0.5f + 0.5f);
+                    const auto t = std::tan (juce::MathConstants<float>::pi * juce::jmin (hz, (float) baseRate * 0.45f) / (float) baseRate);
+                    const auto c = (t - 1.0f) / (t + 1.0f);
+                    auto y = x + 0.5f * phaserLast[ch];
+                    for (auto& z : allpass[ch])
+                    {
+                        const auto o = c * y + z;
+                        z = y - c * o;
+                        y = o;
+                    }
+                    phaserLast[ch] = y;
+                    wet = y;
+                }
+                io[ch][i] = x * gains.dry + wet * gains.wet;
+            }
+        }
+    }
+    if (auto* e = liveEcho.load (std::memory_order_acquire); echoes > 0.0f && e != nullptr)
+    {
+        auto& delayLines = e->lines;
+        const auto tempo = juce::jmax (20.0, clock.tempo.load (std::memory_order_relaxed));
+        delaySamples.setTargetValue ((float) juce::jmin (baseRate * 2.9, delayBeats (delayTime->choiceIndex()) * 60.0 / tempo * baseRate));
+        const auto feedback = 0.9f * delayFeedback->get();
+        const auto across = pingPong->isOn();
+        for (int i = 0; i < total; ++i)
+        {
+            const auto d = delaySamples.getNextValue();
+            const float back[] { delayTone[0].low (delayLines[0].at (d)), delayTone[1].low (delayLines[1].at (d)) };
+            if (across)
+            {
+                delayLines[0].write (0.5f * (io[0][i] + io[1][i]) + feedback * back[1]);
+                delayLines[1].write (feedback * back[0]);
+            }
+            else for (size_t ch = 0; ch < 2; ++ch) delayLines[ch].write (io[ch][i] + feedback * back[ch]);
+            for (size_t ch = 0; ch < 2; ++ch) io[ch][i] += echoes * back[ch];
+        }
+    }
+    if (reverbed > 0.0f)
+    {
+        juce::Reverb::Parameters p;
+        p.roomSize = 0.3f + 0.65f * reverbSize->get();
+        p.damping = 0.5f;
+        p.wetLevel = 0.6f * reverbed;
+        p.dryLevel = 1.0f - 0.5f * reverbed;
+        p.width = 1.0f;
+        reverb.setParameters (p);
+        reverb.processStereo (io[0], io[1], total);
+    }
+
+    const auto going = buffer.getMagnitude (0, total);
+    if (coming <= 1.0e-6f && going < 1.0e-4f) fxQuiet += total; // under -80 dB, and nothing more to come
+    else fxQuiet = 0;
+}
+
+//==============================================================================
+const std::vector<HyperSynthSound>& hyperSynthSounds()
+{
+    enum { classic, hyper, table, grains };
+    enum { three, five, seven, nine };
+    enum { low24, low12, high1, band1, notch1 };
+    enum { low, high, band, notch };
+    enum { inARow, sideBySide, each };
+    enum { chords, oneNote, legato };
+    enum { one, two, threeVoices, four };
+    enum { none, lfo1, lfo2, lfo3, filterEnvelope, loudEnvelope, modWheel, touch, pressure, key };
+    enum { pitch, pitch1, pitch2, shape1, shape2, level2, cutoffs, cutoff1, cutoff2, resonance, saturation, formant, pan, volume };
+    enum { sine, triangle, sawShape, square, randomShape, smooth };
+    enum { off, whole, half, quarter, quarterT, eighth, eighthT, sixteenth, sixteenthT };
+    enum { sixteenthD, eighthTD, eighthD, eighthDotted, quarterTD, quarterD, quarterDotted, halfD };
+    enum { basicShapes, talker, yoi, fmGrowl, fmTalk, throat, machine, syncSweep, choir, glass, combOrgan, swarm };
+    enum { offFx, chorusFx, phaserFx };
+    static const std::vector<HyperSynthSound> sounds {
+        // Leads
+        { "Hyper Lead", "Hyper Synth leads", { { "osc1Shape", 0.5f }, { "osc1Width", 0.7f }, { "osc2Model", classic }, { "osc2Semi", 12 }, { "osc2Level", 0.35f }, { "cutoff1", 5000 },
+            { "res1", 0.2f }, { "filterEnv", 25 }, { "mode", legato }, { "glide", 40 }, { "route2Amount", 2 }, { "route2From", lfo1 }, { "delayMix", 0.25f }, { "delayTime", eighthDotted },
+            { "reverbMix", 0.25f }, { "volume", -3 } } },
+        { "Talking Lead", "Hyper Synth leads", { { "osc1Model", grains }, { "osc1Table", talker }, { "osc1Formant", 14 }, { "osc2Model", hyper }, { "osc2Shape", 0.3f }, { "osc2Level", 0.4f },
+            { "cutoff1", 6000 }, { "filterEnv", 10 }, { "route3From", lfo2 }, { "route3To", formant }, { "route3Amount", 30 }, { "lfo2Rate", 0.7f }, { "mode", legato },
+            { "glide", 50 }, { "delayMix", 0.2f }, { "volume", 3 } } },
+        { "Wavetable Lead", "Hyper Synth leads", { { "osc1Model", table }, { "osc1Table", syncSweep }, { "osc1Shape", 0.2f }, { "osc2Model", classic }, { "osc2Fine", 8 }, { "osc2Level", 0.5f },
+            { "cutoff1", 7000 }, { "filterEnv", 15 }, { "route3From", filterEnvelope }, { "route3To", shape1 }, { "route3Amount", 60 }, { "filterDecay", 900 }, { "filterSustain", 0.2f },
+            { "mode", legato }, { "glide", 30 }, { "volume", 1 } } },
+        { "Saturated Lead", "Hyper Synth leads", { { "osc1Model", classic }, { "osc2Model", classic }, { "osc2Shape", 1 }, { "osc2Width", 0.3f }, { "osc2Semi", 7 }, { "osc2Level", 0.5f },
+            { "cutoff1", 2500 }, { "res1", 0.35f }, { "saturation", 0.6f }, { "filterEnv", 30 }, { "mode", legato }, { "unison", two }, { "unisonDetune", 0.3f },
+            { "route1Amount", 40 }, { "volume", -4 } } },
+
+        // Pads
+        { "Trance Pad", "Hyper Synth pads", { { "osc1Shape", 0.5f }, { "osc1Width", 0.75f }, { "cutoff1", 2200 }, { "filterEnv", 15 }, { "filterAttack", 800 }, { "loudAttack", 500 },
+            { "loudRelease", 1800 }, { "chorusMode", chorusFx }, { "chorusMix", 0.4f }, { "reverbMix", 0.4f }, { "reverbSize", 0.8f }, { "volume", 1 } } },
+        { "Grain Choir", "Hyper Synth pads", { { "osc1Model", grains }, { "osc1Table", choir }, { "osc1Formant", 10 }, { "osc1Shape", 0.4f }, { "osc2Model", grains }, { "osc2Table", choir },
+            { "osc2Formant", 17 }, { "osc2Fine", 9 }, { "osc2Level", 0.6f }, { "cutoff1", 5000 }, { "filterEnv", 0 }, { "loudAttack", 700 }, { "loudRelease", 2500 },
+            { "route3From", lfo2 }, { "route3To", shape1 }, { "route3Amount", 25 }, { "lfo2Rate", 0.15f }, { "unison", two }, { "chorusMode", chorusFx }, { "chorusMix", 0.3f },
+            { "reverbMix", 0.45f }, { "volume", 4 } } },
+        { "Glass Waves", "Hyper Synth pads", { { "osc1Model", table }, { "osc1Table", glass }, { "osc1Shape", 0.3f }, { "osc2Model", table }, { "osc2Table", glass }, { "osc2Shape", 0.7f },
+            { "osc2Semi", 12 }, { "osc2Level", 0.5f }, { "cutoff1", 6000 }, { "filterEnv", 0 }, { "loudAttack", 400 }, { "loudRelease", 2000 }, { "route3From", lfo3 },
+            { "route3To", shape1 }, { "route3Amount", 30 }, { "lfo3Shape", smooth }, { "lfo3Rate", 0.4f }, { "delayMix", 0.3f }, { "reverbMix", 0.4f }, { "volume", 3 } } },
+        { "Phased Strings", "Hyper Synth pads", { { "osc1Shape", 0.35f }, { "osc1Saws", seven }, { "cutoff1", 3500 }, { "filterEnv", 5 }, { "loudAttack", 300 }, { "loudRelease", 1200 },
+            { "chorusMode", phaserFx }, { "chorusRate", 0.2f }, { "chorusDepth", 0.7f }, { "chorusMix", 0.5f }, { "reverbMix", 0.3f }, { "volume", 1 } } },
+        { "Dark Swarm", "Hyper Synth pads", { { "osc1Model", table }, { "osc1Table", swarm }, { "osc1Shape", 0.5f }, { "subLevel", 0.4f }, { "cutoff1", 700 }, { "res1", 0.3f },
+            { "filterEnv", 25 }, { "filterAttack", 2500 }, { "loudAttack", 900 }, { "loudRelease", 3000 }, { "unison", threeVoices }, { "unisonDetune", 0.2f }, { "reverbMix", 0.35f },
+            { "volume", 3 } } },
+
+        // Stabs and chords
+        { "Hoover Stab", "Hyper Synth stabs", { { "osc1Shape", 0.8f }, { "osc1Width", 0.85f }, { "osc2Model", classic }, { "osc2Shape", 1 }, { "osc2Width", 0.2f }, { "osc2Semi", -12 },
+            { "osc2Level", 0.5f }, { "cutoff1", 3000 }, { "filterEnv", 20 }, { "route3From", filterEnvelope }, { "route3To", pitch }, { "route3Amount", -4 }, { "filterAttack", 150 },
+            { "loudRelease", 250 }, { "mode", legato }, { "glide", 80 }, { "volume", -2 } } },
+        { "Pluck Chords", "Hyper Synth stabs", { { "osc1Shape", 0.4f }, { "cutoff1", 600 }, { "res1", 0.3f }, { "filterEnv", 55 }, { "filterDecay", 280 }, { "filterSustain", 0 },
+            { "loudDecay", 900 }, { "loudSustain", 0.2f }, { "loudRelease", 300 }, { "delayMix", 0.3f }, { "delayTime", eighthDotted }, { "reverbMix", 0.25f }, { "volume", 2 } } },
+        { "Supersaw Stab", "Hyper Synth stabs", { { "osc1Shape", 0.6f }, { "osc1Width", 0.8f }, { "osc2Model", hyper }, { "osc2Semi", 12 }, { "osc2Shape", 0.5f }, { "osc2Level", 0.4f },
+            { "cutoff1", 2000 }, { "res1", 0.2f }, { "filterEnv", 40 }, { "filterDecay", 400 }, { "filterSustain", 0.2f }, { "loudDecay", 600 }, { "loudSustain", 0.3f },
+            { "loudRelease", 200 }, { "reverbMix", 0.3f }, { "volume", 1 } } },
+        { "Split Filter Keys", "Hyper Synth stabs", { { "routing", each }, { "osc1Model", classic }, { "osc2Model", classic }, { "osc2Shape", 1 }, { "osc2Level", 0.7f }, { "type2", band },
+            { "cutoff1", 900 }, { "cutoff2", 1800 }, { "res2", 0.5f }, { "filterEnv", 40 }, { "env2", 1 }, { "filterDecay", 350 }, { "filterSustain", 0.1f }, { "loudDecay", 1200 },
+            { "loudSustain", 0.3f }, { "volume", 3 } } },
+
+        // Basses
+        { "Hyper Bass", "Hyper Synth basses", { { "osc1Semi", -12 }, { "osc1Shape", 0.25f }, { "osc1Saws", five }, { "subLevel", 0.6f }, { "cutoff1", 400 }, { "res1", 0.25f },
+            { "filterEnv", 45 }, { "filterDecay", 250 }, { "filterSustain", 0.2f }, { "loudRelease", 80 }, { "mode", oneNote }, { "volume", 0 } } },
+        { "Growl Bass", "Hyper Synth basses", { { "osc1Model", table }, { "osc1Table", fmGrowl }, { "osc1Semi", -12 }, { "subLevel", 0.5f }, { "cutoff1", 1200 }, { "res1", 0.3f },
+            { "filterEnv", 10 }, { "route3From", lfo1 }, { "route3To", shape1 }, { "route3Amount", 45 }, { "lfo1Follow", eighth }, { "lfo1Shape", triangle }, { "route2Amount", 0 },
+            { "saturation", 0.4f }, { "loudRelease", 80 }, { "mode", legato }, { "volume", 0 } } },
+        { "Reese Bass", "Hyper Synth basses", { { "osc1Model", classic }, { "osc1Semi", -12 }, { "osc2Model", classic }, { "osc2Semi", -12 }, { "osc2Fine", 18 }, { "osc2Level", 0.8f },
+            { "cutoff1", 700 }, { "res1", 0.15f }, { "filterEnv", 10 }, { "saturation", 0.35f }, { "loudRelease", 100 }, { "mode", oneNote }, { "volume", -3 } } },
+        { "Sub Drop", "Hyper Synth basses", { { "osc1Model", classic }, { "osc1Semi", -12 }, { "osc1Level", 0.3f }, { "subLevel", 1 }, { "subWave", 1 }, { "type1", low12 + 0 },
+            { "cutoff1", 500 }, { "filterEnv", 0 }, { "route3From", loudEnvelope }, { "route3To", pitch }, { "route3Amount", 3 }, { "loudDecay", 1200 }, { "loudSustain", 0.6f },
+            { "loudRelease", 150 }, { "mode", oneNote }, { "volume", 2 } } },
+
+        // Effects and movement
+        { "Gated Trance", "Hyper Synth movement", { { "osc1Shape", 0.5f }, { "cutoff1", 2500 }, { "filterEnv", 10 }, { "route3From", lfo3 }, { "route3To", volume }, { "route3Amount", -100 },
+            { "lfo3Shape", square }, { "lfo3Follow", sixteenth }, { "loudRelease", 400 }, { "delayMix", 0.2f }, { "reverbMix", 0.3f }, { "volume", -3 } } },
+        { "Machine Arp", "Hyper Synth movement", { { "osc1Model", table }, { "osc1Table", machine }, { "route3From", lfo3 }, { "route3To", shape1 }, { "route3Amount", 70 },
+            { "lfo3Shape", randomShape }, { "lfo3Follow", sixteenth }, { "cutoff1", 3000 }, { "res1", 0.3f }, { "filterEnv", 30 }, { "filterDecay", 200 }, { "filterSustain", 0.2f },
+            { "loudDecay", 300 }, { "loudSustain", 0.5f }, { "loudRelease", 120 }, { "delayMix", 0.3f }, { "delayTime", eighthTD }, { "volume", 12 } } },
+        { "Notch Sweep", "Hyper Synth movement", { { "osc1Shape", 0.6f }, { "routing", sideBySide }, { "type1", notch1 }, { "type2", band }, { "cutoff1", 800 }, { "res1", 0.4f },
+            { "cutoff2", 1600 }, { "res2", 0.4f }, { "filterEnv", 0 }, { "route3From", lfo2 }, { "route3To", cutoffs }, { "route3Amount", 40 }, { "lfo2Rate", 0.12f },
+            { "loudAttack", 400 }, { "loudRelease", 1500 }, { "chorusMode", chorusFx }, { "volume", 1 } } },
+        { "Ring Bells", "Hyper Synth movement", { { "osc1Model", classic }, { "osc1Level", 0.2f }, { "osc2Model", table }, { "osc2Table", basicShapes }, { "osc2Semi", 19 }, { "osc2Level", 0.2f },
+            { "ring", 1 }, { "cutoff1", 9000 }, { "filterEnv", 0 }, { "loudDecay", 2500 }, { "loudSustain", 0 }, { "loudRelease", 1500 }, { "delayMix", 0.25f }, { "reverbMix", 0.35f },
+            { "volume", 7 } } },
+        { "Wobble", "Hyper Synth movement", { { "osc1Semi", -12 }, { "osc1Shape", 0.3f }, { "subLevel", 0.5f }, { "cutoff1", 250 }, { "res1", 0.45f }, { "filterEnv", 0 },
+            { "route3From", lfo1 }, { "route3To", cutoff1 }, { "route3Amount", 55 }, { "lfo1Follow", eighthT }, { "lfo1Shape", triangle }, { "route2Amount", 0 }, { "saturation", 0.5f },
+            { "mode", legato }, { "volume", 2 } } },
+    };
+    return sounds;
+}
+
+} // namespace ek

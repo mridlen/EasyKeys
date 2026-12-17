@@ -89,6 +89,10 @@ public:
     /** Whether it makes sound, or is about to, without a key being held. Audio thread. */
     virtual bool isBusy() const noexcept { return false; }
 
+    /** The chain has chosen it to play. What is too big to keep ready in every part of every layout is made
+        here rather than when it is prepared. Message thread. */
+    virtual void chosen() {}
+
     /** Whose work is being played, for the panel. CREDITS.md has the details. */
     virtual juce::String madeBy() const { return {}; }
 

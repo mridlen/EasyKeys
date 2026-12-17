@@ -30,6 +30,20 @@ the early 1980s.
 **Vintage Poly** and its sounds were made for EasyKeys, after the five-voice polyphonic synths of the late
 1970s and their poly mod.
 
+**Pipe Organ** is Aeolus, by Fons Adriaensen (2003-2022, GPL-3.0-or-later; https://kokkinizita.linuxaudio.org/linuxaudio/aeolus/),
+as made into a plugin by Arthur Benilov (https://github.com/Archie3d/aeolus_plugin, GPL-3.0-or-later), whose new pipe
+models, chiff and spatial voicing it keeps. Its stops are Fons Adriaensen's (GPL-2.0-or-later) and Arthur Benilov's.
+EasyKeys gives it its own panel and reverb; the registrations were made for EasyKeys. See `third_party/aeolus/UPSTREAM.md`.
+
+**Patch Synth** and its sounds were made for EasyKeys, after the semi-modular synths of the 1970s that were
+patched with cables. Its patch bay is our own: a switch on every input in place of a cable.
+
+**Hyper Synth** and its sounds were made for EasyKeys, after the big virtual analog synths of 1990s and 2000s trance
+and dance music. Its HyperSaw shares the Supersaw's detune, and its waves are the Wavetable Synth's.
+
+**Morph Lead** and its sounds were made for EasyKeys, after the virtual analog stage synths of the late 1990s
+and their morph.
+
 **Grand Poly** and its sounds were made for EasyKeys, after the big two-layer polyphonic synths of the late 1970s
 that answered every touch of the keys.
 

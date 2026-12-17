@@ -50,7 +50,7 @@ add_library(easykeys_core STATIC
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/PluginModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
-    src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/SupersawModule.cpp src/instruments/BassLineModule.cpp src/instruments/MonoSynthModule.cpp src/instruments/VintagePolyModule.cpp src/instruments/FmMatrixModule.cpp src/instruments/GrandPolyModule.cpp src/instruments/Wavetables.cpp
+    src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/SupersawModule.cpp src/instruments/BassLineModule.cpp src/instruments/MonoSynthModule.cpp src/instruments/VintagePolyModule.cpp src/instruments/FmMatrixModule.cpp src/instruments/GrandPolyModule.cpp src/instruments/MorphLeadModule.cpp src/instruments/HyperSynthModule.cpp src/instruments/PatchSynthModule.cpp src/instruments/PipeOrganModule.cpp src/instruments/Wavetables.cpp
     src/effects/Effects.cpp src/effects/Arpeggiator.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp
     src/library/PatchLibrary.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp src/library/SetLists.cpp src/library/SongPack.cpp src/library/SetPlayer.cpp
     src/plugins/Bell.cpp src/plugins/PluginLink.cpp src/plugins/PluginWorker.cpp src/plugins/PluginList.cpp src/plugins/ClapFormat.cpp
@@ -97,6 +97,16 @@ target_include_directories(fm_engine SYSTEM INTERFACE third_party)
 add_library(clap_headers INTERFACE)
 target_include_directories(clap_headers SYSTEM INTERFACE ${clap_SOURCE_DIR}/include)
 target_link_libraries(easykeys_core PRIVATE obxf_engine fm_engine clap_headers)
+
+# Aeolus, the pipe organ: compiled in here like the rest, so that JUCE is compiled once; its stops are embedded
+file(GLOB AEOLUS_SOURCES CONFIGURE_DEPENDS third_party/aeolus/aeolus/*.cpp third_party/aeolus/aeolus/dsp/*.cpp)
+file(GLOB AEOLUS_STOPS CONFIGURE_DEPENDS third_party/aeolus/resources/stops/*.ae0 third_party/aeolus/resources/stops/custom/*.json)
+juce_add_binary_data(aeolus_resources NAMESPACE AeolusData HEADER_NAME AeolusData.h SOURCES
+    ${AEOLUS_STOPS} third_party/aeolus/resources/default_organ.json)
+set_target_properties(aeolus_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_sources(easykeys_core PRIVATE ${AEOLUS_SOURCES})
+target_include_directories(easykeys_core SYSTEM PRIVATE third_party/aeolus)
+target_link_libraries(easykeys_core PRIVATE aeolus_resources)
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT MSVC)
     target_compile_options(easykeys_core PRIVATE -msse4.2)
 endif()

@@ -33,11 +33,15 @@ public:
         int poly = -1;       // factory, played by the vintage poly
         int fmMatrix = -1;   // factory, played by the FM matrix
         int grand = -1;      // factory, played by the grand poly
+        int morph = -1;    // factory, played by the Morph Lead
+        int hyper = -1;    // factory, played by the Hyper Synth
+        int patch = -1;    // factory, played by the Patch Synth
+        int pipe = -1;     // factory, played by the Pipe Organ
         int player = -1;     // factory, for the player's own recordings
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
         bool isPreset = false; // the player's own, of one instrument only: file holds it
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && player < 0 && plugin.isEmpty(); }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -77,6 +81,10 @@ public:
     static constexpr const char* polyName = "Vintage Poly";
     static constexpr const char* fmMatrixName = "FM Matrix";
     static constexpr const char* grandName = "Grand Poly";
+    static constexpr const char* morphName = "Morph Lead";
+    static constexpr const char* hyperName = "Hyper Synth";
+    static constexpr const char* patchName = "Patch Synth";
+    static constexpr const char* pipeName = "Pipe Organ";
     static constexpr const char* playerName = "Sample Player";
     static constexpr const char* pluginCategory = "Plugins";
     static constexpr const char* vocoderName = "Vocoder";
