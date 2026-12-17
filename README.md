@@ -30,6 +30,11 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
   envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
   Vintage knob lets the voices drift apart. Twenty-four sounds of brass, pads, leads, keys and basses
+- **Grand Poly**, in the style of the big late-70s two-layer polys: eight voices, each of two layers with
+  their own oscillator, high-pass and low-pass filters and envelopes. How hard a key is struck and how hard
+  it is pressed after brighten, swell, bend and shake each note; a ring modulator adds bells, and a ribbon
+  on the panel bends from wherever it is touched. Twenty-four sounds of brass, strings, pads, leads, keys,
+  bells, basses and effects
 - **FM Matrix**, a modern FM synth: six operators of eight waves each, any of them changing any other or
   itself through a grid you tap and drag, with ratios or fixed pitches, an envelope each, a filter, two LFOs, a
   mod envelope and six routes from the wheel, touch, pressure or the key to almost anything. Twenty-six sounds

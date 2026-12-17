@@ -299,6 +299,7 @@ void GraphView::mouseUp (const juce::MouseEvent& e)
         const auto heard = handle % juce::jmax (1, graph.columnNames.size()) == graph.columnNames.size() - 1;
         p.set (p.get() > 0.0f ? 0.0f : heard ? 1.0f : 0.3f);
     }
+    if (graph.springsBack) for (auto* p : dragged()) p->reset();
     for (auto* p : dragged()) p->endChangeGesture();
 }
 

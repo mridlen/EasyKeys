@@ -25,6 +25,7 @@ struct Graph
     std::function<float (float)> curve;
     juce::String dragX, dragY;
     bool bipolar = false; // fill from the centre line rather than from the bottom
+    bool springsBack = false; // what is dragged goes back to its default when let go, like a ribbon
 
     // picture: whatever it draws. Dragging works as for a curve.
     std::function<void (juce::Graphics&, juce::Rectangle<float>)> picture;
