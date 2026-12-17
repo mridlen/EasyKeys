@@ -66,6 +66,11 @@ public:
     void setKeyboardNumbers (const juce::StringArray&);
     void setKeyboardNumber (const juce::String& name, int number); // swaps with whoever had it
     int numberOf (const juce::String& name) const; // 0 for none. Any thread.
+
+    /** A message from the keyboard of that name, as a MIDI input gives it. */
+    void heardFrom (const juce::String& keyboard, const juce::MidiMessage&);
+    /** The keyboard a key was last pressed on, and how many keys have been, to tell a new one. */
+    std::pair<juce::String, int> lastPlayed() const;
     bool hasQueued(); // MIDI that the next block will hear: for the tests
 
     void sendPitchBend (float minusOneToOne);
@@ -107,6 +112,8 @@ private:
     void numberNewKeyboards();
     mutable juce::SpinLock numbersLock; // held for a few instructions, by a MIDI thread too
     std::array<juce::String, keyboards::count> numbers;
+    juce::String playedOn;
+    int keysPlayed = 0;
     juce::MidiBuffer spread; // with markers for the keyboards
     juce::CriticalSection movedLock;
     std::vector<Moved> moved;

@@ -116,10 +116,13 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   and its Hold, or an effect's switch (*Switch with a button or pedal...* in an effect's menu). Connect it with MIDI
   learn; while anything follows it, it no longer sustains. Forget it to have sustain back
 - Opens every connected MIDI keyboard by itself, including ones plugged in later, and numbers them: Keyboard 1, 2 and
-  so on, in the order it first sees them, changed in *Audio*. Each part of a keysplit plays from any keyboard or from
+  so on, in the order it first sees them. Click their names at the top left (or *Audio*) for the list, and *Set by
+  playing* to number them by pressing a key on each in turn. Each part of a keysplit plays from any keyboard or from
   one (*From* on the keysplit page), and from any MIDI channel or one: a keyboard each for an organ's manuals and a
-  pedalboard, or a sound on a keyboard of its own. A song names the numbers, not the keyboards, so it plays the
-  same with other keyboards; the screen, and a DAW, play every part by its channel
+  pedalboard, or a sound on a keyboard of its own. With several keyboards the keysplit page shows them one at a time
+  (*All keyboards*, *1*, *2*...), and a sound added or split there plays from that keyboard. A song names the
+  numbers, not the keyboards, so it plays the same with other keyboards; the screen, and a DAW, play every part by
+  its channel
 - Keysplits: up to 64 sounds, split across the keyboard or layered, or one for each key, with a page that shows where each of
   them lies and another to mix them. Each has its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch

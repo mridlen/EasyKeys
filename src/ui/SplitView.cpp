@@ -166,6 +166,9 @@ public:
     void show (const std::vector<Part*>& p)
     {
         parts = p;
+        const auto& all = view.song.current().keysplit.parts();
+        colours.clear();
+        for (auto* x : parts) colours.push_back ((int) (std::find (all.begin(), all.end(), x) - all.begin()));
         held = nullptr;
         std::vector<Param*> watched;
         for (auto* x : parts) for (auto* id : { "low", "high", "mute" }) watched.push_back (&x->param (id));
@@ -175,8 +178,9 @@ public:
 
     void arrange()
     {
-        rows = view.song.current().keysplit.rows();
-        if (rows.size() != parts.size()) return; // about to be told of other parts
+        std::vector<juce::Range<int>> keys;
+        for (auto* p : parts) keys.push_back ({ p->lowKey(), p->highKey() + 1 });
+        rows = Keysplit::rowsFor (keys);
         numRows = rows.empty() ? 1 : 1 + *std::max_element (rows.begin(), rows.end());
         const auto space = view.view.getHeight();
         if (space <= 0) return;
@@ -215,6 +219,19 @@ public:
                         (int) all.getStart() + 12, view.view.getViewPositionY() + 6, (int) all.getLength() - 24, 20, juce::Justification::topRight);
         }
 
+        if (parts.empty())
+        {
+            const auto& everyPart = view.song.current().keysplit.parts();
+            const auto any = std::count_if (everyPart.begin(), everyPart.end(), [] (auto* p) { return p->keyboard() == 0; });
+            g.setColour (theme::dim);
+            g.setFont (theme::body (16.0f));
+            auto text = "No sound plays from Keyboard " + juce::String (view.keyboard) + " alone. + Add sound adds one for it, or a sound's From button moves it here.";
+            if (any > 0) text << "\n" << (any == 1 ? "One sound plays" : juce::String (any) + " sounds play") << " from every keyboard: see All keyboards.";
+            g.drawFittedText (text, juce::Rectangle<int> ((int) all.getStart(), 0, (int) all.getLength(), getHeight()).reduced (24, 8),
+                              juce::Justification::centred, 3);
+            return;
+        }
+
         std::vector<int> inRow ((size_t) numRows);
         for (auto r : rows) ++inRow[(size_t) r];
         for (size_t i = 0; i < parts.size(); ++i)
@@ -231,7 +248,7 @@ public:
                 g.drawText (p.soundName, 10, (int) r.getY(), (int) all.getStart() - 18, (int) r.getHeight(), juce::Justification::centredLeft);
             }
 
-            g.setColour (theme::part ((int) i).withAlpha (p.param ("mute").isOn() ? 0.25f : chosen || over ? 0.95f : 0.75f));
+            g.setColour (theme::part (colours[i]).withAlpha (p.param ("mute").isOn() ? 0.25f : chosen || over ? 0.95f : 0.75f));
             g.fillRoundedRectangle (r, 5.0f);
             if (chosen)
             {
@@ -330,7 +347,7 @@ private:
 
     SplitView& view;
     std::vector<Part*> parts;
-    std::vector<int> rows;
+    std::vector<int> rows, colours;
     int numRows = 1, rowHeight = 40, hovered = -1;
     std::unique_ptr<ParamWatcher> watcher;
     Part* held = nullptr;
@@ -347,21 +364,84 @@ SplitView::SplitView (Song& k, AudioHost& h, KeyMap m) : song (k), host (h), key
     view.setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::nonHover);
     view.setWantsKeyboardFocus (false);
     addAndMakeVisible (view);
+    numberKeyboards.setWantsKeyboardFocus (false);
+    numberKeyboards.setTooltip ("Which keyboard is Keyboard 1, 2 and so on");
+    numberKeyboards.onClick = [this] { KeyboardNumbers::open (host, getTopLevelComponent(), [this] { updateStrip(); }); };
+    addChildComponent (numberKeyboards);
+    updateStrip();
     startTimerHz (30);
+}
+
+std::vector<Part*> SplitView::partsShown() const
+{
+    std::vector<Part*> shown;
+    for (auto* p : song.current().keysplit.parts()) if (keyboard == 0 || p->keyboard() == keyboard) shown.push_back (p);
+    return shown;
+}
+
+void SplitView::showKeyboard (int k)
+{
+    if (k == keyboard) return;
+    keyboard = k;
+    if (onShowKeyboard) onShowKeyboard (k); // which may choose one of its parts
+    auto* s = selected;
+    selected = nullptr; // shown again, in its place or not at all
+    update (s);
+}
+
+void SplitView::updateStrip()
+{
+    // Every keyboard that has a number, and any number a part plays from
+    juce::StringArray names;
+    const auto numbered = host.keyboardNumbers();
+    auto last = host.isPlugin() ? 0 : numbered.size();
+    for (auto* p : song.current().keysplit.parts()) last = juce::jmax (last, p->keyboard());
+    last = juce::jmax (last, keyboard);
+    if (last >= 2 || (last == 1 && keyboard != 0))
+    {
+        names.add ("All keyboards");
+        for (int i = 1; i <= last; ++i)
+        {
+            auto name = numbered[i - 1].upToFirstOccurrenceOf (" MIDI", false, false).trim();
+            names.add (juce::String (i) + (name.isEmpty() ? "  Keyboard " + juce::String (i) : "  " + name));
+        }
+    }
+    if (names != stripNames)
+    {
+        const auto hadStrip = hasStrip();
+        stripNames = names;
+        strip.clear();
+        for (int i = 0; i < names.size(); ++i)
+        {
+            auto* b = strip.add (new juce::TextButton (names[i]));
+            b->setWantsKeyboardFocus (false);
+            b->setClickingTogglesState (false);
+            b->setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.7f));
+            b->setTooltip (i == 0 ? "Every sound" : "The sounds that play from this keyboard alone");
+            b->onClick = [this, i] { showKeyboard (i); };
+            addAndMakeVisible (b);
+        }
+        numberKeyboards.setVisible (hasStrip() && ! host.isPlugin());
+        if (hadStrip != hasStrip() || hasStrip()) resized();
+    }
+    for (int i = 0; i < strip.size(); ++i) strip[i]->setToggleState (i == keyboard, juce::dontSendNotification);
 }
 SplitView::~SplitView() = default;
 
 void SplitView::update (Part* s)
 {
+    updateStrip();
     const auto& parts = song.current().keysplit.parts();
-    const auto isOther = selected != s || ! map->shows (parts);
+    const auto shown = partsShown();
+    const auto isOther = selected != s || ! map->shows (shown);
     selected = s;
-    if (! map->shows (parts)) map->show (parts);
+    if (! map->shows (shown)) map->show (shown);
     if (isOther)
     {
         details.reset();
+        const auto inView = std::find (shown.begin(), shown.end(), s) != shown.end();
         for (size_t i = 0; i < parts.size(); ++i)
-            if (parts[i] == s) details = std::make_unique<Details> (*this, *s, theme::part ((int) i));
+            if (parts[i] == s && inView) details = std::make_unique<Details> (*this, *s, theme::part ((int) i));
         if (details != nullptr) addAndMakeVisible (*details);
         learn (false);
         resized();
@@ -381,6 +461,8 @@ void SplitView::learn (bool b)
 
 void SplitView::timerCallback()
 {
+    if (++stripTicks % 30 == 0) updateStrip(); // keyboards plugged in, or parts moved to one
+    if (stripTicks % 30 == 0 && ! map->shows (partsShown())) update (selected);
     if (isLearning && ! isVisible()) learn (false);
     if (! isLearning || details == nullptr) return;
     const auto note = host.lastNote.exchange (-1);
@@ -398,6 +480,19 @@ void SplitView::timerCallback()
 void SplitView::resized()
 {
     auto r = getLocalBounds();
+    if (hasStrip())
+    {
+        auto row = r.removeFromTop (32).reduced (0, 2);
+        numberKeyboards.setBounds (row.removeFromRight (160));
+        row.removeFromRight (8);
+        for (auto* b : strip)
+        {
+            const auto w = juce::jmin (220, juce::jmax (120, b->getBestWidthForHeight (row.getHeight())));
+            b->setBounds (row.removeFromLeft (w));
+            row.removeFromLeft (4);
+        }
+        r.removeFromTop (6);
+    }
     const auto top = r.removeFromTop (Details::height);
     if (details != nullptr) details->setBounds (top);
     r.removeFromTop (8);

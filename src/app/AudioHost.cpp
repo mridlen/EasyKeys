@@ -151,7 +151,25 @@ double AudioHost::throughLatencyMs() const
 //==============================================================================
 void AudioHost::handleIncomingMidiMessage (juce::MidiInput* source, const juce::MidiMessage& m)
 {
-    receive (m, source != nullptr ? numberOf (source->getName()) : 0);
+    if (source != nullptr) heardFrom (source->getName(), m);
+    else                   receive (m);
+}
+
+void AudioHost::heardFrom (const juce::String& name, const juce::MidiMessage& m)
+{
+    if (m.isNoteOn())
+    {
+        const juce::SpinLock::ScopedLockType l (numbersLock);
+        playedOn = name;
+        ++keysPlayed;
+    }
+    receive (m, numberOf (name));
+}
+
+std::pair<juce::String, int> AudioHost::lastPlayed() const
+{
+    const juce::SpinLock::ScopedLockType l (numbersLock);
+    return { playedOn, keysPlayed };
 }
 
 bool AudioHost::hasQueued()
