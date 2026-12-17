@@ -4748,7 +4748,13 @@ int main (int argc, char** argv)
         Song song; AudioHost host (song); SongLibrary songs (temp);
         PatchLibrary library (temp.getChildFile ("learn-sounds"));
         MainView view (song, host, library, songs, nullptr);
-        const auto turn = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        // For that long by the clock: on macOS a console program's runDispatchLoopUntil() can return at once,
+        // before the screen has looked at the controllers
+        const auto turn = [] (int ms)
+        {
+            const auto end = juce::Time::getMillisecondCounterHiRes() + ms;
+            while (juce::Time::getMillisecondCounterHiRes() < end) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        };
         const auto sweep = [&] (int c, int to) { for (int v : { 0, 40, 80, 127, 64, to }) host.noteMoved (cc (c, v)); turn (60); };
         std::function<juce::Component* (juce::Component&, const Param&)> find = [&] (juce::Component& c, const Param& p) -> juce::Component*
         {
