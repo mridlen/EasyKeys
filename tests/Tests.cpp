@@ -308,6 +308,85 @@ int main (int argc, char** argv)
     // Each line as it is written, so that a crash on a build machine still shows how far it got, and where
     std::cout << std::unitbuf;
 
+    // The plugin, as a DAW sees it: found in its bundle, played, its screen opened, saved into a
+    // project and opened again from it. Run with a home folder of its own (see CMakeLists.txt).
+    if (args.containsOption ("--vst3"))
+    {
+        section ("the VST3 plugin");
+        const auto bundle = juce::File (args.getValueForOption ("--vst3"));
+        juce::VST3PluginFormat format;
+        juce::OwnedArray<juce::PluginDescription> found;
+        format.findAllTypesForFile (found, bundle.getFullPathName());
+        check (found.size() == 1 && found[0]->isInstrument && found[0]->name == "EasyKeys", "a DAW finds one instrument in " + bundle.getFullPathName());
+        if (found.size() != 1) return 1;
+        const auto make = [&]
+        {
+            juce::String error;
+            auto p = format.createInstanceFromDescription (*found[0], 48000.0, 512, error);
+            check (p != nullptr, "it loads " + error);
+            return p;
+        };
+        const auto settle = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (300); };
+
+        auto plugin = make();
+        if (plugin == nullptr) return 1;
+        check (plugin->getTotalNumOutputChannels() == 2 && plugin->getTotalNumInputChannels() == 0, "it plays in stereo, with its input off at first");
+        plugin->prepareToPlay (48000.0, 512);
+        juce::AudioBuffer<float> b (2, 512);
+        juce::MidiBuffer m;
+        const auto play = [&] (juce::AudioProcessor& p, double seconds, int note, int size = 512) // never more than it was told of
+        {
+            auto peak = 0.0f;
+            b.setSize (2, size, false, false, true);
+            for (int done = 0; done < (int) (seconds * p.getSampleRate()); done += size)
+            {
+                b.clear();
+                if (done == 0 && note >= 0) m.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 10);
+                p.processBlock (b, m);
+                m.clear();
+                const auto level = b.getMagnitude (0, size);
+                if (! std::isfinite (level)) return -1.0f;
+                peak = juce::jmax (peak, level);
+            }
+            return peak;
+        };
+        settle();
+        const auto peak = play (*plugin, 1.5, 60);
+        check (peak > 0.01f && peak <= 1.0f, "it plays a note: " + juce::String (peak));
+
+        if (std::unique_ptr<juce::AudioProcessorEditor> editor (plugin->createEditorIfNeeded()); editor != nullptr)
+        {
+            check (editor->getWidth() >= 800 && editor->getHeight() >= 500, "its screen opens");
+            editor->setSize (1000, 625);
+            settle();
+            plugin->editorBeingDeleted (editor.get());
+        }
+        else check (false, "its screen opens");
+        check (play (*plugin, 0.2, -1) >= 0.0f, "and it plays on when its screen is closed");
+
+        juce::MemoryBlock state;
+        plugin->getStateInformation (state);
+        check (state.getSize() > 100, "it saves into the project");
+        plugin->releaseResources();
+        plugin = nullptr;
+
+        auto again = make();
+        if (again == nullptr) return 1;
+        again->setStateInformation (state.getData(), (int) state.getSize());
+        settle();
+        juce::MemoryBlock reopened;
+        again->getStateInformation (reopened);
+        check (reopened == state, "and opens from it as it was");
+        again->prepareToPlay (44100.0, 256);
+        const auto replayed = play (*again, 1.5, 64, 256);
+        check (replayed > 0.01f && replayed <= 1.0f, "and plays again: " + juce::String (replayed));
+        again->releaseResources();
+        again = nullptr;
+        settle();
+        std::cout << (failures == 0 ? "All passed" : juce::String (failures) + " failed") << std::endl;
+        return failures == 0 ? 0 : 1;
+    }
+
    #if JUCE_LINUX && defined (__GLIBC__)
     // What each instrument costs when it is ready to play, as every part of every loaded layout holds one of each
     if (args.containsOption ("--memory"))
@@ -3819,6 +3898,80 @@ int main (int argc, char** argv)
             check (again.start (nullptr).isEmpty() == (hasInput && ! refuse), "and they are opened at the start");
         }
 
+    section ("inside a DAW");
+    {
+        Song s;
+        AudioHost host (s, AudioHost::Kind::plugin);
+        check (host.isPlugin() && host.devices.getCurrentAudioDevice() == nullptr && host.useInputs().isEmpty(), "no sound card is opened: the DAW has it");
+        juce::AudioBuffer<float> b (2, 512);
+        juce::MidiBuffer m;
+        int clock = 0;
+        const auto block = [&] (int size, bool tone = false, int outs = 2)
+        {
+            // As a DAW gives it: the input in the same channels as the output
+            b.setSize (2, size, false, false, true);
+            for (int i = 0; i < size; ++i) { b.setSample (0, i, tone ? 0.25f * (float) std::sin (0.05 * clock++) : 1.0f); b.setSample (1, i, tone ? 0.0f : 1.0f); }
+            host.process (b.getArrayOfReadPointers(), tone ? 2 : 0, b.getArrayOfWritePointers(), outs, size, &m);
+            m.clear();
+            return b.getMagnitude (0, 0, size);
+        };
+        check (block (256) == 0.0f, "silent until the DAW has prepared it");
+        host.prepare (48000.0, 256);
+        host.prepare (44100.0, 512); // again, without releasing in between, as some DAWs do
+
+        SongLibrary songs (temp);
+        juce::PropertySet session;
+        auto view = std::make_unique<MainView> (s, host, library, songs, &session);
+        m.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 100); // to the sound a new EasyKeys starts with
+        auto peak = 0.0f;
+        for (int i = 0; i < 130; ++i) peak = juce::jmax (peak, block (512));
+        check (peak > 0.01f && peak < 1.0f, "plays the DAW's notes: " + juce::String (peak));
+        check (host.lastNote == 60 && host.midiCount > 0, "and shows them");
+        for (int size : { 4096, 37 }) check (std::isfinite (block (size)), "in blocks larger than it was told of, and smaller");
+
+        host.takeMoved();
+        m.addEvent (juce::MidiMessage::controllerEvent (1, 7, 100), 3);
+        block (512);
+        const auto moved = host.takeMoved();
+        check (! moved.empty() && moved.back().code == Param::codeOf (1, 7), "its controllers can be learned");
+        host.usePedalAsSwitch (true);
+        m.addEvent (juce::MidiMessage::controllerEvent (1, 64, 127), 0);
+        block (512);
+        check (! host.sustain, "a pedal that is a switch doesn't sustain");
+        host.usePedalAsSwitch (false);
+
+        host.panic();
+        for (int i = 0; i < 40; ++i) block (512);
+        s.addInput (AudioInput::Kind::other);
+        s.inputsLive = true;
+        auto heard = 0.0f;
+        for (int i = 0; i < 30; ++i) heard = block (512, true);
+        check (std::abs (heard - 0.2f) < 0.03f, "the DAW's input is heard: " + juce::String (heard) + ", expected 0.2");
+        const auto stereo = 0.5f * (b.getMagnitude (0, 0, 512) + b.getMagnitude (1, 0, 512));
+        const auto mono = block (512, true, 1);
+        check (mono > 0.05f && mono < stereo + 0.03f, "and in mono: " + juce::String (mono));
+        s.removeInput (*s.inputs().front());
+
+        // The session goes into the DAW's project, as the application's goes into its settings file
+        s.level.set (0.3f);
+        view->saveSession();
+        const auto xml = session.createXml ("Session");
+        check (xml != nullptr && session.getXmlValue ("song") != nullptr, "the session is kept for the project");
+        Song other;
+        AudioHost otherHost (other, AudioHost::Kind::plugin);
+        juce::PropertySet reopened;
+        MainView again (other, otherHost, library, songs, &reopened);
+        reopened.restoreFromXml (*xml);
+        again.reloadSession();
+        check (other.saveState()->toString() == s.saveState()->toString(), "and opened from it");
+        check (juce::approximatelyEqual (other.level.get(), 0.3f), "as it was left");
+
+        view = nullptr;
+        host.release();
+        check (block (256) == 0.0f, "silent once the DAW has let it go");
+        host.prepare (48000.0, 256);
+    }
+
     section ("downloading instruments");
     {
         check (SamplePack::all().size() == 4, "the packs are listed");
@@ -4083,7 +4236,7 @@ int main (int argc, char** argv)
             panel.setSize (1000, 480);
             check (panel.chosen() == 61, "the panel begins with the first key in use");
             run (0.05, { on (64), off (64) });
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
+            waitFor ([&] { return panel.chosen() == 64; }); // as soon as the screen looks, which a busy build machine may put off
             check (panel.chosen() == 64, "playing a key picks it");
             check (panel.isInterestedInFileDrag ({ high.getFullPathName() }) && ! panel.isInterestedInFileDrag ({ mine.getChildFile ("notes.txt").getFullPathName() }), "it takes audio files");
             // Moving: key 61 is the third white key's left neighbour, found by asking for it
@@ -4603,7 +4756,13 @@ int main (int argc, char** argv)
         Song song; AudioHost host (song); SongLibrary songs (temp);
         PatchLibrary library (temp.getChildFile ("learn-sounds"));
         MainView view (song, host, library, songs, nullptr);
-        const auto turn = [] (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); };
+        // For that long by the clock: on macOS a console program's runDispatchLoopUntil() can return at once,
+        // before the screen has looked at the controllers
+        const auto turn = [] (int ms)
+        {
+            const auto end = juce::Time::getMillisecondCounterHiRes() + ms;
+            while (juce::Time::getMillisecondCounterHiRes() < end) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        };
         const auto sweep = [&] (int c, int to) { for (int v : { 0, 40, 80, 127, 64, to }) host.noteMoved (cc (c, v)); turn (60); };
         std::function<juce::Component* (juce::Component&, const Param&)> find = [&] (juce::Component& c, const Param& p) -> juce::Component*
         {

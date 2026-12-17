@@ -12,6 +12,12 @@ namespace ek
 static const juce::String workerFlag ("--plugin-worker="), scanFlag ("--plugin-scan=");
 
 std::function<void (juce::AudioPluginFormatManager&)> PluginWorker::extraFormats;
+juce::File PluginWorker::helper;
+
+juce::File PluginWorker::program()
+{
+    return helper != juce::File() ? helper : juce::File::getSpecialLocation (juce::File::currentExecutableFile);
+}
 
 void PluginWorker::addFormats (juce::AudioPluginFormatManager& m)
 {

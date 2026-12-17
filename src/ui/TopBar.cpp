@@ -36,6 +36,7 @@ TopBar::TopBar (AudioHost& h, Param& song, Param& recordParam) : host (h), recor
         addAndMakeVisible (c);
     }
     inputs.setVisible (false);
+    audio.setVisible (! host.isPlugin()); // in a DAW, sound and keyboards are set up there
     inputs.setColour (juce::TextButton::buttonOnColourId, theme::danger);
     inputs.setColour (juce::TextButton::textColourOnId, theme::background);
     inputs.setTooltip ("Whether microphones and other audio inputs are heard");
@@ -91,8 +92,15 @@ void TopBar::timerCallback()
 
     if (++ticks % 15 == 0)
     {
-        cpu = host.devices.getCpuUsage();
-        keyboards = host.connectedKeyboards().joinIntoString (", ");
+        if (host.isPlugin())
+        {
+            keyboards = "In " + (host.dawName.isNotEmpty() ? host.dawName : juce::String ("a DAW"));
+        }
+        else
+        {
+            cpu = host.devices.getCpuUsage();
+            keyboards = host.connectedKeyboards().joinIntoString (", ");
+        }
         repaint (statusArea);
     }
 }
@@ -153,8 +161,9 @@ void TopBar::paint (juce::Graphics& g)
         g.setColour (activity ? theme::amber : keyboards.isEmpty() ? theme::line : theme::dim);
         g.fillEllipse (lamp);
         g.setColour (theme::dim);
-        g.drawText (juce::String (host.latencyMs(), 1) + " ms  " + juce::String (juce::roundToInt (cpu * 100.0)) + "%",
-                    s.removeFromRight (82), juce::Justification::centredRight);
+        if (! host.isPlugin()) // a DAW shows its own
+            g.drawText (juce::String (host.latencyMs(), 1) + " ms  " + juce::String (juce::roundToInt (cpu * 100.0)) + "%",
+                        s.removeFromRight (82), juce::Justification::centredRight);
         g.drawText (keyboards.isEmpty() ? "No keyboard found" : keyboards, s, juce::Justification::centredLeft);
     }
 

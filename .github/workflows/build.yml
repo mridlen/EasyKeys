@@ -72,6 +72,23 @@ jobs:
           path: EasyKeys-${{ matrix.name }}.*
           retention-days: 14
 
+      # The plugin likewise: the whole bundle, with the worker inside it. Released along with the program.
+      - name: Package the plugin
+        shell: bash
+        run: |
+          cd build/EasyKeysPlugin_artefacts/Release/VST3
+          case "${{ runner.os }}" in
+            Linux)   tar -czf "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.tar.gz" EasyKeys.vst3 ;;
+            macOS)   ditto -c -k --sequesterRsrc --keepParent EasyKeys.vst3 "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.zip" ;;
+            Windows) 7z a -tzip "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.zip" EasyKeys.vst3 > /dev/null ;;
+          esac
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: EasyKeys-VST3-${{ matrix.name }}
+          path: EasyKeys-VST3-${{ matrix.name }}.*
+          retention-days: 14
+
   # Every build of main that passes on all three systems becomes a release, with what changed since the last
   release:
     name: Release

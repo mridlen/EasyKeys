@@ -82,8 +82,9 @@ target_include_directories(easykeys_core
     PUBLIC src
     PRIVATE third_party/mts-esp
     INTERFACE $<TARGET_PROPERTY:easykeys_core,INCLUDE_DIRECTORIES>)
+# Hidden, C too (zlib, FLAC, Opus...), so that the plugin shows a DAW nothing that could be taken for its own
 set_target_properties(easykeys_core PROPERTIES
-    CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON POSITION_INDEPENDENT_CODE ON)
+    C_VISIBILITY_PRESET hidden CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON POSITION_INDEPENDENT_CODE ON)
 
 # Forked engines are third-party code: their headers are kept to the files that wrap
 # them, as system includes so that their warnings don't hide ours.
@@ -126,6 +127,45 @@ juce_add_gui_app(EasyKeys
 target_sources(EasyKeys PRIVATE src/app/Main.cpp)
 target_link_libraries(EasyKeys PRIVATE easykeys_core)
 
+# ---- Plugin: the same, inside a DAW ------------------------------------------
+option(EASYKEYS_PLUGIN "Build EasyKeys as a VST3 plugin too" ON)
+if(EASYKEYS_PLUGIN)
+    # Runs the plugins that the plugin plays, in a process of their own, as the application
+    # does by starting itself again; a plugin can't, being part of the DAW. Carried in its bundle.
+    # A plain program, not a console one: on Windows the core is made for programs that start at
+    # WinMain, and so this has no console window either.
+    add_executable(easykeys-worker WIN32 src/app/WorkerMain.cpp)
+    target_compile_definitions(easykeys-worker PRIVATE JUCE_STANDALONE_APPLICATION=1)
+    target_link_libraries(easykeys-worker PRIVATE easykeys_core)
+
+    juce_add_plugin(EasyKeysPlugin
+        PRODUCT_NAME "EasyKeys" COMPANY_NAME "EasyKeys" BUNDLE_ID "org.easykeys.EasyKeys.plugin"
+        DESCRIPTION "Keyboard instruments for playing live"
+        PLUGIN_MANUFACTURER_CODE Ezky PLUGIN_CODE Ekys
+        FORMATS VST3
+        IS_SYNTH TRUE NEEDS_MIDI_INPUT TRUE NEEDS_MIDI_OUTPUT FALSE IS_MIDI_EFFECT FALSE
+        EDITOR_WANTS_KEYBOARD_FOCUS TRUE
+        VST3_CATEGORIES Instrument Synth
+        ICON_BIG resources/icon/easykeys.png)
+    target_sources(EasyKeysPlugin PRIVATE src/plugin/Plugin.cpp)
+    # The JUCE modules are compiled into easykeys_core already: the plugin client must not bring
+    # them in a second time, only itself.
+    set_property(TARGET juce_audio_plugin_client PROPERTY INTERFACE_LINK_LIBRARIES "")
+    target_link_libraries(EasyKeysPlugin PRIVATE easykeys_core)
+    # There was never a VST2 to replace. This sets the plugin's ID, by which DAWs find it in their
+    # projects: never change it once released.
+    target_compile_definitions(EasyKeysPlugin PUBLIC JUCE_VST3_CAN_REPLACE_VST2=0)
+    # As easykeys_core hosts plugins, so that the wrapper leaves the VST3 SDK to it
+    target_compile_definitions(EasyKeysPlugin_VST3 PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_options(EasyKeysPlugin_VST3 PRIVATE "LINKER:--exclude-libs,ALL") # only the VST3 entry points are seen
+    endif()
+    add_dependencies(EasyKeysPlugin_VST3 easykeys-worker)
+    add_custom_command(TARGET EasyKeysPlugin_VST3 POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_FILE:easykeys-worker> $<TARGET_FILE_DIR:EasyKeysPlugin_VST3>
+        VERBATIM)
+endif()
+
 # Use with --component easykeys (see install.sh), or JUCE's own files are installed too.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     include(GNUInstallDirs)
@@ -156,3 +196,10 @@ set_target_properties(easykeys_test_clap PROPERTIES PREFIX "" SUFFIX ".clap" CXX
 add_dependencies(easykeys_tests easykeys_test_clap)
 target_compile_definitions(easykeys_tests PRIVATE EK_TEST_CLAP="$<TARGET_FILE:easykeys_test_clap>")
 add_test(NAME easykeys_tests COMMAND easykeys_tests)
+if(EASYKEYS_PLUGIN)
+    # Loads the built plugin as a DAW does. In a home folder of its own, so that it reads none of
+    # the player's sounds or plugins (Windows keeps its own folders, which a build machine starts without).
+    add_test(NAME easykeys_vst3
+        COMMAND easykeys_tests "--vst3=$<GENEX_EVAL:$<TARGET_PROPERTY:EasyKeysPlugin_VST3,JUCE_PLUGIN_ARTEFACT_FILE>>")
+    set_tests_properties(easykeys_vst3 PROPERTIES ENVIRONMENT "HOME=${CMAKE_CURRENT_BINARY_DIR}/vst3-test-home")
+endif()

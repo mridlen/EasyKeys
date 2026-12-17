@@ -7,7 +7,15 @@
 namespace ek
 {
 
-MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertiesFile* s)
+/** The look of windows that have no parent, such as menus: that of the newest view. A DAW can
+    have several EasyKeys at once, and closing one leaves the others' look in place. Message thread. */
+static std::vector<juce::LookAndFeel*>& looks()
+{
+    static std::vector<juce::LookAndFeel*> all;
+    return all;
+}
+
+MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertySet* s)
     : song (k), host (h), library (l), songs (sl), settings (s), setLists (sl.where().getSiblingFile ("Set lists")), sets (k, sl),
       topBar (h, k.level, record), browser (l), layouts (k, backStep, nextStep, tap), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
@@ -28,6 +36,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
           return names;
       })
 {
+    looks().push_back (&look);
     juce::LookAndFeel::setDefaultLookAndFeel (&look);
     setLookAndFeel (&look);
 
@@ -136,7 +145,9 @@ MainView::~MainView()
     plugins->removeChangeListener (this);
     dialog = nullptr;
     setLookAndFeel (nullptr);
-    juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
+    auto& all = looks();
+    all.erase (std::remove (all.begin(), all.end(), &look), all.end());
+    juce::LookAndFeel::setDefaultLookAndFeel (all.empty() ? nullptr : all.back());
 }
 
 void MainView::parentHierarchyChanged() { keyboard.takeFocus(); }
@@ -1273,6 +1284,7 @@ private:
 
 void MainView::showAudioSettings()
 {
+    if (host.isPlugin()) return; // the DAW's
     if (audioDialog != nullptr) { audioDialog->toFront (true); return; }
     auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (host.devices, 0, song.inputs().empty() ? 0 : AudioHost::maxChannelsIn, 2, 2,
                                                                           false, false, true, false);
@@ -1450,7 +1462,18 @@ void MainView::saveSession()
     settings->setValue ("learned", &learned);
     if (const auto device = host.devices.createStateXml()) settings->setValue ("audioDevice", device.get());
     for (auto* old : { "keysplit", "chain", "soundName", "soundCategory" }) settings->removeValue (old); // now in the song
-    settings->saveIfNeeded();
+    if (auto* file = dynamic_cast<juce::PropertiesFile*> (settings)) file->saveIfNeeded();
+}
+
+void MainView::reloadSession()
+{
+    leaveInput();
+    restoreSession();
+    notesView.update();
+    layouts.setEdited (song.saveState()->toString() != cleanSong);
+    showSetPosition();
+    topBar.setProblem ({});
+    openInputs();
 }
 
 void MainView::restoreSession()

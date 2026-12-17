@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <optional>
 #include "../core/Song.h"
 #include "../core/Urgency.h"
 #include "../core/Recorder.h"
@@ -9,13 +10,20 @@
 namespace ek
 {
 
-/** Connects the song to the sound card and to MIDI keyboards. */
+/** Connects the song to the sound card and to MIDI keyboards; or, in a plugin, to what the
+    DAW gives it. */
 class AudioHost final : private juce::AudioIODeviceCallback,
                         private juce::MidiInputCallback
 {
 public:
-    explicit AudioHost (Song&);
+    /** In a DAW the sound card and keyboards are the DAW's: then none are opened, the DAW's
+        thread is left as it is, and the song is played on that thread alone. */
+    enum class Kind { soundCard, plugin };
+    explicit AudioHost (Song&, Kind = Kind::soundCard);
     ~AudioHost() override;
+
+    bool isPlugin() const noexcept { return kind == Kind::plugin; }
+    juce::String dawName; // in a plugin, for the screen
 
     /** Opens the saved device, or the system default at a low-latency buffer size.
         Returns an error message, or an empty string. */
@@ -26,6 +34,14 @@ public:
         an empty string. */
     juce::String useInputs();
     static constexpr int maxChannelsIn = 8;
+
+    /** What the sound card does, for a DAW to do instead (or for the sound card, through these).
+        fromDaw: MIDI at its positions in the block, as a DAW gives it. The input channels may be
+        the output channels, as they are in a plugin. Audio thread, but prepare and release. */
+    void prepare (double sampleRate, int maxBlock, double outputLatencyMs = 0.0);
+    void release();
+    void process (const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
+                  const juce::MidiBuffer* fromDaw = nullptr);
 
     juce::AudioDeviceManager devices;
     juce::MidiKeyboardState keyboard; // on-screen keys, also lit by MIDI
@@ -70,14 +86,20 @@ private:
     void openAllKeyboards();
     void track (const juce::MidiMessage&);
     void send (juce::MidiMessage);
+    void receiveFromDaw (const juce::MidiBuffer&, int numSamples);
 
     Song& song;
+    const Kind kind;
     Crew crew;
-    Urgency urgency;
+    std::optional<Urgency> urgency; // not in a plugin: the DAW's threads are its own business
     std::atomic<int> audioThread { -1 }; // -1 until it has signed up for urgency
     juce::MidiMessageCollector collector;
     juce::CriticalSection movedLock;
     std::vector<Moved> moved;
+    // From the DAW, on the audio thread, which takes no lock
+    juce::AbstractFifo movedFromDaw { 1024 };
+    std::array<Moved, 1024> movedRing {};
+    std::atomic<bool> isPrepared { false };
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer midi;
     juce::SmoothedValue<float> gain;

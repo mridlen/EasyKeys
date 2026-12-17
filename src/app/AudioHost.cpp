@@ -11,15 +11,18 @@ static Param::Spec mainVolumeSpec()
     return s;
 }
 
-AudioHost::AudioHost (Song& s) : mainVolume (mainVolumeSpec()), song (s)
+AudioHost::AudioHost (Song& s, Kind k) : mainVolume (mainVolumeSpec()), song (s), kind (k)
 {
     collector.reset (44100.0); // valid before the first device starts
+    if (isPlugin()) return;
+    urgency.emplace();
     devices.addMidiInputDeviceCallback ({}, this);
     hotplug = juce::MidiDeviceListConnection::make ([this] { openAllKeyboards(); clock.reopen(); });
 }
 
 AudioHost::~AudioHost()
 {
+    if (isPlugin()) { release(); return; }
     devices.removeAudioCallback (this);
     devices.removeMidiInputDeviceCallback ({}, this);
     devices.closeAudioDevice();
@@ -27,6 +30,8 @@ AudioHost::~AudioHost()
 
 juce::String AudioHost::start (const juce::XmlElement* saved)
 {
+    jassert (! isPlugin()); // the DAW has the sound card
+    if (isPlugin()) return {};
     auto error = devices.initialise (0, 2, saved, true);
 
     if (saved == nullptr && devices.getCurrentAudioDevice() != nullptr)
@@ -49,7 +54,7 @@ juce::String AudioHost::useInputs()
         auto* d = devices.getCurrentAudioDevice();
         return d != nullptr && ! d->getActiveInputChannels().isZero();
     };
-    if (devices.getCurrentAudioDevice() == nullptr || open()) return {}; // without a device, start() will see to it
+    if (isPlugin() || devices.getCurrentAudioDevice() == nullptr || open()) return {}; // without a device, start() will see to it; in a DAW it's the DAW's input
 
     const auto before = devices.getAudioDeviceSetup();
     auto setup = before;
@@ -130,8 +135,13 @@ void AudioHost::noteMoved (const juce::MidiMessage& m)
 std::vector<AudioHost::Moved> AudioHost::takeMoved()
 {
     std::vector<Moved> v;
-    const juce::ScopedLock l (movedLock);
-    v.swap (moved);
+    {
+        const juce::ScopedLock l (movedLock);
+        v.swap (moved);
+    }
+    const auto scope = movedFromDaw.read (movedFromDaw.getNumReady());
+    for (int i = 0; i < scope.blockSize1; ++i) v.push_back (movedRing[(size_t) (scope.startIndex1 + i)]);
+    for (int i = 0; i < scope.blockSize2; ++i) v.push_back (movedRing[(size_t) (scope.startIndex2 + i)]);
     return v;
 }
 
@@ -176,7 +186,16 @@ void AudioHost::track (const juce::MidiMessage& m)
 void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
 {
     const auto sr = d->getCurrentSampleRate();
-    const auto block = juce::jmax (d->getCurrentBufferSizeSamples(), 32);
+    prepare (sr, d->getCurrentBufferSizeSamples(),
+             1000.0 * juce::jmax (d->getOutputLatencyInSamples(), d->getCurrentBufferSizeSamples()) / sr);
+}
+
+void AudioHost::audioDeviceStopped() { release(); }
+
+void AudioHost::prepare (double sr, int maxBlock, double outputLatencyMs)
+{
+    if (isPrepared) release(); // a DAW may prepare again without releasing first
+    const auto block = juce::jmax (maxBlock, 32);
     collector.reset (sr);
     midi.ensureSize (4096);
     buffer.setSize (2, block);
@@ -185,17 +204,22 @@ void AudioHost::audioDeviceAboutToStart (juce::AudioIODevice* d)
     recorder.prepare (sr);
     song.prepare (sr, block);
     rateHz = sr;
-    outputMs = 1000.0 * juce::jmax (d->getOutputLatencyInSamples(), d->getCurrentBufferSizeSamples()) / sr;
-    crew.start (Crew::sensibleSize(), sr, block);
-    song.crew = &crew;
+    outputMs = outputLatencyMs;
+    if (! isPlugin())
+    {
+        crew.start (Crew::sensibleSize(), sr, block);
+        song.crew = &crew;
+    }
     gain.reset (sr, 0.05);
     gain.setCurrentAndTargetValue (mainVolume.natural());
     limiterGain = recordLimiterGain = 1.0f;
     limiterRelease = 1.0f - std::exp (-1.0f / (0.15f * (float) sr));
+    isPrepared = true;
 }
 
-void AudioHost::audioDeviceStopped()
+void AudioHost::release()
 {
+    if (! isPrepared.exchange (false)) return;
     keyboard.reset();
     song.stopped();
     song.crew = nullptr;
@@ -203,11 +227,42 @@ void AudioHost::audioDeviceStopped()
     if (const auto id = audioThread.exchange (-1); id > 0) Urgency::leave (id);
 }
 
+/** As receive() does for a keyboard, but on the audio thread and in place. */
+void AudioHost::receiveFromDaw (const juce::MidiBuffer& fromDaw, int numSamples)
+{
+    for (const auto e : fromDaw)
+    {
+        const auto m = e.getMessage();
+        if (m.isActiveSense() || m.isMidiClock() || m.isMidiStart() || m.isMidiStop() || m.isMidiContinue() || m.isSongPositionPointer())
+            continue; // the DAW's tempo is for later
+        midiCount.fetch_add (1, std::memory_order_relaxed);
+        auto value = 0.0f;
+        if (const auto code = Param::codeOf (m, value); code >= 0)
+        {
+            const auto scope = movedFromDaw.write (1); // dropped if nobody has looked for a long time
+            if (scope.blockSize1 > 0) movedRing[(size_t) scope.startIndex1] = { code, value };
+        }
+        if (m.isControllerOfType (64) && pedalIsSwitch.load (std::memory_order_relaxed)) continue;
+        midi.addEvent (m, juce::jlimit (0, juce::jmax (0, numSamples - 1), e.samplePosition));
+    }
+}
+
 void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
                                                   const juce::AudioIODeviceCallbackContext&)
 {
+    process (in, numIn, out, numOut, numSamples);
+}
+
+void AudioHost::process (const float* const* in, int numIn, float* const* out, int numOut, int numSamples,
+                         const juce::MidiBuffer* fromDaw)
+{
     const juce::ScopedNoDenormals noDenormals;
-    if (audioThread.load (std::memory_order_relaxed) < 0)
+    if (! isPrepared)
+    {
+        for (int ch = 0; ch < numOut; ++ch) if (out[ch] != nullptr) juce::FloatVectorOperations::clear (out[ch], numSamples);
+        return;
+    }
+    if (! isPlugin() && audioThread.load (std::memory_order_relaxed) < 0)
     {
         Urgency::join();
         audioThread = Urgency::currentThread();
@@ -216,6 +271,7 @@ void AudioHost::audioDeviceIOCallbackWithContext (const float* const* in, int nu
     const auto startedAt = juce::Time::getMillisecondCounterHiRes();
     midi.clear();
     collector.removeNextBlockOfMessages (midi, numSamples);
+    if (fromDaw != nullptr) receiveFromDaw (*fromDaw, numSamples);
     keyboard.processNextMidiBuffer (midi, 0, numSamples, true);
 
     if (panicRequested.exchange (false))
