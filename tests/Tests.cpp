@@ -4228,7 +4228,8 @@ int main (int argc, char** argv)
             panel.setSize (1000, 480);
             check (panel.chosen() == 61, "the panel begins with the first key in use");
             run (0.05, { on (64), off (64) });
-            juce::MessageManager::getInstance()->runDispatchLoopUntil (120);
+            // As soon as the screen looks, which a busy build machine may put off
+            for (int i = 0; i < 40 && panel.chosen() != 64; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
             check (panel.chosen() == 64, "playing a key picks it");
             check (panel.isInterestedInFileDrag ({ high.getFullPathName() }) && ! panel.isInterestedInFileDrag ({ mine.getChildFile ("notes.txt").getFullPathName() }), "it takes audio files");
             // Moving: key 61 is the third white key's left neighbour, found by asking for it

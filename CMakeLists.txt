@@ -132,8 +132,10 @@ option(EASYKEYS_PLUGIN "Build EasyKeys as a VST3 plugin too" ON)
 if(EASYKEYS_PLUGIN)
     # Runs the plugins that the plugin plays, in a process of their own, as the application
     # does by starting itself again; a plugin can't, being part of the DAW. Carried in its bundle.
-    juce_add_console_app(easykeys-worker PRODUCT_NAME "easykeys-worker")
-    target_sources(easykeys-worker PRIVATE src/app/WorkerMain.cpp)
+    # A plain program, not a console one: on Windows the core is made for programs that start at
+    # WinMain, and so this has no console window either.
+    add_executable(easykeys-worker WIN32 src/app/WorkerMain.cpp)
+    target_compile_definitions(easykeys-worker PRIVATE JUCE_STANDALONE_APPLICATION=1)
     target_link_libraries(easykeys-worker PRIVATE easykeys_core)
 
     juce_add_plugin(EasyKeysPlugin
