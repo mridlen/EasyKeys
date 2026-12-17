@@ -67,6 +67,7 @@ VintagePolyModule::VintagePolyModule() : Module ({ "poly", "Vintage Poly", "Warm
     width = &add (Param::percent ("width", "Width", 0.3f));
     touch = &add (Param::percent ("touch", "Touch", 0.2f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
+    aTune = &add (Param::linear ("aTune", "Oscillator A tune", -12.0f, 12.0f, 0.0f, "st", 2));
 
     // Keeps the lower half of what there is at double rate
     for (int i = 0; i < taps; ++i)
@@ -112,7 +113,7 @@ std::vector<Page> VintagePolyModule::panel()
     };
     return {
         { "Sound", {
-            { { "Oscillator A", 1.0f, { { { "aOctave", "" }, { "aSync", "Sync" } }, { { "aSaw", "Saw" }, { "aPulse", "Pulse" } }, { { "aWidth", "Pulse width" } } } },
+            { { "Oscillator A", 1.0f, { { { "aOctave", "" }, { "aSync", "Sync" } }, { { "aSaw", "Saw" }, { "aPulse", "Pulse" } }, { { "aTune", "Tune" }, { "aWidth", "Pulse width" } } } },
               { "Oscillator B", 1.3f, { { { "bOctave", "" }, { "bLow", "Slow" }, { "bKeys", "Keys" } }, { { "bSaw", "Saw" }, { "bTriangle", "Triangle" }, { "bPulse", "Pulse" } },
                                          { { "bTune", "Tune" }, { "bWidth", "Pulse width" } } } },
               { "Mixer", 0.8f, { {}, {}, { { "aLevel", "A" }, { "bLevel", "B" }, { "noise", "Noise" } } } } },
@@ -309,9 +310,9 @@ void VintagePolyModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
         for (auto& v : voices) v.gate = false; // they fade as they would when let go
     }
 
-    enum { cutoffAt, resonanceAt, envAt, aWidthAt, bWidthAt, aLevelAt, bLevelAt, noiseAt, pmEnvAt, pmBAt, tuneAt, vintageAt };
-    const std::array<float, 12> set { std::log2 (cutoff->natural()), resonance->get(), envAmount->get(), aWidth->get(), bWidth->get(), aLevel->get(), bLevel->get(),
-                                      noiseLevel->get(), pmEnv->get() * pmEnv->get(), pmB->get() * pmB->get(), bTune->natural(), vintage->get() };
+    enum { cutoffAt, resonanceAt, envAt, aWidthAt, bWidthAt, aLevelAt, bLevelAt, noiseAt, pmEnvAt, pmBAt, tuneAt, vintageAt, tuneAAt };
+    const std::array<float, 13> set { std::log2 (cutoff->natural()), resonance->get(), envAmount->get(), aWidth->get(), bWidth->get(), aLevel->get(), bLevel->get(),
+                                      noiseLevel->get(), pmEnv->get() * pmEnv->get(), pmB->get() * pmB->get(), bTune->natural(), vintage->get(), aTune->natural() };
     if (std::exchange (fresh, false)) now = set;
 
     // Contours, a little faster or slower in each voice when it is vintage
@@ -429,7 +430,7 @@ void VintagePolyModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mi
                 const auto bOnly = (hasBSaw || hasBTriangle || hasBPulse) ? b : 0.0f;
 
                 const auto poly = now[pmEnvAt] * fEnv + now[pmBAt] * bOnly;
-                const auto pitchA = pitch + octA + (toFreqA ? poly * 48.0f : 0.0f) + (wmA ? wm * 12.0f : 0.0f);
+                const auto pitchA = pitch + octA + now[tuneAAt] + (toFreqA ? poly * 48.0f : 0.0f) + (wmA ? wm * 12.0f : 0.0f);
                 const auto stepA = juce::jlimit (1.0e-7f, 0.25f, 440.0f * std::exp2 ((pitchA - 69.0f) / 12.0f) / rate);
                 const auto widthA = juce::jlimit (0.05f, 0.95f, now[aWidthAt] + (toWidthA ? 0.45f * poly : 0.0f) + (wmWA ? 0.4f * wm : 0.0f));
                 const auto plainA = [&] (float p) { return (hasASaw ? 1.0f - 2.0f * p : 0.0f) + (hasAPulse ? plainPulse (p, widthA) : 0.0f); };
@@ -561,6 +562,50 @@ const std::vector<VintagePolySound>& vintagePolySounds()
             { "cutoff", 4000 }, { "envAmount", 0.2f }, { "filterDecay", 600 }, { "filterSustain", 0 }, { "loudDecay", 1500 }, { "loudSustain", 0 }, { "loudRelease", 800 }, { "volume", 4 } } },
         { "Wobble Chords", "Vintage Poly effects", { { "bTune", 0.1f }, { "cutoff", 500 }, { "resonance", 0.4f }, { "envAmount", 0.1f }, { "wmFilter", 1 }, { "wmFreqA", 0 },
             { "wmFreqB", 0 }, { "lfoAmount", 0.8f }, { "lfoFollow", eighth }, { "modBase", 1 }, { "loudRelease", 300 }, { "volume", 2 } } },
+
+        // More of each
+        { "Royal Brass", "Vintage Poly brass", { { "voicing", ten }, { "bTune", 0.14f }, { "cutoff", 500 }, { "resonance", 0.05f }, { "envAmount", 0.5f }, { "filterAttack", 90 }, { "filterDecay", 1200 }, { "filterSustain", 0.55f }, { "loudAttack", 35 }, { "loudRelease", 450 },
+            { "touch", 0.45f }, { "width", 0.5f }, { "volume", 1 } } },
+        { "Fifth Horns", "Vintage Poly brass", { { "bTune", 7 }, { "bLevel", 0.5f }, { "cutoff", 750 }, { "resonance", 0.12f }, { "envAmount", 0.4f }, { "filterAttack", 45 }, { "filterDecay", 500 }, { "filterSustain", 0.5f }, { "loudAttack", 15 }, { "loudRelease", 250 }, { "volume", 2 } } },
+        { "Slow Swell", "Vintage Poly brass", { { "bOctave", oneDown }, { "bTune", 0.1f }, { "cutoff", 350 }, { "resonance", 0.18f }, { "envAmount", 0.55f }, { "filterAttack", 900 }, { "filterDecay", 2500 }, { "filterSustain", 0.5f }, { "loudAttack", 300 }, { "loudRelease", 900 },
+            { "volume", 1 } } },
+
+        { "Dark Velvet", "Vintage Poly pads", { { "aPulse", 1 }, { "aSaw", 0 }, { "aWidth", 0.48f }, { "bOctave", oneDown }, { "bTune", 0.1f }, { "cutoff", 480 }, { "resonance", 0.1f }, { "envAmount", 0.12f }, { "filterAttack", 1200 }, { "loudAttack", 600 }, { "loudRelease", 2000 },
+            { "width", 0.6f }, { "vintage", 0.5f }, { "volume", 4 } } },
+        { "Silver Strings", "Vintage Poly pads", { { "voicing", ten }, { "aPulse", 1 }, { "aWidth", 0.3f }, { "bTune", 0.18f }, { "cutoff", 4500 }, { "envAmount", 0.05f }, { "loudAttack", 220 }, { "loudRelease", 800 }, { "lfoAmount", 0.25f }, { "lfoRate", 0.9f },
+            { "wmWidthA", 1 }, { "wmFreqA", 0 }, { "wmFreqB", 0 }, { "modBase", 1 }, { "width", 0.8f }, { "vintage", 0.5f }, { "volume", -2 } } },
+        { "Octave Strings", "Vintage Poly pads", { { "bOctave", oneUp }, { "bTune", 0.08f }, { "bLevel", 0.55f }, { "cutoff", 2600 }, { "envAmount", 0.12f }, { "filterAttack", 500 }, { "loudAttack", 400 }, { "loudRelease", 1200 }, { "width", 0.7f }, { "vintage", 0.4f }, { "touch", 0.3f } } },
+        { "Falling Leaves", "Vintage Poly pads", { { "bTune", 0.12f }, { "cutoff", 600 }, { "resonance", 0.35f }, { "envAmount", 0.45f }, { "filterAttack", 5 }, { "filterDecay", 4500 }, { "filterSustain", 0.05f }, { "filterRelease", 2500 }, { "loudAttack", 80 }, { "loudRelease", 2500 },
+            { "width", 0.7f }, { "volume", 1 } } },
+        { "Shimmer Pad", "Vintage Poly pads", { { "aOctave", oneUp }, { "aSaw", 0 }, { "aPulse", 1 }, { "aWidth", 0.3f }, { "aLevel", 0.4f }, { "bTriangle", 1 }, { "bTune", 0.06f }, { "pmB", 0.15f }, { "pmWidthA", 1 }, { "cutoff", 2800 }, { "resonance", 0.2f }, { "envAmount", 0.08f },
+            { "loudAttack", 700 }, { "loudRelease", 2800 }, { "width", 0.8f }, { "lfoAmount", 0.15f }, { "lfoRate", 4.5f }, { "modBase", 0.5f } } },
+
+        { "Fifth Lead", "Vintage Poly leads", { { "voicing", unison }, { "bTune", 7 }, { "bLevel", 0.6f }, { "cutoff", 2200 }, { "resonance", 0.2f }, { "envAmount", 0.3f }, { "filterDecay", 500 }, { "filterSustain", 0.5f }, { "glide", 45 }, { "vintage", 0.4f }, { "volume", -3 } } },
+        { "Hollow Solo", "Vintage Poly leads", { { "aSaw", 0 }, { "aPulse", 1 }, { "bSaw", 0 }, { "bTriangle", 1 }, { "bOctave", oneUp }, { "bLevel", 0.4f }, { "cutoff", 1700 }, { "resonance", 0.15f }, { "envAmount", 0.15f }, { "filterAttack", 30 }, { "loudAttack", 20 },
+            { "voicing", unison }, { "vintage", 0.15f }, { "width", 0.2f }, { "glide", 70 }, { "lfoAmount", 0.2f }, { "lfoRate", 5.4f }, { "volume", -2 } } },
+        { "Sync Chords", "Vintage Poly leads", { { "aSync", 1 }, { "aTune", 7 }, { "aOctave", oneUp }, { "pmEnv", 0.4f }, { "pmFreqA", 1 }, { "bLevel", 0.25f }, { "cutoff", 3800 }, { "resonance", 0.15f }, { "envAmount", 0.2f }, { "filterDecay", 700 }, { "filterSustain", 0.2f },
+            { "loudRelease", 350 }, { "width", 0.5f } } },
+        { "Nasal Sync", "Vintage Poly leads", { { "aSync", 1 }, { "aTune", 4 }, { "aOctave", oneUp }, { "aSaw", 0 }, { "aPulse", 1 }, { "aWidth", 0.25f }, { "bLevel", 0 }, { "pmB", 0.12f }, { "pmFreqA", 1 }, { "cutoff", 2600 }, { "resonance", 0.35f }, { "envAmount", 0.3f }, { "filterDecay", 350 },
+            { "filterSustain", 0.3f }, { "voicing", unison }, { "vintage", 0.2f }, { "glide", 55 }, { "volume", -1 } } },
+
+        { "Wurly Keys", "Vintage Poly keys", { { "aSaw", 0 }, { "aPulse", 1 }, { "aWidth", 0.42f }, { "bSaw", 0 }, { "bTriangle", 1 }, { "bTune", 0.05f }, { "cutoff", 700 }, { "resonance", 0.08f }, { "envAmount", 0.35f }, { "filterDecay", 450 }, { "filterSustain", 0.1f }, { "loudDecay", 1800 },
+            { "loudSustain", 0.1f }, { "loudRelease", 200 }, { "lfoAmount", 0.35f }, { "lfoRate", 5 }, { "wmFreqA", 0 }, { "wmFreqB", 0 }, { "wmFilter", 1 }, { "modBase", 0.3f }, { "touch", 0.6f }, { "volume", 7 } } },
+        { "Glass Chimes", "Vintage Poly keys", { { "aSaw", 0 }, { "aPulse", 1 }, { "aOctave", oneUp }, { "bSaw", 0 }, { "bTriangle", 1 }, { "bOctave", twoUp }, { "bTune", 5.2f }, { "bLevel", 0.15f }, { "pmB", 0.4f }, { "pmFreqA", 1 }, { "cutoff", 4500 }, { "envAmount", 0.1f }, { "loudDecay", 3200 },
+            { "loudSustain", 0 }, { "loudRelease", 2200 }, { "touch", 0.5f }, { "width", 0.6f }, { "volume", 1 } } },
+        { "Harp Pluck", "Vintage Poly keys", { { "bOctave", oneUp }, { "bTune", 0.05f }, { "bLevel", 0.4f }, { "cutoff", 500 }, { "resonance", 0.15f }, { "envAmount", 0.5f }, { "filterDecay", 350 }, { "filterSustain", 0 }, { "loudDecay", 1400 }, { "loudSustain", 0 }, { "loudRelease", 900 },
+            { "keyTrack", trackFull }, { "touch", 0.5f }, { "width", 0.6f }, { "volume", 7 } } },
+        { "Poly Organ", "Vintage Poly keys", { { "aSaw", 0 }, { "aPulse", 1 }, { "bSaw", 0 }, { "bPulse", 1 }, { "bOctave", oneUp }, { "bLevel", 0.6f }, { "bTune", 0 }, { "cutoff", 3200 }, { "envAmount", 0 }, { "resonance", 0 }, { "loudRelease", 60 }, { "vintage", 0.15f }, { "touch", 0 },
+            { "lfoAmount", 0.15f }, { "lfoRate", 6.3f }, { "modBase", 0.6f } } },
+
+        { "Rubber Band", "Vintage Poly basses", { { "aOctave", oneDown }, { "bOctave", oneDown }, { "bSaw", 0 }, { "bPulse", 1 }, { "bWidth", 0.3f }, { "cutoff", 180 }, { "resonance", 0.5f }, { "envAmount", 0.5f }, { "filterDecay", 260 }, { "filterSustain", 0.1f }, { "loudDecay", 900 },
+            { "loudSustain", 0.5f }, { "loudRelease", 90 }, { "volume", 5 } } },
+        { "Sync Bass", "Vintage Poly basses", { { "aSync", 1 }, { "aOctave", same }, { "aTune", 5 }, { "bOctave", oneDown }, { "bLevel", 0.6f }, { "pmEnv", 0.35f }, { "pmFreqA", 1 }, { "cutoff", 900 }, { "resonance", 0.2f }, { "envAmount", 0.3f }, { "filterDecay", 300 }, { "filterSustain", 0.2f },
+            { "loudRelease", 90 }, { "voicing", unison }, { "vintage", 0.15f }, { "width", 0.1f }, { "volume", -2 } } },
+
+        { "Robot Chatter", "Vintage Poly effects", { { "bLow", 1 }, { "bKeys", 0 }, { "bSaw", 0 }, { "bPulse", 1 }, { "bOctave", twoUp }, { "bTune", 12 }, { "bLevel", 0 }, { "pmB", 0.45f }, { "pmFreqA", 1 }, { "pmFilter", 1 }, { "cutoff", 1400 }, { "resonance", 0.5f }, { "envAmount", 0.1f },
+            { "loudRelease", 200 }, { "volume", 1 } } },
+        { "Distant Storm", "Vintage Poly effects", { { "aLevel", 0.1f }, { "bLevel", 0.1f }, { "bOctave", twoDown }, { "noise", 0.9f }, { "cutoff", 300 }, { "resonance", 0.45f }, { "envAmount", 0.25f }, { "filterAttack", 2500 }, { "filterDecay", 4000 }, { "filterSustain", 0.2f },
+            { "wmFilter", 1 }, { "wmFreqA", 0 }, { "wmFreqB", 0 }, { "lfoAmount", 0.6f }, { "lfoRate", 0.3f }, { "lfoNoise", 0.4f }, { "modBase", 1 }, { "loudAttack", 900 }, { "loudRelease", 3000 }, { "width", 0.8f }, { "volume", 11 } } },
     };
     return sounds;
 }

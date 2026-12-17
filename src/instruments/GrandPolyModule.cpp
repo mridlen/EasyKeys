@@ -673,6 +673,37 @@ const std::vector<GrandPolySound>& grandPolySounds()
             { "lfoShape", randomShape }, { "lfoRate", 3 }, { "width", 0.8f }, { "volume", 1 } } },
         { "Robot Talk", "Grand Poly effects", { { "oneSaw", 0 }, { "onePulse", 1 }, { "oneLow", 900 }, { "oneLowRes", 0.6f }, { "twoLevel", 0 }, { "lfoShape", randomShape },
             { "lfoRate", 9 }, { "lfoFilter", 0.6f }, { "ringDepth", 0.5f }, { "ringSpeed", 90 }, { "volume", 2 } } },
+
+        // More of each
+        { "Distant Horns", "Grand Poly brass", { { "oneLow", 300 }, { "onePeak", 0.5f }, { "oneAttack", 250 }, { "oneDecay", 1800 }, { "oneLoudAttack", 140 }, { "oneLoudRelease", 1200 }, { "twoOctave", oneUp }, { "twoTune", 0.08f }, { "twoLevel", 0.4f }, { "twoLow", 400 }, { "twoPeak", 0.4f },
+            { "twoAttack", 350 }, { "twoDecay", 2200 }, { "twoLoudAttack", 200 }, { "twoLoudRelease", 1500 }, { "pressBright", 0.5f }, { "width", 0.6f }, { "volume", 4 } } },
+        { "Section Stabs", "Grand Poly brass", { { "oneLow", 700 }, { "onePeak", 0.55f }, { "oneAttack", 12 }, { "oneDecay", 300 }, { "oneLoudAttack", 5 }, { "oneLoudDecay", 700 }, { "oneLoudSustain", 0.5f }, { "oneLoudRelease", 180 }, { "twoTune", 0.12f }, { "twoLow", 900 }, { "twoPeak", 0.5f },
+            { "twoAttack", 18 }, { "twoDecay", 350 }, { "twoLoudAttack", 8 }, { "twoLoudDecay", 700 }, { "twoLoudSustain", 0.5f }, { "twoLoudRelease", 200 }, { "oneTouchBright", 0.6f }, { "twoTouchBright", 0.6f }, { "volume", 4 } } },
+
+        { "Seven Seas", "Grand Poly pads", { { "oneSaw", 0 }, { "onePulse", 1 }, { "onePwm", 0.5f }, { "onePwmRate", 0.3f }, { "oneLow", 900 }, { "oneLowRes", 0.2f }, { "onePeak", 0.2f }, { "oneAttack", 2500 }, { "oneLoudAttack", 1000 }, { "oneLoudRelease", 3500 }, { "twoTune", 0.12f }, { "twoNoise", 0.12f },
+            { "twoLow", 1200 }, { "twoPeak", 0.15f }, { "twoLoudAttack", 1300 }, { "twoLoudRelease", 3500 }, { "lfoFilter", 0.2f }, { "lfoRate", 0.12f }, { "width", 0.9f }, { "volume", 3 } } },
+        { "Solina Cloud", "Grand Poly pads", { { "oneLow", 3500 }, { "oneHigh", 300 }, { "onePeak", 0 }, { "oneLoudAttack", 250 }, { "oneLoudRelease", 1200 }, { "twoOctave", oneUp }, { "twoTune", 0.1f }, { "twoLow", 4500 }, { "twoHigh", 400 }, { "twoPeak", 0 }, { "twoLevel", 0.5f }, { "twoLoudAttack", 300 },
+            { "twoLoudRelease", 1300 }, { "lfoPitch", 0.14f }, { "lfoRate", 5.8f }, { "width", 0.9f }, { "drift", 0.6f } } },
+        { "Moon Garden", "Grand Poly pads", { { "oneSaw", 0 }, { "oneSine", 0.9f }, { "oneLow", 4000 }, { "onePeak", 0 }, { "oneLoudAttack", 700 }, { "oneLoudRelease", 2800 }, { "twoOctave", oneUp }, { "twoTune", 7 }, { "twoSaw", 0 }, { "twoPulse", 1 }, { "twoPwm", 0.4f }, { "twoLow", 900 }, { "twoLevel", 0.3f },
+            { "twoPeak", 0.2f }, { "twoAttack", 1500 }, { "twoLoudAttack", 1500 }, { "twoLoudRelease", 3000 }, { "width", 0.8f }, { "volume", 4 } } },
+        { "Slow Vowel", "Grand Poly pads", { { "oneLow", 700 }, { "oneLowRes", 0.6f }, { "oneHigh", 250 }, { "oneHighRes", 0.4f }, { "onePeak", 0.3f }, { "oneAttack", 1800 }, { "oneDecay", 3500 }, { "oneLoudAttack", 500 }, { "oneLoudRelease", 1800 }, { "twoTune", 0.1f }, { "twoLow", 1100 }, { "twoLowRes", 0.5f },
+            { "twoPeak", 0.25f }, { "twoAttack", 2500 }, { "twoLoudAttack", 600 }, { "twoLoudRelease", 2000 }, { "width", 0.7f }, { "volume", 3 } } },
+
+        { "Soprano Lead", "Grand Poly leads", { { "oneOctave", oneUp }, { "oneSaw", 0 }, { "oneSine", 0.8f }, { "onePulse", 1 }, { "oneWidth", 0.45f }, { "oneLow", 1600 }, { "onePeak", 0.15f }, { "oneLoudAttack", 40 }, { "twoLevel", 0 }, { "lfoPitch", 0.25f }, { "lfoDelay", 350 }, { "pressVibrato", 0.5f },
+            { "glide", 80 }, { "volume", 0 } } },
+        { "Growl Lead", "Grand Poly leads", { { "oneLow", 1500 }, { "oneLowRes", 0.5f }, { "onePeak", 0.4f }, { "oneAttack", 25 }, { "oneDecay", 500 }, { "twoOctave", oneDown }, { "twoTune", 0.05f }, { "twoLow", 1200 }, { "ringDepth", 0.25f }, { "ringSpeed", 45 }, { "pressBright", 0.6f }, { "glide", 50 }, { "volume", -1 } } },
+
+        { "Broken Tines", "Grand Poly keys", { { "oneSaw", 0 }, { "oneSine", 1 }, { "oneLow", 5000 }, { "onePeak", 0.1f }, { "oneLoudAttack", 1 }, { "oneLoudDecay", 2800 }, { "oneLoudSustain", 0.05f }, { "oneLoudRelease", 350 }, { "twoOctave", twoUp }, { "twoSaw", 0 }, { "twoSine", 1 }, { "twoLevel", 0.25f },
+            { "twoLoudAttack", 1 }, { "twoLoudDecay", 350 }, { "twoLoudSustain", 0 }, { "twoLoudRelease", 200 }, { "twoTouchLevel", 0.9f }, { "ringDepth", 0.2f }, { "ringKeys", 1 }, { "ringSpeed", 524 }, { "ringDecay", 300 }, { "lfoLevel", 0.25f }, { "lfoRate", 4.8f }, { "width", 0.5f }, { "volume", 5 } } },
+        { "Warm Harmonium", "Grand Poly keys", { { "oneSaw", 0 }, { "onePulse", 1 }, { "oneWidth", 0.3f }, { "oneLow", 1400 }, { "onePeak", 0 }, { "oneLoudAttack", 50 }, { "oneLoudRelease", 180 }, { "twoOctave", oneDown }, { "twoTune", 0.06f }, { "twoLow", 1000 }, { "twoPeak", 0 }, { "twoLevel", 0.5f },
+            { "twoLoudAttack", 70 }, { "twoLoudRelease", 200 }, { "lfoLevel", 0.12f }, { "lfoRate", 4 }, { "oneTouchLevel", 0.1f }, { "twoTouchLevel", 0.1f }, { "volume", 2 } } },
+        { "Muted Guitar", "Grand Poly keys", { { "oneSaw", 1 }, { "oneLow", 350 }, { "oneLowRes", 0.3f }, { "onePeak", 0.55f }, { "oneAttack", 1 }, { "oneDecay", 130 }, { "oneLoudAttack", 1 }, { "oneLoudDecay", 500 }, { "oneLoudSustain", 0 }, { "oneLoudRelease", 120 }, { "twoSaw", 0 }, { "twoPulse", 1 }, { "twoWidth", 0.1f },
+            { "twoLow", 500 }, { "twoPeak", 0.5f }, { "twoAttack", 1 }, { "twoDecay", 100 }, { "twoLevel", 0.5f }, { "twoLoudAttack", 1 }, { "twoLoudDecay", 350 }, { "twoLoudSustain", 0 }, { "twoLoudRelease", 100 }, { "oneTouchBright", 0.7f }, { "volume", 11 } } },
+
+        { "Clock Tower", "Grand Poly bells", { { "oneOctave", oneDown }, { "oneSaw", 0 }, { "oneSine", 1 }, { "oneLow", 7000 }, { "onePeak", 0 }, { "oneLoudAttack", 1 }, { "oneLoudDecay", 7000 }, { "oneLoudSustain", 0 }, { "oneLoudRelease", 4000 }, { "twoTune", 3.2f }, { "twoSaw", 0 }, { "twoSine", 1 }, { "twoLevel", 0.4f },
+            { "twoLoudAttack", 1 }, { "twoLoudDecay", 4000 }, { "twoLoudSustain", 0 }, { "twoLoudRelease", 3000 }, { "ringDepth", 0.6f }, { "ringKeys", 1 }, { "ringSpeed", 690 }, { "ringDecay", 4000 }, { "width", 0.6f }, { "volume", 6 } } },
+        { "Ice Drops", "Grand Poly bells", { { "oneOctave", twoUp }, { "oneSaw", 0 }, { "oneSine", 1 }, { "oneLow", 12000 }, { "onePeak", 0 }, { "oneLoudAttack", 1 }, { "oneLoudDecay", 700 }, { "oneLoudSustain", 0 }, { "oneLoudRelease", 600 }, { "twoOctave", oneUp }, { "twoTune", 7 }, { "twoSaw", 0 }, { "twoSine", 1 },
+            { "twoLevel", 0.35f }, { "twoLoudAttack", 1 }, { "twoLoudDecay", 1200 }, { "twoLoudSustain", 0 }, { "twoLoudRelease", 1000 }, { "ringDepth", 0.35f }, { "ringKeys", 1 }, { "ringSpeed", 1570 }, { "width", 0.8f }, { "volume", 7 } } },
     };
     return sounds;
 }

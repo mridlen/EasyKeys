@@ -42,7 +42,8 @@ patched with cables. Its patch bay is our own: a switch on every input in place 
 and dance music. Its HyperSaw shares the Supersaw's detune, and its waves are the Wavetable Synth's.
 
 **Morph Lead** and its sounds were made for EasyKeys, after the virtual analog stage synths of the late 1990s
-and their morph.
+and their morph. What the numbers in Synth1 presets stand for, when they are imported, is from the tables of Oxo Synth2, copyright
+2026 Francois Chabloz, sl23 and Eufex. Licence: MIT. https://github.com/chab/oxo_synth2
 
 **Grand Poly** and its sounds were made for EasyKeys, after the big two-layer polyphonic synths of the late 1970s
 that answered every touch of the keys.
@@ -86,4 +87,4 @@ other, with many waves and free modulation routes. Its engine is our own, not De
 
 ## Names
 
-Yamaha, DX7, Rhodes, Oberheim and Minimoog are trademarks of their owners, who have no connection with EasyKeys. VST is a trademark of Steinberg Media Technologies GmbH.
+Yamaha, DX7, Rhodes, Oberheim, Minimoog, Clavia, Nord Lead, Access, Virus, Sequential, Prophet-5, Prophet-10 and Synth1 are names or trademarks of their owners, who have no connection with EasyKeys. They are used only to say which presets can be imported. VST is a trademark of Steinberg Media Technologies GmbH.

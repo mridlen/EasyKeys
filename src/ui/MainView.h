@@ -134,7 +134,8 @@ private:
     void showPlugins();
     void pickPlugin (bool instrument, std::function<void (const juce::PluginDescription&)>);
     void changeListenerCallback (juce::ChangeBroadcaster*) override; // the list of plugins
-    void importCartridges();
+    void chooseWhatToImport();
+    void importPresets (preset::Kind);
     void chooseTrack();
     void trackChanged();
     void restoreSession();

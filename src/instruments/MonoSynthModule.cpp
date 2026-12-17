@@ -379,6 +379,35 @@ const std::vector<MonoSynthSound>& monoSynthSounds()
             { "release", 1200 }, { "lfoFilter", 0.25f }, { "lfoRate", 0.3f }, { "lfoPitch", 0 }, { "modBase", 1 }, { "volume", 2 } } },
         { "Snare Burst", "Mono Synth effects", { { "saw", 0 }, { "pulse", 0.5f }, { "noise", 1 }, { "cutoff", 3000 }, { "resonance", 0.2f }, { "envelope", 0.3f }, { "decay", 160 },
             { "sustain", 0 }, { "release", 160 }, { "trigger", everyKey }, { "keyFollow", 0 }, { "volume", 3 } } },
+
+        // More of each
+        { "Snappy Bass", "Mono Synth basses", { { "octave", oneDown }, { "saw", 0.9f }, { "sub", 0.5f }, { "cutoff", 250 }, { "resonance", 0.3f }, { "envelope", 0.65f }, { "decay", 130 }, { "sustain", 0.1f }, { "release", 60 }, { "trigger", everyKey }, { "volume", 5 } } },
+        { "Hollow Bass", "Mono Synth basses", { { "octave", oneDown }, { "saw", 0 }, { "pulse", 1 }, { "sub", 0.3f }, { "cutoff", 700 }, { "envelope", 0.15f }, { "sustain", 0.7f }, { "release", 70 }, { "keyFollow", 0.4f }, { "volume", 1 } } },
+        { "Growl Bass", "Mono Synth basses", { { "octave", oneDown }, { "saw", 1 }, { "sub", 0.6f }, { "cutoff", 350 }, { "resonance", 0.45f }, { "envelope", 0.3f }, { "lfoFilter", 0.35f }, { "lfoShape", tri }, { "lfoRate", 24 }, { "lfoPitch", 0 },
+            { "sustain", 0.7f }, { "release", 80 }, { "volume", 1 } } },
+        { "Acid Cousin", "Mono Synth basses", { { "octave", oneDown }, { "saw", 1 }, { "cutoff", 280 }, { "resonance", 0.78f }, { "envelope", 0.5f }, { "decay", 260 }, { "sustain", 0.15f }, { "release", 60 }, { "glideMode", glideJoined }, { "glideTime", 70 }, { "volume", 3 } } },
+        { "Moving Sub Bass", "Mono Synth basses", { { "octave", oneDown }, { "saw", 0 }, { "pulse", 0.9f }, { "pulseWidth", 0.7f }, { "pwmBy", byLfo }, { "lfoRate", 0.5f }, { "lfoPitch", 0 }, { "sub", 0.8f }, { "cutoff", 550 }, { "envelope", 0.2f }, { "sustain", 0.8f },
+            { "release", 90 }, { "volume", 1 } } },
+
+        { "Thin Reed", "Mono Synth leads", { { "saw", 0 }, { "pulse", 1 }, { "pulseWidth", 0.85f }, { "cutoff", 1800 }, { "resonance", 0.25f }, { "envelope", 0.15f }, { "attack", 30 }, { "sustain", 0.9f }, { "release", 180 }, { "lfoPitch", 0.15f }, { "modBase", 0.2f }, { "volume", 4 } } },
+        { "Two Octave Lead", "Mono Synth leads", { { "octave", oneUp }, { "saw", 0.7f }, { "pulse", 0.4f }, { "sub", 0.6f }, { "subType", subTwo }, { "cutoff", 2400 }, { "resonance", 0.2f }, { "envelope", 0.2f }, { "sustain", 0.75f }, { "release", 180 },
+            { "glideMode", glideJoined }, { "glideTime", 60 }, { "volume", -2 } } },
+        { "Resonant Solo", "Mono Synth leads", { { "saw", 1 }, { "cutoff", 1100 }, { "resonance", 0.72f }, { "envelope", 0.25f }, { "decay", 700 }, { "sustain", 0.5f }, { "keyFollow", 1 }, { "release", 250 }, { "glideMode", glideJoined }, { "glideTime", 90 },
+            { "bendFilter", 0.4f }, { "volume", 1 } } },
+        { "Breathy Lead", "Mono Synth leads", { { "saw", 0.2f }, { "pulse", 0.6f }, { "noise", 0.2f }, { "cutoff", 1500 }, { "resonance", 0.3f }, { "envelope", 0.2f }, { "attack", 45 }, { "sustain", 0.85f }, { "release", 250 }, { "lfoPitch", 0.2f }, { "modBase", 0.15f }, { "volume", 2 } } },
+        { "Fifth Interval", "Mono Synth leads", { { "tune", 7 }, { "saw", 0.8f }, { "sub", 0.5f }, { "cutoff", 1700 }, { "resonance", 0.3f }, { "envelope", 0.3f }, { "decay", 500 }, { "sustain", 0.55f }, { "release", 180 }, { "volume", -1 } } },
+
+        { "Wooden Pluck", "Mono Synth plucks", { { "saw", 0 }, { "pulse", 1 }, { "pulseWidth", 0.1f }, { "cutoff", 350 }, { "resonance", 0.1f }, { "envelope", 0.5f }, { "decay", 90 }, { "sustain", 0 }, { "release", 90 }, { "trigger", everyKey }, { "keyFollow", 0.8f }, { "touch", 0.5f }, { "volume", 8 } } },
+        { "Long Pluck", "Mono Synth plucks", { { "saw", 0.8f }, { "pulse", 0.4f }, { "pulseWidth", 0.4f }, { "cutoff", 450 }, { "resonance", 0.25f }, { "envelope", 0.6f }, { "decay", 700 }, { "sustain", 0 }, { "release", 500 }, { "trigger", everyKey }, { "volume", 3 } } },
+        { "Octave Arp", "Mono Synth plucks", { { "octave", oneUp }, { "saw", 0.5f }, { "sub", 0.8f }, { "subType", subOne }, { "cutoff", 700 }, { "resonance", 0.35f }, { "envelope", 0.5f }, { "decay", 170 }, { "sustain", 0.05f }, { "release", 130 }, { "trigger", everyKey }, { "volume", 4 } } },
+        { "Triplet Gate", "Mono Synth plucks", { { "saw", 0 }, { "pulse", 1 }, { "pulseWidth", 0.5f }, { "sub", 0.4f }, { "cutoff", 600 }, { "resonance", 0.3f }, { "envelope", 0.45f }, { "decay", 110 }, { "sustain", 0 }, { "release", 90 }, { "trigger", withLfo },
+            { "lfoShape", sq }, { "lfoFollow", eighthT }, { "lfoPitch", 0 }, { "volume", 5 } } },
+
+        { "Step Filter", "Mono Synth effects", { { "octave", oneDown }, { "saw", 1 }, { "sub", 0.5f }, { "cutoff", 450 }, { "resonance", 0.6f }, { "envelope", 0.1f }, { "lfoFilter", 0.45f }, { "lfoShape", sq }, { "lfoFollow", eighth }, { "lfoPitch", 0 }, { "sustain", 0.9f },
+            { "release", 200 }, { "volume", 1 } } },
+        { "Alarm", "Mono Synth effects", { { "saw", 0 }, { "pulse", 1 }, { "cutoff", 2500 }, { "lfoShape", sq }, { "lfoRate", 3 }, { "lfoPitch", 0.6f }, { "modBase", 1 }, { "sustain", 1 }, { "release", 80 }, { "envelope", 0.1f }, { "volume", -2 } } },
+        { "Thunder", "Mono Synth effects", { { "octave", twoDown }, { "saw", 0 }, { "noise", 1 }, { "cutoff", 420 }, { "resonance", 0.2f }, { "envelope", 0.4f }, { "attack", 8 }, { "decay", 2500 }, { "sustain", 0 }, { "release", 2500 }, { "lfoShape", noise }, { "lfoFilter", 0.35f },
+            { "lfoRate", 4 }, { "lfoPitch", 0 }, { "volume", 12 } } },
     };
     return sounds;
 }

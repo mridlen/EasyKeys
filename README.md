@@ -12,24 +12,24 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   memory; see *Recordings* below
 - **3-Osc Analog**, in the style of the Minimoog: three oscillators, a mixer that can growl, a ladder
   filter that can sing by itself, and glide. It plays one note at a time like the original, four
-  detuned voices on one key, or chords with eight voices. Twenty-five sounds
+  detuned voices on one key, or chords with eight voices. Forty-four sounds
 - **Wavetable Synth**: two oscillators that sweep through twelve rows of waves, made for EasyKeys from
   vowels, FM and more, and can be bent, synced or used to bend each other, with up to seven copies of
   each. A filter that can form vowels, drive, and two LFOs, an envelope and the mod wheel to move it
-  all. Twenty-five sounds, nine of them talking growls
+  all. Forty-three sounds, many of them talking growls
 - **Supersaw**: three to nine saws or squares, each a little out of tune with the others and spread across
   the stereo field, for trance leads, huge pads, stabs and plucks. A second oscillator, a sub and noise, a
-  filter with its own envelope, and an LFO that can follow the song's tempo for gates. Twenty-two sounds
+  filter with its own envelope, and an LFO that can follow the song's tempo for gates. Thirty-seven sounds
 - **Bass Line**, in the style of the classic acid bass machine: one saw or square through a squelchy
   filter that sings. Hold a key and press the next to slide to it; strike hard to accent a note, and
-  accents in a row climb brighter. Sixteen sounds of acid lines, basses and leads
+  accents in a row climb brighter. Thirty sounds of acid lines, basses and leads
 - **Mono Synth**, in the style of the small early-80s monos: a saw, a pulse whose width can move, a sub
   one or two octaves down and noise, into a four-pole filter. Its envelope can start again on every key,
-  or with every turn of the LFO for trills; glide can be only for joined notes. Twenty sounds
+  or with every turn of the LFO for trills; glide can be only for joined notes. Thirty-seven sounds
 - **Vintage Poly**, in the style of the late-70s five-voice classics: two oscillators with sync, noise and
   a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
   envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
-  Vintage knob lets the voices drift apart. Twenty-four sounds of brass, pads, leads, keys and basses
+  Vintage knob lets the voices drift apart. Forty-four sounds of brass, pads, leads, keys and basses
 - **Pipe Organ**, Aeolus by Fons Adriaensen as made into a plugin by Arthur Benilov: three manuals and a pedal
   with fifty-four stops made by additive synthesis, couplers, tremulants and a swell box that follows an expression
   pedal. The keys play one manual or the pedal, so a keysplit puts the pedal under the left hand. Twenty-five
@@ -37,35 +37,35 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - **Patch Synth**, a semi-modular synth patched without cables: every input has a switch that picks what feeds
   it, from any output there is. Three oscillators that can slow down to sweep the others, noise of three colours, a
   ring modulator, sample and hold, a lag, a four-pole filter, two envelopes and a spring reverb; wired from the
-  start as a plain synth, and a page that says in words what goes where. Nineteen sounds, many of them effects
+  start as a plain synth, and a page that says in words what goes where. Thirty-one sounds, many of them effects
 - **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
   pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or singing grains of one; a sub oscillator, noise
   and ring modulation; two filters in a row, side by side or one for each oscillator, with saturation; three LFOs
   and six free routes; unison of up to four voices to a key; and its own chorus or phaser, echo and reverb.
-  Twenty-two sounds of leads, pads, stabs, basses and movement
+  Thirty-nine sounds of leads, pads, stabs, basses and movement
 - **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
   them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
-  knobs at once from the mod wheel, touch or pressure. Twenty-two sounds of leads, basses, pads, brass, keys and effects
+  knobs at once from the mod wheel, touch or pressure. Forty sounds of leads, basses, pads, brass, keys and effects
 - **Grand Poly**, in the style of the big late-70s two-layer polys: eight voices, each of two layers with
   their own oscillator, high-pass and low-pass filters and envelopes. How hard a key is struck and how hard
   it is pressed after brighten, swell, bend and shake each note; a ring modulator adds bells, and a ribbon
-  on the panel bends from wherever it is touched. Twenty-four sounds of brass, strings, pads, leads, keys,
+  on the panel bends from wherever it is touched. Thirty-seven sounds of brass, strings, pads, leads, keys,
   bells, basses and effects
 - **FM Matrix**, a modern FM synth: six operators of eight waves each, any of them changing any other or
   itself through a grid you tap and drag, with ratios or fixed pitches, an envelope each, a filter, two LFOs, a
-  mod envelope and six routes from the wheel, touch, pressure or the key to almost anything. Twenty-six sounds
+  mod envelope and six routes from the wheel, touch, pressure or the key to almost anything. Thirty-nine sounds
   of keys, bells, basses, pads, leads and plucks
 - **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
-  30 sounds of its own. *Import DX7 sounds* in the instrument menu adds any `.syx` cartridge
+  45 sounds of its own. *Import Presets...* adds any `.syx` cartridge
 - **Tonewheel Organ**: 91 modelled tonewheels with nine drawbars, percussion, vibrato and chorus, key
   click, drive and a rotary speaker whose horn and drum speed up and slow down by themselves. The mod
   wheel switches slow and fast; the sustain pedal can do that instead of holding notes. An expression
-  pedal works as the swell. Twelve sounds to start from
+  pedal works as the swell. Twenty-two sounds to start from
 - **Electric Clav**: a steel string for every key, struck by a hammer and heard by two pickups, with the
   four tone switches of the original, a mute, and the sound of the string coming off when you let go.
-  Twelve sounds, made for the wah and the phaser
+  Eighteen sounds, made for the wah and the phaser
 - **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
-  words. It plays its own synth, with eight sounds to start from, and offers to add a microphone if
+  words. It plays its own synth, with fifteen sounds to start from, and offers to add a microphone if
   the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
   heard: the vocoder listens to muted inputs too
 - **Sample Player**: your own recordings, one on each key. Drop WAV, AIFF, FLAC, Ogg or MP3 files, or a whole
@@ -148,6 +148,13 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - Presets: the *Presets* button on any built-in instrument's or effect's panel saves its settings alone under a
   name, brings them back, deletes them (to the Trash) or starts again from its plain settings. What your
   keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
+- Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
+  which synth they were made for, and the sounds play on the instrument here that is closest to it:
+  Clavia Nord Lead 2 and 2X or Synth1 (Morph Lead), Access Virus A, B and C (Hyper Synth), Sequential Prophet-5 and
+  Prophet-10 Rev4 (Vintage Poly), Yamaha DX7 (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.fxp`
+  and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
+  they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
+  instrument here doesn't have is left out. See *Importing presets* below
 
 Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` plays the backing track, `Esc` silences everything, `Ctrl+S` saves.
 
@@ -170,6 +177,26 @@ its beat, start with its Play and go back with it when it loops. *Follow the DAW
 that off, for EasyKeys' own tempo; the choice is kept in the project.
 Each release has it as `EasyKeys-…-VST3-<system>`: unpack `EasyKeys.vst3` into your VST3 folder
 (`~/.vst3` on Linux, `~/Library/Audio/Plug-Ins/VST3` on macOS, `C:\Program Files\Common Files\VST3` on Windows).
+
+## Importing presets
+
+EasyKeys comes with no presets from the real synths; bring your own banks. Each bank gets its own heading in the list
+of sounds, and is kept in the library folder under `Imports`, in EasyKeys' own form: the files you imported from are not
+needed afterwards. To take a bank away, delete its file there.
+
+| Made for | Plays on | Files |
+|---|---|---|
+| Clavia Nord Lead 2, 2X | Morph Lead | `.syx`, `.mid` |
+| Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
+| Access Virus A, B, C | Hyper Synth | `.syx`, `.mid` |
+| Sequential Prophet-5 and Prophet-10 (Rev4) | Vintage Poly | `.syx`, `.mid` |
+| Yamaha DX7 | FM Digital | `.syx`, `.mid` |
+| OB-Xf | OB Analog | `.fxp` |
+
+A zip with any of these in it works too.
+
+The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
+the originals had no memories that could be sent to a computer.
 
 ## Recordings
 

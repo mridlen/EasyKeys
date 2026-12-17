@@ -570,6 +570,37 @@ const std::vector<SupersawSound>& supersawSounds()
         { "Offbeat Bass", "Supersaw basses", { { "saws", five }, { "detune", 0.3f }, { "mix", 0.5f }, { "lowCut", 0 }, { "sub", 0.45f }, { "cutoff", 500 }, { "resonance", 0.3f },
             { "envelope", 50 }, { "filterDecay", 160 }, { "filterSustain", 0.1f }, { "loudDecay", 400 }, { "loudSustain", 0.45f }, { "loudRelease", 90 }, { "voices", oneNoteMode },
             { "freeRun", 0 }, { "volume", 5 } } },
+
+        // More of each
+        { "Sunrise Lead", "Supersaw leads", { { "saws", nine }, { "detune", 0.5f }, { "mix", 0.75f }, { "width", 0.9f }, { "level2", 0.3f }, { "wave2", 1 }, { "octave2", 1 }, { "cutoff", 5500 }, { "resonance", 0.12f }, { "envelope", 15 }, { "filterDecay", 800 },
+            { "voices", legatoMode }, { "glide", 55 }, { "loudRelease", 450 }, { "lfoPitch", 0.15f } } },
+        { "Square Stack Lead", "Supersaw leads", { { "sawWave", 1 }, { "saws", five }, { "detune", 0.35f }, { "mix", 0.5f }, { "cutoff", 3800 }, { "resonance", 0.15f }, { "voices", legatoMode }, { "glide", 45 }, { "lfoPitch", 0.2f }, { "volume", -1 } } },
+        { "Fifth Anthem", "Supersaw leads", { { "detune", 0.5f }, { "mix", 0.7f }, { "level2", 0.45f }, { "octave2", 2 }, { "tune2", 7 }, { "cutoff", 6500 }, { "loudRelease", 350 }, { "voices", oneNoteMode }, { "glide", 20 } } },
+        { "Razor Lead", "Supersaw leads", { { "saws", three }, { "detune", 0.7f }, { "mix", 0.85f }, { "filterType", highPass }, { "cutoff", 350 }, { "resonance", 0.35f }, { "level2", 0.4f }, { "octave2", 2 }, { "voices", legatoMode }, { "glide", 60 }, { "volume", -1 } } },
+
+        { "Evening Pad", "Supersaw pads", { { "saws", seven }, { "detune", 0.38f }, { "mix", 0.7f }, { "cutoff", 1500 }, { "resonance", 0.1f }, { "envelope", 18 }, { "filterAttack", 1800 }, { "filterDecay", 4000 }, { "filterSustain", 0.4f }, { "sub", 0.2f },
+            { "loudAttack", 600 }, { "loudRelease", 2200 } } },
+        { "Airy Pad", "Supersaw pads", { { "saws", nine }, { "detune", 0.45f }, { "mix", 0.8f }, { "width", 1 }, { "noise", 0.08f }, { "filterType", highPass }, { "cutoff", 500 }, { "resonance", 0.1f }, { "loudAttack", 700 }, { "loudRelease", 2500 }, { "touch", 0.2f }, { "volume", 1 } } },
+        { "Square Choir Pad", "Supersaw pads", { { "sawWave", 1 }, { "detune", 0.3f }, { "mix", 0.75f }, { "cutoff", 1600 }, { "resonance", 0.2f }, { "level2", 0.3f }, { "wave2", 3 }, { "octave2", 3 }, { "loudAttack", 450 }, { "loudRelease", 1600 }, { "lfoPitch", 0.1f },
+            { "modBase", 0.4f } } },
+
+        { "Offbeat Stab", "Supersaw stabs", { { "detune", 0.45f }, { "mix", 0.65f }, { "cutoff", 1100 }, { "resonance", 0.2f }, { "envelope", 50 }, { "filterDecay", 150 }, { "filterSustain", 0.05f }, { "loudDecay", 350 }, { "loudSustain", 0.05f }, { "loudRelease", 180 }, { "freeRun", 0 },
+            { "touch", 0.4f }, { "volume", 9 } } },
+        { "Band Pass Stab", "Supersaw stabs", { { "detune", 0.55f }, { "mix", 0.7f }, { "filterType", bandPass }, { "cutoff", 1200 }, { "resonance", 0.3f }, { "envelope", 35 }, { "filterDecay", 260 }, { "filterSustain", 0.1f }, { "loudDecay", 600 }, { "loudSustain", 0.2f },
+            { "loudRelease", 260 }, { "volume", 8 } } },
+        { "Quarter Pump", "Supersaw stabs", { { "saws", nine }, { "detune", 0.5f }, { "mix", 0.75f }, { "cutoff", 4000 }, { "loudRelease", 700 }, { "lfoShape", ramp }, { "lfoFollow", quarter }, { "lfoVolume", 0.8f }, { "lfoPitch", 0 }, { "modBase", 1 } } },
+
+        { "Soft Pluck", "Supersaw plucks", { { "saws", five }, { "detune", 0.3f }, { "mix", 0.5f }, { "cutoff", 350 }, { "resonance", 0.1f }, { "envelope", 55 }, { "filterDecay", 450 }, { "filterSustain", 0 }, { "loudDecay", 1600 }, { "loudSustain", 0 }, { "loudRelease", 900 },
+            { "touch", 0.5f }, { "volume", 7 } } },
+        { "Progressive Pluck", "Supersaw plucks", { { "saws", nine }, { "detune", 0.55f }, { "mix", 0.75f }, { "width", 1 }, { "cutoff", 300 }, { "resonance", 0.3f }, { "envelope", 75 }, { "filterDecay", 350 }, { "filterSustain", 0.05f }, { "loudDecay", 900 }, { "loudSustain", 0.1f },
+            { "loudRelease", 600 }, { "freeRun", 0 }, { "volume", 4 } } },
+
+        { "Wide Sub Bass", "Supersaw basses", { { "saws", five }, { "detune", 0.2f }, { "mix", 0.5f }, { "width", 0.5f }, { "lowCut", 0.2f }, { "sub", 0.8f }, { "cutoff", 420 }, { "resonance", 0.1f }, { "envelope", 20 }, { "filterDecay", 400 }, { "filterSustain", 0.3f },
+            { "voices", oneNoteMode }, { "loudRelease", 100 }, { "volume", 2 } } },
+        { "Snarling Bass", "Supersaw basses", { { "sawWave", 1 }, { "saws", three }, { "detune", 0.5f }, { "mix", 0.8f }, { "width", 0.4f }, { "lowCut", 0 }, { "sub", 0.4f }, { "cutoff", 900 }, { "resonance", 0.4f }, { "envelope", 30 }, { "filterDecay", 250 }, { "filterSustain", 0.35f },
+            { "voices", legatoMode }, { "glide", 50 }, { "loudRelease", 90 } } },
+        { "Rolling Bass", "Supersaw basses", { { "saws", three }, { "detune", 0.15f }, { "mix", 0.35f }, { "width", 0.2f }, { "lowCut", 0 }, { "sub", 0.5f }, { "cutoff", 260 }, { "resonance", 0.35f }, { "envelope", 45 }, { "filterDecay", 120 }, { "filterSustain", 0.1f }, { "loudDecay", 300 },
+            { "loudSustain", 0.4f }, { "loudRelease", 60 }, { "voices", oneNoteMode }, { "freeRun", 0 }, { "volume", 6 } } },
     };
     return sounds;
 }

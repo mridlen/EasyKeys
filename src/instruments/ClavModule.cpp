@@ -389,6 +389,14 @@ const std::vector<ClavSound>& clavSounds()
         { "Harpsi Clav", { { "pickups", bridge }, { "medium", off }, { "hammer", 0.85f }, { "touch", 0.15f }, { "growl", 0.0f }, { "decay", 0.65f }, { "volume", 0.56f } } },
         { "Old and Worn", { { "age", 1.0f }, { "growl", 0.45f }, { "hammer", 0.35f }, { "keyNoise", 0.8f } } },
         { "Clav Bass", { { "pickups", neck }, { "soft", on }, { "medium", on }, { "treble", off }, { "brilliant", off }, { "growl", 0.6f }, { "hammer", 0.55f } } },
+
+        // More of each
+        { "Sunday Funk", { { "pickups", opposed }, { "mute", 0.2f }, { "hammer", 0.7f }, { "touch", 0.8f }, { "growl", 0.45f } } },
+        { "Glassy Bridge", { { "pickups", bridge }, { "medium", off }, { "treble", off }, { "hammer", 0.45f }, { "growl", 0.05f }, { "decay", 0.6f }, { "volume", 0.72f } } },
+        { "Long Ring", { { "decay", 0.9f }, { "soft", on }, { "hammer", 0.35f }, { "growl", 0.1f } } },
+        { "Muted Guitar", { { "pickups", neck }, { "mute", 0.6f }, { "soft", on }, { "brilliant", off }, { "hammer", 0.65f }, { "growl", 0.4f }, { "keyNoise", 0.3f } } },
+        { "Dirty Comp", { { "pickups", bridge }, { "soft", on }, { "growl", 1.0f }, { "mute", 0.15f }, { "hammer", 0.7f }, { "age", 0.5f }, { "volume", 0.6f } } },
+        { "Lute", { { "pickups", neck }, { "brilliant", off }, { "hammer", 0.3f }, { "growl", 0.0f }, { "decay", 0.4f }, { "touch", 0.7f }, { "keyNoise", 0.1f } } },
     };
     return sounds;
 }

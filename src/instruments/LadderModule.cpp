@@ -537,6 +537,48 @@ const std::vector<LadderSound>& ladderSounds()
             { "modFilter", 0.4f }, { "modPitch", 0 }, { "loudAttack", 600 }, { "loudSustain", 1 }, { "loudRelease", 1200 }, { "volume", 4 } } },
         { "Drum Tom", "3-Osc effects", { { "level1", 0.1f }, { "wave1", tri }, { "level2", 0 }, { "level3", 0 }, { "noise", 0.1f }, { "cutoff", 90 }, { "resonance", 1 }, { "track", 1 }, { "contour", 0.22f }, { "filterDecay", 160 },
             { "filterSustain", 0 }, { "loudDecay", 500 }, { "loudSustain", 0 }, { "loudRelease", 400 }, { "retrigger", 1 }, { "volume", 9 } } },
+
+        // More of each
+        { "Dub Bass", "3-Osc basses", { { "range1", ft16 }, { "wave1", tri }, { "range2", ft32 }, { "wave2", shark }, { "level2", 0.45f }, { "level3", 0 }, { "cutoff", 190 }, { "resonance", 0.15f }, { "contour", 0.12f },
+            { "filterDecay", 250 }, { "filterSustain", 0.2f }, { "loudAttack", 4 }, { "loudSustain", 1 }, { "loudRelease", 140 }, { "volume", 6 } } },
+        { "Picked Bass", "3-Osc basses", { { "range1", ft16 }, { "range2", ft16 }, { "wave2", narrow }, { "level2", 0.5f }, { "level3", 0 }, { "noise", 0.05f }, { "cutoff", 260 }, { "resonance", 0.2f }, { "contour", 0.5f },
+            { "filterDecay", 120 }, { "filterSustain", 0.08f }, { "loudDecay", 900 }, { "loudSustain", 0.35f }, { "loudRelease", 70 }, { "retrigger", 1 }, { "touch", 0.6f }, { "volume", 5 } } },
+        { "Octave Drive", "3-Osc basses", { { "range1", ft16 }, { "range2", ft8 }, { "level2", 0.45f }, { "range3", ft32 }, { "wave3", square }, { "feedback", 0.5f }, { "cutoff", 480 }, { "resonance", 0.3f }, { "contour", 0.4f },
+            { "filterDecay", 350 }, { "filterSustain", 0.25f }, { "loudSustain", 0.9f }, { "loudRelease", 70 } } },
+        { "Slow Opening Bass", "3-Osc basses", { { "range1", ft16 }, { "range2", ft16 }, { "wave2", wide }, { "range3", ft32 }, { "wave3", tri }, { "cutoff", 150 }, { "resonance", 0.4f }, { "contour", 0.45f }, { "filterAttack", 350 },
+            { "filterDecay", 1500 }, { "filterSustain", 0.35f }, { "loudSustain", 0.95f }, { "loudRelease", 120 }, { "volume", 3 } } },
+        { "Nasal Bass", "3-Osc basses", { { "range1", ft16 }, { "wave1", narrow }, { "range2", ft16 }, { "wave2", narrow }, { "tune2", 0.12f }, { "range3", ft32 }, { "wave3", square }, { "level3", 0.5f }, { "cutoff", 700 }, { "resonance", 0.35f },
+            { "contour", 0.25f }, { "filterDecay", 500 }, { "filterSustain", 0.3f }, { "loudRelease", 80 }, { "volume", 3 } } },
+        { "Whale Bass", "3-Osc basses", { { "voices", 1 }, { "spread", 0.15f }, { "range1", ft32 }, { "range2", ft16 }, { "wave2", tri }, { "range3", ft32 }, { "wave3", square }, { "cutoff", 160 }, { "resonance", 0.3f }, { "contour", 0.3f },
+            { "filterDecay", 900 }, { "filterSustain", 0.3f }, { "glide", 110 }, { "loudSustain", 1 }, { "loudRelease", 200 }, { "volume", 4 } } },
+
+        { "Progressive Lead", "3-Osc leads", { { "range2", ft8 }, { "tune2", 0.09f }, { "range3", ft16 }, { "level3", 0.4f }, { "cutoff", 2200 }, { "resonance", 0.35f }, { "contour", 0.35f }, { "filterDecay", 1400 }, { "filterSustain", 0.35f },
+            { "glide", 85 }, { "loudSustain", 0.95f }, { "loudRelease", 260 }, { "modPitch", 0.25f } } },
+        { "Reed Lead", "3-Osc leads", { { "wave1", narrow }, { "wave2", wide }, { "level2", 0.35f }, { "level3", 0 }, { "cutoff", 1500 }, { "resonance", 0.2f }, { "contour", 0.2f }, { "filterAttack", 30 }, { "filterSustain", 0.6f },
+            { "loudAttack", 25 }, { "loudSustain", 1 }, { "modBase", 0.12f }, { "modPitch", 0.2f }, { "volume", 4 } } },
+        { "Octave Stack", "3-Osc leads", { { "range1", ft16 }, { "range2", ft8 }, { "range3", ft4 }, { "level3", 0.5f }, { "wave3", square }, { "cutoff", 1900 }, { "resonance", 0.2f }, { "contour", 0.25f }, { "filterSustain", 0.5f },
+            { "glide", 35 }, { "loudSustain", 0.95f }, { "loudRelease", 150 } } },
+        { "Crying Lead", "3-Osc leads", { { "wave1", shark }, { "wave2", sawtooth }, { "level2", 0.35f }, { "level3", 0 }, { "cutoff", 750 }, { "resonance", 0.72f }, { "track", 0.8f }, { "contour", 0.3f }, { "filterAttack", 120 },
+            { "filterDecay", 900 }, { "filterSustain", 0.3f }, { "glide", 130 }, { "loudSustain", 1 }, { "loudRelease", 300 }, { "modPitch", 0.3f }, { "volume", 3 } } },
+        { "Minor Third Lead", "3-Osc leads", { { "tune3", 3 }, { "level3", 0.6f }, { "wave3", square }, { "cutoff", 1300 }, { "resonance", 0.3f }, { "contour", 0.35f }, { "filterDecay", 600 }, { "filterSustain", 0.4f }, { "loudRelease", 180 } } },
+        { "Fast Sequence", "3-Osc leads", { { "range2", ft16 }, { "wave2", square }, { "level2", 0.5f }, { "level3", 0 }, { "cutoff", 350 }, { "resonance", 0.5f }, { "contour", 0.45f }, { "filterDecay", 140 }, { "filterSustain", 0.05f },
+            { "loudDecay", 260 }, { "loudSustain", 0.2f }, { "loudRelease", 90 }, { "retrigger", 1 }, { "touch", 0.5f }, { "volume", 6 } } },
+
+        { "Dark Strings", "3-Osc chords", { { "voices", 2 }, { "spread", 0.8f }, { "range3", ft16 }, { "wave3", sawtooth }, { "level3", 0.4f }, { "cutoff", 950 }, { "resonance", 0.05f }, { "contour", 0.12f }, { "filterAttack", 600 },
+            { "filterSustain", 0.8f }, { "loudAttack", 280 }, { "loudSustain", 1 }, { "loudRelease", 900 }, { "drift", 0.6f }, { "touch", 0.2f }, { "volume", 1 } } },
+        { "Hollow Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.5f }, { "wave1", square }, { "wave2", tri }, { "range2", ft4 }, { "level2", 0.4f }, { "level3", 0 }, { "cutoff", 900 }, { "resonance", 0.2f }, { "contour", 0.2f },
+            { "filterDecay", 1500 }, { "filterSustain", 0.3f }, { "loudAttack", 20 }, { "loudRelease", 500 }, { "volume", 3 } } },
+        { "Stab Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.6f }, { "range3", ft4 }, { "level3", 0.35f }, { "cutoff", 450 }, { "resonance", 0.3f }, { "contour", 0.5f }, { "filterDecay", 220 }, { "filterSustain", 0.05f },
+            { "loudDecay", 500 }, { "loudSustain", 0.15f }, { "loudRelease", 220 }, { "touch", 0.5f }, { "volume", 4 } } },
+        { "Drawbar Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.2f }, { "range1", ft16 }, { "wave1", tri }, { "range2", ft8 }, { "wave2", tri }, { "range3", ft4 }, { "wave3", tri }, { "cutoff", 3500 }, { "resonance", 0 }, { "contour", 0.05f },
+            { "loudAttack", 3 }, { "loudSustain", 1 }, { "loudRelease", 60 }, { "touch", 0 }, { "modBase", 0.1f }, { "lfoRate", 6.5f }, { "volume", 1 } } },
+
+        { "Siren", "3-Osc effects", { { "level2", 0 }, { "level3", 0 }, { "wave1", square }, { "cutoff", 2200 }, { "resonance", 0.3f }, { "contour", 0 }, { "lfoRate", 0.5f }, { "modBase", 0.8f }, { "modPitch", 0.85f }, { "loudAttack", 80 },
+            { "loudSustain", 1 }, { "loudRelease", 600 }, { "volume", 2 } } },
+        { "Broken Radio", "3-Osc effects", { { "range3", slow }, { "wave3", shark }, { "level3", 0 }, { "follow3", 0 }, { "modSource", 1 }, { "modBase", 0.7f }, { "modPitch", 0.1f }, { "modFilter", 0.7f }, { "noise", 0.35f }, { "level2", 0.2f },
+            { "cutoff", 1100 }, { "resonance", 0.6f }, { "contour", 0.1f }, { "loudSustain", 1 }, { "loudRelease", 400 } } },
+        { "Surf", "3-Osc effects", { { "level1", 0 }, { "level2", 0 }, { "level3", 0 }, { "noise", 1 }, { "cutoff", 1600 }, { "resonance", 0.1f }, { "contour", 0.1f }, { "track", 0.6f }, { "lfoRate", 0.15f }, { "modBase", 0.6f }, { "modPitch", 0 },
+            { "modFilter", 0.6f }, { "loudAttack", 1200 }, { "loudSustain", 1 }, { "loudRelease", 2500 }, { "volume", 12 } } },
     };
     return sounds;
 }

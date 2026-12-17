@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../plugins/PluginList.h"
+#include "PresetImport.h"
 
 namespace ek
 {
@@ -22,7 +23,8 @@ public:
         int sampled = -1;    // factory, played by the sampler
         juce::String instrument; // what plays it, as the player knows it. Empty for keysplits.
         int fm = -1;         // factory, played by the FM synth
-        int cartridge = -1;  // which voice of the imported DX7 file
+        int cartridge = -1;  // which voice of a DX7 file, as earlier versions kept them
+        int imported = -1;   // which sound of an imported bank, which is the file
         int organ = -1;      // factory, played by the organ
         int ladder = -1;     // factory, played by the 3-osc analog
         int clav = -1;       // factory, played by the clav
@@ -41,7 +43,7 @@ public:
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
         bool isPreset = false; // the player's own, of one instrument only: file holds it
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && player < 0 && plugin.isEmpty(); }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -67,9 +69,10 @@ public:
     bool load (int index, Chain&) const;
     bool load (int index, Keysplit&) const;
 
-    /** Copies DX7 system exclusive files into the library. Their sounds appear under the name
-        of the file. Returns the index of the first, or -1 if there is nothing in them. */
-    int importCartridges (const juce::Array<juce::File>&);
+    /** Adds sounds made for other instruments to the library, under the name of their file or folder.
+        Returns the index of the first, or -1 if there is nothing in them. */
+    int importPresets (preset::Kind, const juce::Array<juce::File>&);
+    static constexpr const char* synthName = "OB Analog";
     static constexpr const char* fmName = "FM Digital";
     static constexpr const char* organName = "Tonewheel Organ";
     static constexpr const char* ladderName = "3-Osc Analog";

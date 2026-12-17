@@ -61,7 +61,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     browser.onPlugins = [this] { pickPlugin (true, [this] (const juce::PluginDescription& d) { playPlugin (d); }); };
     plugins->addChangeListener (this);
     downloads.onInstalled = [this] { samplePacksChanged(); };
-    browser.onImport = [this] { importCartridges(); };
+    browser.onImport = [this] { chooseWhatToImport(); };
     browser.onDone = [this] { keyboard.takeFocus(); };
     topBar.onStep = [this] (int d) { step (d); };
     topBar.onSave = [this] { chooseWhatToSave(); };
@@ -1123,7 +1123,7 @@ juce::Result MainView::savePreset (Module& m, const juce::String& name)
 void MainView::showPresets (Module& m, juce::Component& button)
 {
     if (! isInPart (m)) return;
-    constexpr int saveItem = 1, startItem = 2, loadFrom = 100, deleteFrom = 10000;
+    constexpr int saveItem = 1, startItem = 2, importFrom = 10, loadFrom = 100, deleteFrom = 10000;
     const auto names = library.presetsOf (m.info.id);
     juce::PopupMenu menu, remove;
     menu.addSectionHeader ("Presets of " + m.displayName());
@@ -1134,6 +1134,9 @@ void MainView::showPresets (Module& m, juce::Component& button)
     for (int i = 0; i < names.size(); ++i) remove.addItem (deleteFrom + i, names[i]);
     menu.addSubMenu ("Delete a preset", remove, ! names.isEmpty());
     menu.addItem (startItem, "Start again from its plain settings");
+    const auto instrument = PatchLibrary::instrumentOf (*m.saveState());
+    for (const auto& f : preset::formats())
+        if (instrument == f.instrument) menu.addItem (importFrom + (int) f.kind, juce::String ("Import Presets made for ") + f.madeFor + "...");
 
     juce::Component::SafePointer<MainView> self (this);
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self, target = part, module = &m, names] (int r)
@@ -1147,6 +1150,7 @@ void MainView::showPresets (Module& m, juce::Component& button)
             if (shown != nullptr && &shown->shows() == module) self->show (*module, shown->currentPage());
             return self->showName();
         }
+        if (r >= importFrom && r < loadFrom) return self->importPresets ((preset::Kind) (r - importFrom));
         if (r >= deleteFrom)
         {
             const auto name = names[r - deleteFrom];
@@ -1330,18 +1334,37 @@ void MainView::showAudioSettings()
     audioDialog = o.launchAsync();
 }
 
-void MainView::importCartridges()
+void MainView::chooseWhatToImport()
 {
-    chooser = std::make_unique<juce::FileChooser> ("Choose DX7 cartridges", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.syx;*.SYX");
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Which synth were they made for?");
+    for (const auto& f : preset::formats())
+        menu.addItem (1 + (int) f.kind, juce::String (f.madeFor) + "  (for " + f.instrument + ")");
+    juce::Component::SafePointer<MainView> self (this);
+    const auto where = browser.localAreaToGlobal (browser.getLocalBounds().removeFromTop (44));
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (browser).withTargetScreenArea (where), [self] (int r)
+    {
+        if (self == nullptr) return;
+        if (r > 0) self->importPresets ((preset::Kind) (r - 1));
+        else       self->keyboard.takeFocus();
+    });
+}
+
+void MainView::importPresets (preset::Kind kind)
+{
+    const auto& format = preset::formatOf (kind);
+    const auto files = juce::String (format.files) + ";*.zip";
+    chooser = std::make_unique<juce::FileChooser> (juce::String ("Choose presets for ") + format.madeFor, juce::File::getSpecialLocation (juce::File::userHomeDirectory),
+                                                   files + ";" + files.toUpperCase());
     juce::Component::SafePointer<MainView> self (this);
     using B = juce::FileBrowserComponent;
-    chooser->launchAsync (B::openMode | B::canSelectFiles | B::canSelectMultipleItems, [self] (const juce::FileChooser& c)
+    chooser->launchAsync (B::openMode | B::canSelectFiles | B::canSelectMultipleItems, [self, kind] (const juce::FileChooser& c)
     {
         if (self == nullptr || c.getResults().isEmpty()) return;
-        const auto first = self->library.importCartridges (c.getResults());
+        const auto first = self->library.importPresets (kind, c.getResults());
         self->browser.refresh();
         if (first >= 0) self->loadSound (first);
-        else            self->topBar.setProblem ("There are no DX7 sounds in that file");
+        else            self->topBar.setProblem (juce::String ("There are no presets for ") + preset::formatOf (kind).madeFor + " in that file");
         self->keyboard.takeFocus();
     });
 }
