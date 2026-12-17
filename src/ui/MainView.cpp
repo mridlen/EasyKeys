@@ -1245,25 +1245,111 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
 }
 
 /** JUCE's own page, and under it how well the sound is keeping up. */
+/** The number of each keyboard, which parts choose to play from. Each row is a keyboard that is
+    plugged in, or one that has a number and isn't. */
+struct KeyboardNumbers final : juce::Component, private juce::Timer
+{
+    static constexpr int rowHeight = 34, maxRows = keyboards::count;
+
+    explicit KeyboardNumbers (AudioHost& h) : host (h)
+    {
+        heading.setText ("Keyboards", juce::dontSendNotification);
+        heading.setFont (theme::body (16.0f, true));
+        addAndMakeVisible (heading);
+        for (int i = 0; i < maxRows; ++i)
+        {
+            auto& r = rows[(size_t) i];
+            r.name.setFont (theme::body (15.0f));
+            r.number.setWantsKeyboardFocus (false);
+            for (int n = 1; n <= keyboards::count; ++n) r.number.addItem ("Keyboard " + juce::String (n), n);
+            r.number.onChange = [this, i]
+            {
+                host.setKeyboardNumber (rows[(size_t) i].keyboard, rows[(size_t) i].number.getSelectedId());
+                refresh();
+            };
+            addChildComponent (r.name);
+            addChildComponent (r.number);
+        }
+        refresh();
+        startTimer (1000); // for keyboards plugged in or out
+    }
+
+    static int heightFor (int count) { return 30 + rowHeight * juce::jmax (1, count); }
+    int count() const { return (int) shown.size(); }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12, 0);
+        heading.setBounds (r.removeFromTop (30));
+        for (auto& row : rows)
+        {
+            auto line = r.removeFromTop (rowHeight).reduced (0, 3);
+            row.number.setBounds (line.removeFromRight (150));
+            row.name.setBounds (line);
+        }
+    }
+
+    std::function<void()> onCountChanged;
+
+private:
+    void timerCallback() override { refresh(); }
+
+    void refresh()
+    {
+        const auto connected = host.connectedKeyboards();
+        std::vector<juce::String> now;
+        for (const auto& k : host.keyboardNumbers()) if (k.isNotEmpty()) now.push_back (k);
+        for (const auto& k : connected) if (std::find (now.begin(), now.end(), k) == now.end()) now.push_back (k);
+        std::sort (now.begin(), now.end(), [this] (auto& a, auto& b) { return host.numberOf (a) < host.numberOf (b); });
+        if (now.size() > (size_t) maxRows) now.resize ((size_t) maxRows);
+        const auto changed = now.size() != shown.size();
+        shown = now;
+        for (int i = 0; i < maxRows; ++i)
+        {
+            auto& row = rows[(size_t) i];
+            const auto has = i < (int) shown.size();
+            row.name.setVisible (has);
+            row.number.setVisible (has);
+            if (! has) continue;
+            row.keyboard = shown[(size_t) i];
+            row.name.setText (row.keyboard + (connected.contains (row.keyboard) ? "" : "  (not plugged in)"), juce::dontSendNotification);
+            row.name.setColour (juce::Label::textColourId, connected.contains (row.keyboard) ? theme::text : theme::dim);
+            row.number.setSelectedId (host.numberOf (row.keyboard), juce::dontSendNotification);
+        }
+        if (changed && onCountChanged) onCountChanged();
+    }
+
+    struct Row { juce::String keyboard; juce::Label name; juce::ComboBox number; };
+    AudioHost& host;
+    juce::Label heading;
+    std::array<Row, maxRows> rows;
+    std::vector<juce::String> shown;
+};
+
 struct AudioSettings final : juce::Component, private juce::Timer
 {
-    AudioSettings (juce::AudioDeviceManager& d, std::unique_ptr<juce::Component> c) : devices (d), chooser (std::move (c))
+    AudioSettings (AudioHost& h, std::unique_ptr<juce::Component> c) : devices (h.devices), chooser (std::move (c)), keyboards (h)
     {
         addAndMakeVisible (*chooser);
+        addAndMakeVisible (keyboards);
         addAndMakeVisible (health);
         health.setFont (theme::body (15.0f));
         health.setColour (juce::Label::textColourId, theme::dim);
         health.setJustificationType (juce::Justification::topLeft);
         health.setMinimumHorizontalScale (1.0f);
-        setSize (chooser->getWidth(), chooser->getHeight() + 64);
+        keyboards.onCountChanged = [this] { fit(); };
+        fit();
         timerCallback();
         startTimer (500);
     }
+
+    void fit() { setSize (chooser->getWidth(), chooser->getHeight() + KeyboardNumbers::heightFor (keyboards.count()) + 64); }
 
     void resized() override
     {
         auto r = getLocalBounds();
         health.setBounds (r.removeFromBottom (64).reduced (12, 6));
+        keyboards.setBounds (r.removeFromBottom (KeyboardNumbers::heightFor (keyboards.count())));
         chooser->setBounds (r);
     }
 
@@ -1279,6 +1365,7 @@ private:
 
     juce::AudioDeviceManager& devices;
     std::unique_ptr<juce::Component> chooser;
+    KeyboardNumbers keyboards;
     juce::Label health;
 };
 
@@ -1290,7 +1377,7 @@ void MainView::showAudioSettings()
                                                                           false, false, true, false);
     selector->setSize (480, song.inputs().empty() ? 300 : 460);
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (new AudioSettings (host.devices, std::move (selector)));
+    o.content.setOwned (new AudioSettings (host, std::move (selector)));
     o.dialogTitle = "Audio";
     o.dialogBackgroundColour = theme::panel;
     o.componentToCentreAround = this;
@@ -1458,6 +1545,7 @@ void MainView::saveSession()
     settings->setValue ("recordWithTrack", recordWithTrack);
     settings->setValue ("clockTo", host.clock.sendsTo().joinIntoString ("\n"));
     settings->setValue ("clockFollows", host.clock.follows.load());
+    if (! host.isPlugin()) settings->setValue ("keyboards", host.keyboardNumbers().joinIntoString ("\n")); // a DAW has none
     settings->setValue ("keepMinutes", host.recorder.keepsMinutes());
     settings->setValue ("learned", &learned);
     if (const auto device = host.devices.createStateXml()) settings->setValue ("audioDevice", device.get());
@@ -1484,6 +1572,7 @@ void MainView::restoreSession()
         notesView.setTextSize ((float) settings->getDoubleValue ("notesSize", notesView.textSize()));
         host.clock.sendTo ([&] { auto a = juce::StringArray::fromLines (settings->getValue ("clockTo")); a.removeEmptyStrings(); return a; }());
         host.clock.follows = settings->getBoolValue ("clockFollows", false);
+        if (! host.isPlugin()) host.setKeyboardNumbers (juce::StringArray::fromLines (settings->getValue ("keyboards")));
         host.recorder.keepLast (settings->getIntValue ("keepMinutes", 0));
         host.mainVolume.set (AudioHost::positionOf (juce::jlimit (0.0f, 1.0f, (float) settings->getDoubleValue ("volume", 0.8))));
         if (const auto learned = settings->getXmlValue ("learned"))

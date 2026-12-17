@@ -45,7 +45,7 @@ set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON
 
 # ---- Everything except main() ----------------------------------------------
 add_library(easykeys_core STATIC
-    src/core/Param.cpp src/core/Module.cpp src/core/Chain.cpp src/core/Keysplit.cpp
+    src/core/Param.cpp src/core/Module.cpp src/core/Keyboards.cpp src/core/Chain.cpp src/core/Keysplit.cpp
     src/core/AudioInput.cpp src/core/BackingTrack.cpp src/core/Song.cpp src/core/Recorder.cpp src/core/MidiClock.cpp src/core/Crew.cpp src/core/Urgency.cpp
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/PluginModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
