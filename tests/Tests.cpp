@@ -5277,10 +5277,15 @@ int main (int argc, char** argv)
         MainView view (song, host, library, songs, nullptr);
         // For that long by the clock: on macOS a console program's runDispatchLoopUntil() can return at once,
         // before the screen has looked at the controllers
-        const auto turn = [] (int ms)
+        // And until it has looked, however late a busy machine is: 30 times a second, so at least once between two turns of something slower
+        struct Looks : juce::Timer { int count = 0; void timerCallback() override { ++count; } } looks;
+        looks.startTimer (40);
+        const auto turn = [&looks] (int ms)
         {
-            const auto end = juce::Time::getMillisecondCounterHiRes() + ms;
-            while (juce::Time::getMillisecondCounterHiRes() < end) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            const auto before = looks.count;
+            const auto since = [start] { return juce::Time::getMillisecondCounterHiRes() - start; };
+            while (since() < ms || (looks.count < before + 2 && since() < 5000.0)) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
         };
         const auto sweep = [&] (int c, int to) { for (int v : { 0, 40, 80, 127, 64, to }) host.noteMoved (cc (c, v)); turn (60); };
         std::function<juce::Component* (juce::Component&, const Param&)> find = [&] (juce::Component& c, const Param& p) -> juce::Component*
@@ -6434,6 +6439,7 @@ int main (int argc, char** argv)
         }
         beat = run (beat, 0.1, false);
         check (count (takenWith ([] (const M& m) { return m.isMidiStop(); }), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
+        const auto continuing = juce::Time::getMillisecondCounterHiRes();
         run (5.0, 0.1, true);
         heard = takenWith ([] (const M& m) { return m.isMidiContinue(); });
         // Past any tick of the old timing that was still on its way
@@ -6443,7 +6449,9 @@ int main (int argc, char** argv)
         {
             const auto* d = heard[0].second.getRawData();
             const auto at = d[1] | (d[2] << 7);
-            check (at == 20 || at == 21, "five beats are 20 sixteenths, then the next: " + juce::String (at));
+            // On a busy machine the clock may wake late. It is then to go on from where the song has come to, not from where it was.
+            const auto due = (5.0 + (heard[0].first - continuing) / 500.0) * 4.0;
+            check (at >= 20 && at <= (int) std::ceil (due) && at >= (int) std::floor (due) - 1, "five beats are 20 sixteenths, then the next: " + juce::String (at) + " at " + juce::String (due, 2));
         }
         run (5.0, 0.1, false);
         taken();

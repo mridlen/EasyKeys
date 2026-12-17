@@ -642,12 +642,12 @@ const std::vector<PatchSynthSound>& patchSynthSounds()
         { "Geiger Counter", "Patch Synth effects", { { "mix1Amount", 0 }, { "mix2Amount", 0 }, { "mix4Amount", 1 }, { "noiseColour", white }, { "filterMod1Amount", 0 }, { "filterMod2From", sampleHold }, { "filterMod2Amount", 80 }, { "shRate", 18 }, { "cutoff", 900 }, { "resonance", 0.6f }, { "mode", oneNote }, { "volume", 8 } } },
 
         { "Copper Bowl", "Patch Synth bells", { { "mix1Amount", 0 }, { "mix2From", vco2Sine }, { "mix2Amount", 0.5f }, { "vco2Fine", 0 }, { "mix5Amount", 0.8f }, { "ringA", vco2Sine }, { "ringB", vco1Square }, { "vco1Semi", 19 }, { "vco1Fine", 22 }, { "cutoff", 5000 }, { "filterMod1Amount", 0 }, { "adsrAttack", 4 }, { "adsrDecay", 5000 },
-            { "adsrSustain", 0 }, { "adsrRelease", 3000 }, { "reverb", 0.4f }, { "volume", 3 } } },
+            { "adsrSustain", 0 }, { "adsrRelease", 3000 }, { "reverb", 0.4f }, { "volume", 2 } } },
         { "Plucked Wire", "Patch Synth keys", { { "vco2Semi", 12 }, { "vco2Fine", 4 }, { "mix2Amount", 0.4f }, { "cutoff", 400 }, { "resonance", 0.3f }, { "filterMod1Amount", 60 }, { "adsrAttack", 0.5f }, { "adsrDecay", 600 }, { "adsrSustain", 0 }, { "adsrRelease", 400 }, { "reverb", 0.2f }, { "volume", 5 } } },
         { "Square Dance", "Patch Synth keys", { { "mix1From", vco1Square }, { "mix2From", vco2Pulse }, { "vco2Width", 0.3f }, { "vco2Semi", 12 }, { "mix2Amount", 0.4f }, { "cutoff", 1100 }, { "resonance", 0.15f }, { "filterMod1Amount", 35 }, { "adsrDecay", 900 }, { "adsrSustain", 0.15f }, { "adsrRelease", 250 }, { "volume", 5 } } },
-        { "Slow Patch Brass", "Patch Synth brass", { { "mix3Amount", 0.5f }, { "vco3Semi", 0 }, { "cutoff", 400 }, { "resonance", 0.1f }, { "filterMod1Amount", 55 }, { "adsrAttack", 220 }, { "adsrDecay", 1500 }, { "adsrSustain", 0.6f }, { "adsrRelease", 500 }, { "reverb", 0.25f }, { "volume", 2 } } },
+        { "Slow Patch Brass", "Patch Synth brass", { { "mix3Amount", 0.5f }, { "vco3Semi", 0 }, { "cutoff", 400 }, { "resonance", 0.1f }, { "filterMod1Amount", 55 }, { "adsrAttack", 220 }, { "adsrDecay", 1500 }, { "adsrSustain", 0.6f }, { "adsrRelease", 500 }, { "reverb", 0.25f }, { "volume", 1 } } },
         { "Triangle Mist", "Patch Synth pads", { { "mix1Amount", 0.25f }, { "mix2From", vco2Triangle }, { "mix2Amount", 0.9f }, { "vco2Fine", 8 }, { "mix4Amount", 0.06f }, { "noiseColour", pink }, { "cutoff", 1200 }, { "resonance", 0.1f }, { "filterMod1Amount", 10 }, { "adsrAttack", 900 }, { "adsrDecay", 2000 }, { "adsrSustain", 0.9f },
-            { "adsrRelease", 2500 }, { "width", 0.7f }, { "reverb", 0.45f }, { "volume", 3 } } },
+            { "adsrRelease", 2500 }, { "width", 0.7f }, { "reverb", 0.45f }, { "volume", 2 } } },
     };
     return sounds;
 }

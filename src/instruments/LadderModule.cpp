@@ -569,7 +569,7 @@ const std::vector<LadderSound>& ladderSounds()
         { "Hollow Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.5f }, { "wave1", square }, { "wave2", tri }, { "range2", ft4 }, { "level2", 0.4f }, { "level3", 0 }, { "cutoff", 900 }, { "resonance", 0.2f }, { "contour", 0.2f },
             { "filterDecay", 1500 }, { "filterSustain", 0.3f }, { "loudAttack", 20 }, { "loudRelease", 500 }, { "volume", 3 } } },
         { "Stab Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.6f }, { "range3", ft4 }, { "level3", 0.35f }, { "cutoff", 450 }, { "resonance", 0.3f }, { "contour", 0.5f }, { "filterDecay", 220 }, { "filterSustain", 0.05f },
-            { "loudDecay", 500 }, { "loudSustain", 0.15f }, { "loudRelease", 220 }, { "touch", 0.5f }, { "volume", 4 } } },
+            { "loudDecay", 500 }, { "loudSustain", 0.15f }, { "loudRelease", 220 }, { "touch", 0.5f }, { "volume", 5.5f } } },
         { "Drawbar Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.2f }, { "range1", ft16 }, { "wave1", tri }, { "range2", ft8 }, { "wave2", tri }, { "range3", ft4 }, { "wave3", tri }, { "cutoff", 3500 }, { "resonance", 0 }, { "contour", 0.05f },
             { "loudAttack", 3 }, { "loudSustain", 1 }, { "loudRelease", 60 }, { "touch", 0 }, { "modBase", 0.1f }, { "lfoRate", 6.5f }, { "volume", 1 } } },
 

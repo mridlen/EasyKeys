@@ -587,11 +587,11 @@ const std::vector<SupersawSound>& supersawSounds()
         { "Offbeat Stab", "Supersaw stabs", { { "detune", 0.45f }, { "mix", 0.65f }, { "cutoff", 1100 }, { "resonance", 0.2f }, { "envelope", 50 }, { "filterDecay", 150 }, { "filterSustain", 0.05f }, { "loudDecay", 350 }, { "loudSustain", 0.05f }, { "loudRelease", 180 }, { "freeRun", 0 },
             { "touch", 0.4f }, { "volume", 9 } } },
         { "Band Pass Stab", "Supersaw stabs", { { "detune", 0.55f }, { "mix", 0.7f }, { "filterType", bandPass }, { "cutoff", 1200 }, { "resonance", 0.3f }, { "envelope", 35 }, { "filterDecay", 260 }, { "filterSustain", 0.1f }, { "loudDecay", 600 }, { "loudSustain", 0.2f },
-            { "loudRelease", 260 }, { "volume", 8 } } },
+            { "loudRelease", 260 }, { "volume", 10 } } },
         { "Quarter Pump", "Supersaw stabs", { { "saws", nine }, { "detune", 0.5f }, { "mix", 0.75f }, { "cutoff", 4000 }, { "loudRelease", 700 }, { "lfoShape", ramp }, { "lfoFollow", quarter }, { "lfoVolume", 0.8f }, { "lfoPitch", 0 }, { "modBase", 1 } } },
 
         { "Soft Pluck", "Supersaw plucks", { { "saws", five }, { "detune", 0.3f }, { "mix", 0.5f }, { "cutoff", 350 }, { "resonance", 0.1f }, { "envelope", 55 }, { "filterDecay", 450 }, { "filterSustain", 0 }, { "loudDecay", 1600 }, { "loudSustain", 0 }, { "loudRelease", 900 },
-            { "touch", 0.5f }, { "volume", 7 } } },
+            { "touch", 0.5f }, { "volume", 6 } } },
         { "Progressive Pluck", "Supersaw plucks", { { "saws", nine }, { "detune", 0.55f }, { "mix", 0.75f }, { "width", 1 }, { "cutoff", 300 }, { "resonance", 0.3f }, { "envelope", 75 }, { "filterDecay", 350 }, { "filterSustain", 0.05f }, { "loudDecay", 900 }, { "loudSustain", 0.1f },
             { "loudRelease", 600 }, { "freeRun", 0 }, { "volume", 4 } } },
 

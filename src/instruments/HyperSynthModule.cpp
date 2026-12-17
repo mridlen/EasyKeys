@@ -869,7 +869,7 @@ const std::vector<HyperSynthSound>& hyperSynthSounds()
         { "Ring Screamer", "Hyper Synth leads", { { "osc1Model", classic }, { "osc1Level", 0.5f }, { "osc2Model", classic }, { "osc2Semi", 7 }, { "osc2Level", 0.3f }, { "ring", 0.6f }, { "cutoff1", 3500 }, { "res1", 0.35f }, { "saturation", 0.5f }, { "filterEnv", 25 }, { "mode", legato }, { "glide", 45 },
             { "route2From", filterEnvelope }, { "route2To", pitch2 }, { "route2Amount", 12 }, { "volume", -2 } } },
         { "Machine Lead", "Hyper Synth leads", { { "osc1Model", table }, { "osc1Table", machine }, { "osc1Shape", 0.3f }, { "osc2Model", classic }, { "osc2Shape", 1 }, { "osc2Semi", -12 }, { "osc2Level", 0.4f }, { "cutoff1", 5000 }, { "filterEnv", 20 }, { "route1To", shape1 }, { "route1Amount", 60 },
-            { "mode", oneNote }, { "glide", 25 }, { "delayMix", 0.2f }, { "volume", 0 } } },
+            { "mode", oneNote }, { "glide", 25 }, { "delayMix", 0.2f }, { "volume", 2 } } },
         { "Duo Solo", "Hyper Synth leads", { { "osc1Model", classic }, { "osc1Shape", 1 }, { "osc1Width", 0.35f }, { "osc2Model", classic }, { "osc2Fine", 9 }, { "osc2Level", 0.6f }, { "cutoff1", 2200 }, { "res1", 0.2f }, { "filterEnv", 30 }, { "mode", legato }, { "glide", 65 }, { "chorusMode", chorusFx },
             { "chorusMix", 0.3f }, { "reverbMix", 0.2f }, { "volume", -2 } } },
 
@@ -888,14 +888,14 @@ const std::vector<HyperSynthSound>& hyperSynthSounds()
         { "Warm Sub", "Hyper Synth basses", { { "osc1Model", classic }, { "osc1Semi", -12 }, { "osc1Level", 0.4f }, { "subLevel", 0.8f }, { "subWave", 1 }, { "cutoff1", 280 }, { "res1", 0.1f }, { "filterEnv", 15 }, { "filterDecay", 400 }, { "loudRelease", 110 }, { "mode", oneNote }, { "volume", 5 } } },
 
         { "Crystal Pluck", "Hyper Synth keys", { { "osc1Model", table }, { "osc1Table", glass }, { "osc1Shape", 0.5f }, { "osc2Model", classic }, { "osc2Level", 0.3f }, { "cutoff1", 900 }, { "res1", 0.2f }, { "filterEnv", 55 }, { "filterDecay", 350 }, { "filterSustain", 0 }, { "loudDecay", 1200 }, { "loudSustain", 0 },
-            { "loudRelease", 900 }, { "loudTouch", 0.5f }, { "delayMix", 0.3f }, { "delayTime", eighthDotted }, { "reverbMix", 0.3f }, { "volume", 6 } } },
+            { "loudRelease", 900 }, { "loudTouch", 0.5f }, { "delayMix", 0.3f }, { "delayTime", eighthDotted }, { "reverbMix", 0.3f }, { "volume", 8 } } },
         { "Hyper Stab", "Hyper Synth keys", { { "osc1Shape", 0.55f }, { "osc1Width", 0.8f }, { "cutoff1", 700 }, { "res1", 0.2f }, { "filterEnv", 55 }, { "filterDecay", 250 }, { "filterSustain", 0.05f }, { "loudDecay", 600 }, { "loudSustain", 0.1f }, { "loudRelease", 350 }, { "loudTouch", 0.4f }, { "reverbMix", 0.25f },
             { "volume", 5 } } },
         { "Night Keys", "Hyper Synth keys", { { "osc1Model", classic }, { "osc1Shape", 1 }, { "osc1Width", 0.4f }, { "osc2Model", table }, { "osc2Table", basicShapes }, { "osc2Shape", 0 }, { "osc2Semi", 12 }, { "osc2Level", 0.5f }, { "cutoff1", 800 }, { "res1", 0.1f }, { "filterEnv", 30 }, { "filterDecay", 900 }, { "filterSustain", 0.1f },
-            { "loudDecay", 2500 }, { "loudSustain", 0.1f }, { "loudRelease", 400 }, { "loudTouch", 0.5f }, { "chorusMode", chorusFx }, { "chorusMix", 0.45f }, { "reverbMix", 0.2f }, { "volume", 5 } } },
+            { "loudDecay", 2500 }, { "loudSustain", 0.1f }, { "loudRelease", 400 }, { "loudTouch", 0.5f }, { "chorusMode", chorusFx }, { "chorusMix", 0.45f }, { "reverbMix", 0.2f }, { "volume", 4 } } },
 
         { "Pulse Train", "Hyper Synth sequences", { { "osc1Shape", 0.45f }, { "cutoff1", 2500 }, { "res1", 0.3f }, { "filterEnv", 10 }, { "route3From", lfo1 }, { "route3To", volume }, { "route3Amount", 100 }, { "route4From", lfo1 }, { "route4To", cutoffs }, { "route4Amount", 25 }, { "lfo1Shape", square },
-            { "lfo1Follow", sixteenth }, { "route2Amount", 0 }, { "loudRelease", 250 }, { "delayMix", 0.2f }, { "reverbMix", 0.25f }, { "volume", -2.5f } } },
+            { "lfo1Follow", sixteenth }, { "route2Amount", 0 }, { "loudRelease", 250 }, { "delayMix", 0.2f }, { "reverbMix", 0.25f }, { "volume", -4 } } },
         { "Stepping Stones", "Hyper Synth sequences", { { "osc1Model", classic }, { "osc2Model", classic }, { "osc2Shape", 1 }, { "osc2Level", 0.5f }, { "cutoff1", 700 }, { "res1", 0.55f }, { "filterEnv", 10 }, { "route3From", lfo3 }, { "route3To", cutoffs }, { "route3Amount", 45 }, { "lfo3Shape", randomShape },
             { "lfo3Follow", sixteenth }, { "loudRelease", 200 }, { "delayMix", 0.3f }, { "delayTime", eighthDotted }, { "volume", 1 } } },
 

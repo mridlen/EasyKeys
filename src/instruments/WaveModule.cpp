@@ -718,18 +718,18 @@ const std::vector<WaveSound>& waveSounds()
         { "Glass Cathedral", "Wave pads", { { "table1", glass }, { "wave1", 0.3f }, { "copies", 3 }, { "detune", 0.25f }, { "spread", 1 }, { "table2", choir }, { "wave2", 0.5f }, { "octave2", down1 }, { "level2", 0.5f }, { "lfoRate1", 0.09f }, { "lfo1Wave1", 0.3f },
             { "lfoRestart", 0 }, { "cutoff", 4200 }, { "voices", 1 }, { "loudAttack", 900 }, { "loudRelease", 2600 }, { "touch", 0.15f }, { "wheelFilter", 0.4f }, { "volume", 3 } } },
         { "Warm Blanket", "Wave pads", { { "wave1", 0.5f }, { "copies", 5 }, { "detune", 0.4f }, { "spread", 1 }, { "wave2", 0.25f }, { "octave2", down1 }, { "level2", 0.5f }, { "cutoff", 900 }, { "lfoRate2", 0.1f }, { "lfo2Filter", 0.15f }, { "lfoRestart", 0 },
-            { "voices", 1 }, { "loudAttack", 500 }, { "loudRelease", 1600 }, { "touch", 0.2f }, { "wheelFilter", 0.5f }, { "volume", 4 } } },
+            { "voices", 1 }, { "loudAttack", 500 }, { "loudRelease", 1600 }, { "touch", 0.2f }, { "wheelFilter", 0.5f }, { "volume", 1.5f } } },
         { "Breathing Machine", "Wave pads", { { "table1", machine }, { "wave1", 0.2f }, { "copies", 2 }, { "detune", 0.3f }, { "spread", 1 }, { "lfoRate1", 0.25f }, { "lfo1Wave1", 0.2f }, { "lfo1Filter", 0.3f }, { "lfoRestart", 0 }, { "cutoff", 1100 }, { "resonance", 0.2f },
             { "noise", 0.05f }, { "voices", 1 }, { "loudAttack", 700 }, { "loudRelease", 2000 }, { "touch", 0.15f }, { "wheelWave1", 0.4f }, { "volume", 2 } } },
         { "Rising Tide", "Wave pads", { { "table1", syncSweep }, { "wave1", 0.05f }, { "envWave1", 0.4f }, { "shapeAttack", 3500 }, { "shapeDecay", 4000 }, { "shapeSustain", 0.5f }, { "copies", 3 }, { "detune", 0.3f }, { "spread", 1 }, { "cutoff", 1400 },
             { "envFilter", 0.3f }, { "voices", 1 }, { "loudAttack", 800 }, { "loudRelease", 2200 }, { "touch", 0.15f }, { "wheelFilter", 0.4f }, { "volume", 3 } } },
 
         { "Tine Keys", "Wave keys", { { "wave1", 0.02f }, { "warpType1", fm }, { "warp1", 0.08f }, { "envWarp", 0.35f }, { "wave2", 0 }, { "octave2", up2 }, { "shapeDecay", 350 }, { "voices", 1 }, { "loudDecay", 2600 }, { "loudSustain", 0.1f }, { "loudRelease", 350 },
-            { "touch", 0.7f }, { "wheelWarp", 0.3f }, { "volume", 4 } } },
-        { "Pluck Rain", "Wave keys", { { "table1", comb }, { "wave1", 0.5f }, { "envWave1", -0.4f }, { "shapeDecay", 260 }, { "copies", 2 }, { "detune", 0.2f }, { "spread", 1 }, { "cutoff", 900 }, { "envFilter", 0.5f }, { "voices", 1 }, { "loudDecay", 650 },
-            { "loudSustain", 0 }, { "loudRelease", 800 }, { "touch", 0.6f }, { "wheelWave1", 0.4f }, { "volume", 2.5f } } },
-        { "Trance Pluck", "Wave keys", { { "wave1", 0.5f }, { "copies", 5 }, { "detune", 0.45f }, { "spread", 1 }, { "cutoff", 350 }, { "envFilter", 0.75f }, { "shapeDecay", 220 }, { "resonance", 0.15f }, { "voices", 1 }, { "loudDecay", 500 }, { "loudSustain", 0 },
-            { "loudRelease", 450 }, { "touch", 0.5f }, { "wheelFilter", 0.5f }, { "volume", 4 } } },
+            { "touch", 0.7f }, { "wheelWarp", 0.3f }, { "volume", 3 } } },
+        { "Pluck Rain", "Wave keys", { { "table1", comb }, { "wave1", 0.5f }, { "envWave1", -0.4f }, { "shapeDecay", 260 }, { "copies", 2 }, { "detune", 0.2f }, { "spread", 1 }, { "cutoff", 900 }, { "envFilter", 0.5f }, { "voices", 1 }, { "loudDecay", 900 },
+            { "loudSustain", 0 }, { "loudRelease", 800 }, { "touch", 0.6f }, { "wheelWave1", 0.4f }, { "volume", 0.7f } } },
+        { "Trance Pluck", "Wave keys", { { "wave1", 0.5f }, { "copies", 5 }, { "detune", 0.45f }, { "spread", 1 }, { "cutoff", 350 }, { "envFilter", 0.75f }, { "shapeDecay", 220 }, { "resonance", 0.15f }, { "voices", 1 }, { "loudDecay", 1200 }, { "loudSustain", 0.15f },
+            { "loudRelease", 450 }, { "touch", 0.5f }, { "wheelFilter", 0.5f }, { "volume", -1.5f } } },
     };
     return sounds;
 }
