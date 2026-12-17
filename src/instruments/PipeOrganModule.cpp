@@ -394,9 +394,9 @@ const std::vector<PipeOrganSound>& pipeOrganSounds()
         { "Quiet Accompaniment", "Pipe organs", { { "keys", keysIII }, on (III, 1), on (III, 2), { "volume", 10 } } },
 
         // The pedal, for the left hand of a keysplit or a pedalboard of its own
-        { "Pedal Bourdon 16 and Flute 8", "Pipe organs", { { "keys", keysPedal }, on (P, 1), on (P, 4), { "volume", 2 } } },
+        { "Pedal Bourdon 16 and Flute 8", "Pipe organs", { { "keys", keysPedal }, on (P, 1), on (P, 4), { "volume", 1 } } },
         { "Pedal Principals 16, 8 and 4", "Pipe organs", { { "keys", keysPedal }, on (P, 0), on (P, 2), on (P, 6), { "volume", 0 } } },
-        { "Pedal Reeds", "Pipe organs", { { "keys", keysPedal }, on (P, 0), on (P, 9), on (P, 11), { "volume", -1 } } },
+        { "Pedal Reeds", "Pipe organs", { { "keys", keysPedal }, on (P, 0), on (P, 9), on (P, 11), { "volume", -4 } } },
         { "Full Pedal with Bombarde 32", "Pipe organs", { { "keys", keysPedal }, on (P, 0), on (P, 1), on (P, 2), on (P, 7), on (P, 8), on (P, 9), { "couple3_0", 1 },
             on (I, 1), on (I, 3), { "room", 3 }, { "volume", -8 } } },
     };
