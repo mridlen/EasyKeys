@@ -627,6 +627,27 @@ const std::vector<PatchSynthSound>& patchSynthSounds()
             { "vco1Fm2From", modWheel }, { "vco1Fm2Amount", 0 }, { "adsrAttack", 500 }, { "adsrRelease", 1500 }, { "width", 0.8f }, { "volume", 3 } } },
         { "Touch Keys", "Patch Synth keys", { { "cutoff", 300 }, { "filterMod1Amount", 35 }, { "filterMod2From", touch }, { "filterMod2Amount", 55 }, { "vcaFrom", adsr }, { "adsrDecay", 1200 },
             { "adsrSustain", 0.2f }, { "adsrRelease", 300 }, { "volume", 4 } } },
+
+        // More of each
+        { "Synced Growl Bass", "Patch Synth basses", { { "vco1Semi", -12 }, { "vco2Semi", -24 }, { "vco2Fine", 0 }, { "mix2From", vco2Pulse }, { "mix2Amount", 0.6f }, { "vco1Fm1From", vco2Sine }, { "vco1Fm1Amount", 12 }, { "cutoff", 450 }, { "resonance", 0.35f }, { "filterMod1Amount", 45 }, { "adsrDecay", 400 },
+            { "adsrSustain", 0.4f }, { "adsrRelease", 80 }, { "mode", oneNote }, { "volume", 3 } } },
+        { "Round Patch Bass", "Patch Synth basses", { { "mix1Amount", 0 }, { "mix2From", vco2Triangle }, { "mix2Amount", 1 }, { "vco2Semi", -12 }, { "vco2Fine", 0 }, { "mix3From", vco3Pulse }, { "mix3Amount", 0.35f }, { "vco3Semi", -24 }, { "cutoff", 500 }, { "resonance", 0.1f }, { "filterMod1Amount", 25 }, { "adsrDecay", 300 },
+            { "adsrSustain", 0.5f }, { "adsrRelease", 90 }, { "mode", oneNote }, { "volume", 5 } } },
+        { "Fifth Patch Lead", "Patch Synth leads", { { "vco2Semi", 7 }, { "vco2Fine", 3 }, { "mix2Amount", 0.6f }, { "cutoff", 1600 }, { "resonance", 0.3f }, { "filterMod1Amount", 45 }, { "adsrDecay", 700 }, { "adsrSustain", 0.5f }, { "mode", legato }, { "glide", 60 }, { "reverb", 0.2f }, { "volume", -1 } } },
+        { "Nasal Lead", "Patch Synth leads", { { "mix1Amount", 0 }, { "mix2From", vco2Pulse }, { "vco2Width", 0.15f }, { "vco2Fine", 0 }, { "mix2Amount", 1 }, { "cutoff", 2600 }, { "resonance", 0.35f }, { "filterMod1Amount", 20 }, { "adsrAttack", 15 }, { "mode", legato }, { "glide", 45 }, { "volume", 2 } } },
+
+        { "Gargling Drain", "Patch Synth effects", { { "vco1Fm2Amount", 0 }, { "filterMod2From", sampleHold }, { "filterMod2Amount", 70 }, { "shRate", 22 }, { "cutoff", 350 }, { "resonance", 0.85f }, { "filterMod1Amount", 0 }, { "mix1From", vco1Square }, { "vco1Semi", -24 }, { "mix2Amount", 0 }, { "volume", 4 } } },
+        { "Space Whale", "Patch Synth effects", { { "mix1Amount", 0 }, { "mix2From", vco2Sine }, { "mix2Amount", 1 }, { "vco2Fm1From", lagOut }, { "vco2Fm1Amount", 45 }, { "vco2Fm2From", none }, { "lagFrom", sampleHold }, { "lagTime", 1200 }, { "shRate", 0.6f }, { "cutoff", 2500 }, { "filterMod1Amount", 0 }, { "adsrAttack", 500 },
+            { "adsrRelease", 2000 }, { "mode", oneNote }, { "reverb", 0.6f }, { "volume", 1 } } },
+        { "Geiger Counter", "Patch Synth effects", { { "mix1Amount", 0 }, { "mix2Amount", 0 }, { "mix4Amount", 1 }, { "noiseColour", white }, { "filterMod1Amount", 0 }, { "filterMod2From", sampleHold }, { "filterMod2Amount", 80 }, { "shRate", 18 }, { "cutoff", 900 }, { "resonance", 0.6f }, { "mode", oneNote }, { "volume", 8 } } },
+
+        { "Copper Bowl", "Patch Synth bells", { { "mix1Amount", 0 }, { "mix2From", vco2Sine }, { "mix2Amount", 0.5f }, { "vco2Fine", 0 }, { "mix5Amount", 0.8f }, { "ringA", vco2Sine }, { "ringB", vco1Square }, { "vco1Semi", 19 }, { "vco1Fine", 22 }, { "cutoff", 5000 }, { "filterMod1Amount", 0 }, { "adsrAttack", 4 }, { "adsrDecay", 5000 },
+            { "adsrSustain", 0 }, { "adsrRelease", 3000 }, { "reverb", 0.4f }, { "volume", 2 } } },
+        { "Plucked Wire", "Patch Synth keys", { { "vco2Semi", 12 }, { "vco2Fine", 4 }, { "mix2Amount", 0.4f }, { "cutoff", 400 }, { "resonance", 0.3f }, { "filterMod1Amount", 60 }, { "adsrAttack", 0.5f }, { "adsrDecay", 600 }, { "adsrSustain", 0 }, { "adsrRelease", 400 }, { "reverb", 0.2f }, { "volume", 5 } } },
+        { "Square Dance", "Patch Synth keys", { { "mix1From", vco1Square }, { "mix2From", vco2Pulse }, { "vco2Width", 0.3f }, { "vco2Semi", 12 }, { "mix2Amount", 0.4f }, { "cutoff", 1100 }, { "resonance", 0.15f }, { "filterMod1Amount", 35 }, { "adsrDecay", 900 }, { "adsrSustain", 0.15f }, { "adsrRelease", 250 }, { "volume", 5 } } },
+        { "Slow Patch Brass", "Patch Synth brass", { { "mix3Amount", 0.5f }, { "vco3Semi", 0 }, { "cutoff", 400 }, { "resonance", 0.1f }, { "filterMod1Amount", 55 }, { "adsrAttack", 220 }, { "adsrDecay", 1500 }, { "adsrSustain", 0.6f }, { "adsrRelease", 500 }, { "reverb", 0.25f }, { "volume", 1 } } },
+        { "Triangle Mist", "Patch Synth pads", { { "mix1Amount", 0.25f }, { "mix2From", vco2Triangle }, { "mix2Amount", 0.9f }, { "vco2Fine", 8 }, { "mix4Amount", 0.06f }, { "noiseColour", pink }, { "cutoff", 1200 }, { "resonance", 0.1f }, { "filterMod1Amount", 10 }, { "adsrAttack", 900 }, { "adsrDecay", 2000 }, { "adsrSustain", 0.9f },
+            { "adsrRelease", 2500 }, { "width", 0.7f }, { "reverb", 0.45f }, { "volume", 2 } } },
     };
     return sounds;
 }

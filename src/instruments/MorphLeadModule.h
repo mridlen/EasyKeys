@@ -6,7 +6,7 @@ namespace ek
 {
 
 /** A quick virtual analog for leads, basses and stabs: two oscillators, the second of which can follow the first
-    (sync) and be bent by it (FM), a short envelope to sweep them, a filter of five kinds with drive, punchy
+    (sync), be bent by it or bend it (FM) and be multiplied by it (ring), a short envelope to sweep them, a filter of five kinds with drive, punchy
     envelopes and unison. The morph moves many knobs at once, each as far as it is set, from the mod wheel, how
     hard a key is struck or pressure, so that one gesture turns a sound into another. Made at twice the sound
     card's rate. */
@@ -65,6 +65,7 @@ private:
     Param *lfoShape, *lfoRate, *lfoFollow, *lfoAmount, *lfoTo, *vibrato, *vibratoRate, *vibratoDelay;
     Param *mode, *unison, *unisonDetune, *glide, *bendRange, *width, *volume;
     Param *morphFrom, *morphs[numMorphs];
+    Param *transpose, *ring, *fmBack;
 
     // Audio thread
     float rate = 96000.0f; // twice the sound card's

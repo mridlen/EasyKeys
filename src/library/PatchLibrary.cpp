@@ -1,4 +1,5 @@
 #include "PatchLibrary.h"
+#include <set>
 #include "Resources.h"
 #include "../core/Keysplit.h"
 #include "SongLibrary.h"
@@ -66,7 +67,7 @@ const std::vector<SampledSound>& sampledSounds()
     return sounds;
 }
 
-constexpr const char* synthName = "OB Analog";
+constexpr const char* synthName = PatchLibrary::synthName;
 
 juce::String nameOfBank (const juce::String& bank)
 {
@@ -289,6 +290,24 @@ void PatchLibrary::rescan()
         }
     }
 
+    for (const auto& format : preset::formats())
+        for (const auto& f : folder.getChildFile ("Imports").getChildFile (format.id).findChildFiles (juce::File::findFiles, false, "*.bank"))
+        {
+            juce::MemoryBlock data;
+            if (f.getSize() > 2 * preset::largestFile || ! f.loadFileAsData (data)) continue;
+            const auto names = preset::namesIn (data);
+            std::set<juce::String> taken;
+            for (int i = 0; i < names.size(); ++i)
+            {
+                Entry e { names[i], f.getFileNameWithoutExtension() };
+                for (int n = 2; ! taken.insert (e.name).second; ++n) e.name = names[i] + " (" + juce::String (n) + ")";
+                e.file = f;
+                e.instrument = format.instrument;
+                e.imported = i;
+                list.push_back (std::move (e));
+            }
+        }
+
     instrumentNames.clear();
     pluginNames.clear();
     // In the order of the menu's groups
@@ -395,6 +414,46 @@ bool PatchLibrary::load (int index, Chain& chain) const
         const auto xml = juce::parseXMLIfTagMatches (e.file, "Chain");
         if (xml == nullptr) return false;
         chain.loadState (*xml, true);
+        return true;
+    }
+
+    if (e.imported >= 0)
+    {
+        juce::MemoryBlock data;
+        preset::Sound sound;
+        const auto id = e.file.getParentDirectory().getFileName();
+        const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
+        if (format == preset::formats().end() || ! e.file.loadFileAsData (data) || ! preset::unpack (data, e.imported, sound)) return false;
+        Module* m = nullptr;
+        switch (format->kind)
+        {
+            case preset::Kind::nordLead:
+            case preset::Kind::synth1:   m = &chain.morphLead(); break;
+            case preset::Kind::virus:    m = &chain.hyperSynth(); break;
+            case preset::Kind::prophet5: m = &chain.vintagePoly(); break;
+            case preset::Kind::obxf:
+                if (! chain.synth().loadFxp (sound.data.getData(), sound.data.getSize())) return false;
+                m = &chain.synth();
+                break;
+            case preset::Kind::dx7:
+            {
+                DxVoice v;
+                if (sound.data.getSize() != v.data.size()) return false;
+                for (int i = 0; i < DxVoice::size; ++i) v.data[(size_t) i] = (juce::uint8) juce::jlimit (0, DxVoice::limitOf (i), (int) (juce::uint8) sound.data[(size_t) i]);
+                v.name = sound.name;
+                chain.fm().load (v);
+                m = &chain.fm();
+                break;
+            }
+        }
+        if (m != &chain.synth() && m != &chain.fm())
+        {
+            const auto settings = preset::settingsOf (format->kind, sound.data);
+            if (settings.empty()) return false;
+            m->apply (settings);
+        }
+        m->enabled = true;
+        chain.use (*m);
         return true;
     }
 
@@ -601,24 +660,35 @@ bool PatchLibrary::load (int index, Chain& chain) const
     return true;
 }
 
-int PatchLibrary::importCartridges (const juce::Array<juce::File>& files)
+int PatchLibrary::importPresets (preset::Kind kind, const juce::Array<juce::File>& files)
 {
-    const auto target = folder.getChildFile ("DX7");
-    juce::String first;
+    const auto target = folder.getChildFile ("Imports").getChildFile (preset::formatOf (kind).id);
+    juce::File first;
     for (const auto& f : files)
     {
         juce::MemoryBlock data;
-        if (f.getSize() > 4 << 20 || ! f.loadFileAsData (data) || DxVoice::readSysex (data).empty()) continue;
-        auto name = f.getFileNameWithoutExtension();
-        if (std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.cartridge < 0 && name.equalsIgnoreCase (e.category); }))
-            name << " cartridge"; // or it would mix with the sounds already under that heading
-        const auto copy = target.getChildFile (name + ".syx");
-        if (target.createDirectory().failed() || (f != copy && ! copy.replaceWithData (data.getData(), data.getSize()))) continue;
-        if (first.isEmpty()) first = name;
+        if (f.getSize() > preset::largestFile || ! f.loadFileAsData (data)) continue;
+        for (const auto& bank : preset::read (kind, f.getFileName(), data))
+        {
+            // The same again is where it was. Others of that name are numbered, or they would mix with the sounds under it.
+            const auto packed = preset::pack (bank.sounds);
+            auto name = juce::File::createLegalFileName (bank.name).trim().trimCharactersAtEnd (". ");
+            if (name.isEmpty()) name = preset::formatOf (kind).madeFor;
+            auto copy = target.getChildFile (name + ".bank");
+            const auto isSame = [&] { juce::MemoryBlock other; return copy.existsAsFile() && copy.loadFileAsData (other) && other == packed; };
+            const auto isTaken = [&]
+            {
+                const auto category = copy.getFileNameWithoutExtension();
+                return copy.exists() || std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return category.equalsIgnoreCase (e.category); });
+            };
+            for (int n = 2; ! isSame() && isTaken(); ++n) copy = target.getChildFile (name + " " + juce::String (n) + ".bank");
+            if (target.createDirectory().failed() || (! isSame() && ! copy.replaceWithData (packed.getData(), packed.getSize()))) continue;
+            if (first == juce::File()) first = copy;
+        }
     }
     rescan();
     for (size_t i = 0; i < list.size(); ++i)
-        if (first.isNotEmpty() && list[i].cartridge >= 0 && list[i].category == first) return (int) i;
+        if (first != juce::File() && list[i].imported == 0 && list[i].file == first) return (int) i;
     return -1;
 }
 

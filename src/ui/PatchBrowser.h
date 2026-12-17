@@ -16,7 +16,7 @@ public:
 
     std::function<void (int)> onChoose;
     std::function<void (const juce::String&)> onInstrument; // the player wants to play another one
-    std::function<void()> onImport; // DX7 sounds
+    std::function<void()> onImport; // made for other instruments
     std::function<void()> onPlugins; // to choose one
     std::function<void()> onDownload; // recordings of real instruments
     std::function<void()> onDone; // typing is finished, keys can play notes again

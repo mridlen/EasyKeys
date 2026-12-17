@@ -53,6 +53,7 @@
 #include "effects/Arpeggiator.h"
 #include "core/Recorder.h"
 #include "core/MidiClock.h"
+#include <map>
 #include <mutex>
 #include "library/SongPack.h"
 #include "library/SamplePacks.h"
@@ -292,6 +293,282 @@ struct FakeCards final : juce::AudioIODeviceType
     bool input;
 };
 
+/** Files such as other synths send, made here: nobody else's sounds are in them. */
+namespace madeUp
+{
+    using Data = std::vector<juce::uint8>;
+    static juce::MemoryBlock block (const Data& d) { return { d.data(), d.size() }; }
+    static void write (Data& to, size_t at, const char* name, size_t length)
+    {
+        const auto text = juce::String (name).paddedRight (' ', (int) length);
+        for (size_t i = 0; i < length; ++i) to[at + i] = (juce::uint8) text[(int) i];
+    }
+    static Data prophet (const Data& v, int program) // eight bytes for every seven
+    {
+        Data d { 0xf0, 0x01, 0x32, 0x02, 0x00, (juce::uint8) program };
+        for (size_t i = 0; i < 19; ++i)
+        {
+            juce::uint8 top = 0;
+            for (size_t k = 0; k < 7; ++k) if (i * 7 + k < v.size()) top |= (juce::uint8) ((v[i * 7 + k] >> 7) << k);
+            d.push_back (top);
+            for (size_t k = 0; k < 7; ++k) d.push_back (i * 7 + k < v.size() ? v[i * 7 + k] & 0x7f : 0);
+        }
+        d.push_back (0xf7);
+        return d;
+    }
+    static Data nord (const Data& v, int bank, int program) // each in two halves
+    {
+        Data d { 0xf0, 0x33, 0x00, 0x04, (juce::uint8) bank, (juce::uint8) program };
+        for (auto x : v) { d.push_back (x & 15); d.push_back (x >> 4); }
+        d.push_back (0xf7);
+        return d;
+    }
+    static Data virus (const Data& v, int program)
+    {
+        Data d { 0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x10, 0x01, (juce::uint8) program };
+        d.insert (d.end(), v.begin(), v.end());
+        int sum = 0;
+        for (size_t i = 5; i < d.size(); ++i) sum += d[i];
+        d.push_back ((juce::uint8) (sum & 127));
+        d.push_back (0xf7);
+        return d;
+    }
+    /** The same messages in a MIDI file, where each says how long it is. */
+    static Data midiFile (const std::vector<Data>& messages)
+    {
+        juce::MidiMessageSequence track;
+        for (size_t i = 0; i < messages.size(); ++i) track.addEvent (juce::MidiMessage (messages[i].data(), (int) messages[i].size(), (double) i * 100.0));
+        juce::MidiFile file;
+        file.setTicksPerQuarterNote (96);
+        file.addTrack (track);
+        juce::MemoryOutputStream out;
+        file.writeTo (out);
+        const auto* b = static_cast<const juce::uint8*> (out.getData());
+        return { b, b + out.getDataSize() };
+    }
+    static juce::MemoryBlock zip (const std::vector<std::pair<juce::String, juce::MemoryBlock>>& files)
+    {
+        juce::ZipFile::Builder builder;
+        for (const auto& [name, data] : files) builder.addEntry (new juce::MemoryInputStream (data, true), 5, name, {});
+        juce::MemoryOutputStream out;
+        builder.writeToStream (out, nullptr);
+        return out.getMemoryBlock();
+    }
+}
+
+/** Loads one imported sound and says whether each setting is one that our instrument has. */
+static bool fits (Module& m, const Module::Settings& settings)
+{
+    if (settings.empty()) return false;
+    m.apply (settings);
+    std::map<juce::String, float> last; // what comes later wins
+    for (const auto& [id, value] : settings) last[id] = value;
+    for (const auto& [id, value] : last)
+        if (! std::isfinite (value) || std::abs (m.param (id).natural() - value) > 0.02f * std::abs (value) + 0.02f)
+        {
+            std::cout << m.info.id << " " << id << " should be " << value << " and is " << m.param (id).natural() << std::endl;
+            return false;
+        }
+    return true;
+}
+
+static Module* playerOf (Chain& c, preset::Kind kind)
+{
+    using K = preset::Kind;
+    return kind == K::nordLead || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly() : nullptr;
+}
+
+static void testPresetImport (const juce::File& where)
+{
+    section ("presets for other synths");
+    using namespace madeUp;
+    using K = preset::Kind;
+    PatchLibrary lib (where);
+    const auto files = where.getChildFile ("downloads");
+    files.createDirectory();
+    const auto save = [&] (const juce::String& name, const juce::MemoryBlock& data) { const auto f = files.getChildFile (name); f.replaceWithData (data.getData(), data.getSize()); return f; };
+    const auto text = [] (const juce::String& s) { return juce::MemoryBlock (s.toRawUTF8(), s.getNumBytesAsUTF8()); };
+    Chain c;
+    effectsOff (c);
+
+    // Prophet-5: A a fifth over B, which is an octave down
+    Data p5 (152, 0);
+    p5[0] = 63; p5[1] = 24; p5[3] = 1; p5[7] = 1; p5[9] = 63; p5[14] = 127; p5[15] = 100; p5[17] = 70; p5[18] = 30; p5[19] = 2; p5[40] = 60; p5[45] = 64; p5[47] = 40; p5[48] = 127; p5[50] = 60; p5[51] = 1;
+    write (p5, 65, "Fifth Brass", 20);
+    const auto both = [&] { auto d = prophet (p5, 0); write (p5, 65, "Fifth Brass", 20); const auto e = prophet (p5, 1); d.insert (d.end(), e.begin(), e.end()); return d; }();
+    {
+        const auto first = lib.importPresets (K::prophet5, { save ("Test Brass.syx", block (both)) });
+        check (first >= 0 && lib.entries()[(size_t) first].name == "Fifth Brass" && lib.entries()[(size_t) first].category == "Test Brass" && lib.entries()[(size_t) first].instrument == PatchLibrary::polyName, "imports Prophet-5 programs");
+        check (lib.indexOf ("Fifth Brass (2)", "Test Brass") == first + 1, "two of one name are told apart");
+        auto& m = c.vintagePoly();
+        check (lib.load (first, c) && &c.instrument() == &m && std::round (m.param ("aTune").natural()) == -5.0f + (m.param ("aOctave").choiceIndex() == 3 ? 0.0f : 12.0f)
+               && m.param ("bOctave").choiceIndex() == 1 && m.param ("bPulse").isOn() && ! m.param ("bSaw").isOn() && m.param ("keyTrack").choiceIndex() == 2, "its oscillators are where they were");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
+        check (lib.importPresets (K::prophet5, { save ("Test Brass.mid", block (midiFile ({ prophet (p5, 0), prophet (p5, 1) }))) }) == first, "the same from a MIDI file is the same bank");
+    }
+
+    // Nord Lead: oscillator 2 synced and swept by the mod envelope, the cutoff moved by how hard a key is struck
+    Data n2 (66, 0);
+    n2[0] = 67; n2[1] = 64; n2[2] = 127; n2[3] = 60; n2[4] = 40; n2[14] = 127; n2[17] = 90; n2[19] = 70; n2[20] = 90; n2[50] = 1; n2[51] = 1; n2[52] = 1; n2[53] = 1; n2[54] = 1; n2[58] = 2; n2[64] = 1; n2[65] = 8;
+    n2[25 + 3] = 40; n2[25 + 4] = (juce::uint8) -20;
+    {
+        Data perf;
+        for (int slot = 0; slot < 4; ++slot) perf.insert (perf.end(), n2.begin(), n2.end());
+        perf.resize (354, 0);
+        perf[324] = 1; perf[326] = 1;
+        auto all = nord (n2, 1, 0);
+        for (const auto& d : { nord (n2, 2, 41), nord (Data (8 * 66, 1), 0x10, 0), nord (perf, 0x1f, 12) }) all.insert (all.end(), d.begin(), d.end());
+        const auto first = lib.importPresets (K::nordLead, { save ("Test Leads.syx", block (all)) });
+        juce::StringArray names;
+        for (const auto& e : lib.entries()) if (e.category == "Test Leads") names.add (e.name);
+        check (first >= 0 && names.joinIntoString ("|") == "Performance B2 a|Performance B2 c|Program 01|Program 2-42", "imports Nord Lead programs and the used slots of performances, not drums: " + names.joinIntoString ("|"));
+        auto& m = c.morphLead();
+        check (lib.load (lib.indexOf ("Program 01", "Test Leads"), c) && &c.instrument() == &m && m.param ("sync").isOn() && std::round (m.param ("semi2").natural()) == 7.0f && std::round (m.param ("transpose").natural()) == -12.0f && m.param ("modAmount").natural() > 50.0f, "sync, tuning and octave come across");
+        check (m.param ("morphFrom").choiceIndex() == 1 && m.param ("morphCutoff").natural() > 50.0f && m.param ("morphResonance").natural() < -10.0f, "and what velocity does");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
+    }
+
+    // Virus
+    Data v (256, 0);
+    for (auto i : { 20, 25, 33, 36, 46, 48, 74, 75, 76, 77, 86, 87, 88, 89, 90, 93, 29, 30 }) v[(size_t) i] = 64;
+    v[17] = v[22] = 64; v[26] = 20; v[40] = 90; v[44] = 30; v[55] = 60; v[56] = 60; v[61] = 127; v[63] = 50; v[91] = 100; v[67] = 60; v[68] = 1; v[88] = 90; v[89] = 90; v[112] = 2; v[113] = 60;
+    for (size_t i : { 26, 47, 48, 49, 50, 54, 60, 66, 69, 71, 74, 76, 78, 105, 108, 111 }) v[128 + i] = 64;
+    v[128 + 32] = 1; v[128 + 30] = 1; v[128 + 26] = 76; v[128 + 64] = 3; v[128 + 65] = 24; v[128 + 66] = 100;
+    write (v, 240, "Big Pad", 10);
+    {
+        const auto first = lib.importPresets (K::virus, { save ("Trance.mid", block (midiFile ({ virus (v, 0), virus (v, 1) }))) });
+        auto& m = c.hyperSynth();
+        check (first >= 0 && lib.entries()[(size_t) first].name == "Big Pad" && lib.load (first, c) && &c.instrument() == &m, "imports Virus sounds from a MIDI file");
+        check (m.param ("bendRange").natural() == 12.0f && m.param ("osc1Model").choiceIndex() == 0 && m.param ("reverbMix").get() > 0.2f, "its settings come across");
+        std::set<juce::String> routes;
+        for (int i = 1; i <= 6; ++i)
+            if (const auto id = "route" + juce::String (i); std::abs (m.param (id + "Amount").natural()) > 1.0f) routes.insert (m.param (id + "From").spec.toText (m.param (id + "From").get()) + " to " + m.param (id + "To").spec.toText (m.param (id + "To").get()));
+        check (routes.size() == 2 && routes.count ("LFO 2 to Both cutoffs") == 1 && routes.count ("Mod wheel to Both cutoffs") == 1, "and what moves what");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
+    }
+
+    // Synth1: a folder of small text files, in a zip
+    const juce::String sy1 = "Fat Saw\r\ncolor=red\r\nver=112\r\n0,1\r\n1,2\r\n2,76\r\n3,64\r\n5,64\r\n9,-12\r\n14,1\r\n19,80\r\n20,30\r\n27,127\r\n45,0\r\n57,1\r\n41,2\r\n42,1\r\n43,72\r\n44,5\r\n58,0\r\n";
+    {
+        const auto bank = save ("bank.zip", zip ({ { "My Bank/001.sy1", text (sy1) }, { "My Bank/002.sy1", text (sy1.replace ("Fat Saw", "Thin Saw")) }, { "readme.txt", text ("hello") },
+                                                  { "More/inner.zip", zip ({ { "001.sy1", text (sy1) } }) }, { "__MACOSX/My Bank/001.sy1", text (sy1) } }));
+        const auto first = lib.importPresets (K::synth1, { bank });
+        check (first >= 0 && lib.indexOf ("Thin Saw", "My Bank") >= 0 && lib.indexOf ("Fat Saw", "My Bank") >= 0 && lib.indexOf ("Fat Saw", "inner") >= 0, "imports zips of Synth1 presets, a bank to a folder");
+        auto& m = c.morphLead();
+        check (lib.load (lib.indexOf ("Fat Saw", "My Bank"), c) && std::round (m.param ("transpose").natural()) == -12.0f && m.param ("wave2").choiceIndex() == 1 && std::round (m.param ("semi2").natural()) == 11.0f && m.param ("vibrato").natural() > 0.0f && m.param ("lfoAmount").natural() == 0.0f, "its settings come across");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
+
+        // Versions before 109 meant other times by the same numbers
+        const auto now = preset::read (K::synth1, "a.sy1", text (sy1 + "26,64\r\n")), then = preset::read (K::synth1, "a.sy1", text (sy1.replace ("ver=112", "ver=105") + "26,64\r\n"));
+        check (now.size() == 1 && then.size() == 1 && now[0].sounds[0].data != then[0].sounds[0].data, "older versions are read as they were meant");
+        check (preset::read (K::synth1, "a.sy1", text ("just\r\nsome, words\r\nhere")).empty(), "other text is not a preset");
+    }
+
+    {
+        const auto other = save ("Test Brass.syx", block ([&] { auto q = p5; q[17] = 20; return prophet (q, 0); }()));
+        const auto i = lib.importPresets (K::prophet5, { other });
+        check (i >= 0 && lib.entries()[(size_t) i].category == "Test Brass 2", "another file of the same name is kept apart");
+        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::synth1, K::virus, K::obxf })
+            check (lib.importPresets (kind, { save ("nothing.bin", text ("nothing at all")) }) == -1, juce::String ("says when there is nothing for ") + preset::formatOf (kind).madeFor);
+        check (lib.importPresets (K::virus, { other }) == -1 && lib.importPresets (K::nordLead, { other }) == -1, "one synth's file is not taken for another's");
+        PatchLibrary again (where);
+        check (again.indexOf ("Big Pad", "Trance") >= 0 && again.indexOf ("Fat Saw", "My Bank") >= 0, "they are still there next time");
+    }
+
+    // Whatever a file holds, what comes out of it is a sound that ours can play, and nothing is read that isn't there
+    juce::Random rnd (5);
+    for (int t = 0; t < 400; ++t)
+    {
+        const auto noise = [&] (size_t size, int most) { Data d (size); for (auto& x : d) x = (juce::uint8) rnd.nextInt (most); return d; };
+        juce::String lines = "Random\nver=" + juce::String (std::array { 100, 105, 107, 112 }[(size_t) (t % 4)]) + "\n";
+        for (int i = 0; i < 99; ++i) lines << i << "," << (i >= 86 && i <= 89 ? std::array { 45057, 44, 19, 43, 45 }[(size_t) rnd.nextInt (5)] : rnd.nextInt (160) - 24) << "\n";
+        const std::pair<K, juce::MemoryBlock> made[] { { K::prophet5, block (prophet (noise (152, t % 2 == 0 ? 128 : 256), 0)) }, { K::nordLead, block (nord (noise (66, t % 2 == 0 ? 128 : 256), 1, 0)) },
+                                                       { K::virus, block (virus (noise (256, 128), 0)) }, { K::synth1, text (lines) } };
+        for (const auto& [kind, data] : made)
+        {
+            const auto banks = preset::read (kind, "x", data);
+            check (banks.size() == 1 && banks[0].sounds.size() == 1 && fits (*playerOf (c, kind), preset::settingsOf (kind, banks[0].sounds[0].data)), juce::String ("any settings fit: ") + preset::formatOf (kind).madeFor);
+            if (t < 8)
+            {
+                auto* m = playerOf (c, kind);
+                m->enabled = true; c.use (*m);
+                check (render (c, 0.1, 0.2).finite, "and play");
+            }
+            auto bad = data;
+            for (int i = 0; i < 6; ++i) bad[(size_t) rnd.nextInt ((int) bad.getSize())] = (char) rnd.nextInt (256);
+            if (t % 3 == 0) bad.setSize ((size_t) rnd.nextInt ((int) bad.getSize()));
+            for (const auto& b : preset::read (kind, "x", bad))
+                for (const auto& s : b.sounds) check (! preset::settingsOf (kind, s.data).empty(), "a damaged file gives a sound or none");
+        }
+    }
+    const auto packed = zip ({ { "a/1.sy1", text (sy1) }, { "a/2.sy1", text (sy1) }, { "b.syx", block (both) } });
+    for (int t = 0; t < 400; ++t)
+    {
+        auto bad = packed;
+        for (int i = 0; i < 1 + t % 5; ++i) bad[(size_t) rnd.nextInt ((int) bad.getSize())] = (char) rnd.nextInt (256);
+        if (t % 4 == 0) bad.setSize ((size_t) rnd.nextInt ((int) bad.getSize()));
+        preset::read (t % 2 == 0 ? K::synth1 : K::prophet5, "bad.zip", bad);
+        auto bank = preset::pack (preset::read (K::prophet5, "x", block (both))[0].sounds);
+        for (int i = 0; i < 4; ++i) bank[(size_t) rnd.nextInt ((int) bank.getSize())] = (char) rnd.nextInt (256);
+        if (t % 3 == 0) bank.setSize ((size_t) rnd.nextInt ((int) bank.getSize()));
+        preset::Sound s;
+        for (int i = 0; i < preset::namesIn (bank).size(); ++i) preset::unpack (bank, i, s);
+    }
+    check (true, "damaged zips and banks are survived");
+    std::cout << "imports tested" << std::endl;
+}
+
+/** For trying real preset packs: --import=virus followed by files or folders. Plays every sound in them. */
+static int importFrom (const juce::ArgumentList& args)
+{
+    const auto id = args.getValueForOption ("--import");
+    const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
+    if (format == preset::formats().end()) { std::cout << "nordlead, synth1, virus, prophet5, dx7 or obxf?" << std::endl; return 1; }
+    juce::Array<juce::File> files;
+    for (int i = 1; i < args.size(); ++i)
+        if (! args[i].isOption())
+        {
+            const auto f = args[i].resolveAsFile();
+            if (f.isDirectory()) for (const auto& inside : f.findChildFiles (juce::File::findFiles, true)) files.add (inside);
+            else files.add (f);
+        }
+    const auto quick = args.containsOption ("--quick"); // without playing them
+    Chain c;
+    effectsOff (c);
+    int sounds = 0, silent = 0, loud = 0, wrong = 0;
+    std::vector<float> levels;
+    for (const auto& f : files)
+    {
+        juce::MemoryBlock data;
+        if (f.getSize() > preset::largestFile || ! f.loadFileAsData (data)) continue;
+        for (const auto& bank : preset::read (format->kind, f.getFileName(), data))
+            for (const auto& s : bank.sounds)
+            {
+                ++sounds;
+                auto* m = playerOf (c, format->kind);
+                if (m == nullptr) continue;
+                if (! fits (*m, preset::settingsOf (format->kind, s.data))) { ++wrong; std::cout << "does not fit: " << bank.name << ": " << s.name << std::endl; }
+                if (quick) continue;
+                m->enabled = true;
+                c.use (*m);
+                const auto isMono = format->kind != preset::Kind::prophet5 && m->param ("mode").choiceIndex() != 0;
+                const auto r = render (c, 1.0, 1.5, 48000, 256, isMono ? std::vector<int> { 45 } : std::vector<int> { 48, 60, 64, 67 });
+                levels.push_back (r.rms);
+                silent += r.rms < 0.01f; loud += r.peak > 1.3f;
+                std::cout << bank.name << ": " << s.name << ": rms " << r.rms << " peak " << r.peak << (r.finite ? "" : " NOT FINITE") << std::endl;
+            }
+    }
+    std::sort (levels.begin(), levels.end());
+    std::cout << sounds << " sounds, " << wrong << " that do not fit, " << silent << " nearly silent, " << loud << " too loud";
+    if (! levels.empty()) std::cout << "; the middle one's rms " << levels[levels.size() / 2];
+    std::cout << std::endl;
+    return wrong > 0 ? 1 : 0;
+}
+
 int main (int argc, char** argv)
 {
     const juce::ScopedJuceInitialiser_GUI juceInit;
@@ -310,6 +587,16 @@ int main (int argc, char** argv)
 
     // Each line as it is written, so that a crash on a build machine still shows how far it got, and where
     std::cout << std::unitbuf;
+
+    if (args.containsOption ("--import")) return importFrom (args);
+    if (args.containsOption ("--imports-only"))
+    {
+        auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-imports", "");
+        testPresetImport (folder);
+        folder.deleteRecursively();
+        std::cout << failures << " failures" << std::endl;
+        return failures == 0 ? 0 : 1;
+    }
 
     // The plugin, as a DAW sees it: found in its bundle, played, its screen opened, saved into a
     // project and opened again from it. Run with a home folder of its own (see CMakeLists.txt).
@@ -1308,19 +1595,31 @@ int main (int argc, char** argv)
         file.getParentDirectory().createDirectory();
         file.replaceWithData (cart.getData(), cart.getSize());
         junk.replaceWithText ("nothing here");
-        check (library.importCartridges ({ junk }) == -1, "refuses a file with no sounds");
-        const auto first = library.importCartridges ({ junk, file });
+        check (library.importPresets (preset::Kind::dx7, { junk }) == -1, "refuses a file with no sounds");
+        const auto first = library.importPresets (preset::Kind::dx7, { junk, file });
         check (first >= 0, "imports a cartridge");
         if (first >= 0)
         {
             const auto& e = library.entries()[(size_t) first];
-            check (e.category == "Pads cartridge" && e.instrument == PatchLibrary::fmName && ! e.isUser(), "it has its own heading: " + e.category);
+            check (e.category == "Pads 2" && e.instrument == PatchLibrary::fmName && ! e.isUser(), "it has its own heading: " + e.category);
             check (library.indexOf ("TWIN (2)", e.category) == first + 1, "equal names are told apart");
             Chain c; effectsOff (c);
             check (library.load (first + 3, c) && c.fm().voice().data[134] == voices[3].data[134] && render (c, 0.3, 0.5).peak > 0.05f, "and plays");
-            check (library.importCartridges ({ file }) >= 0 && temp.getChildFile ("DX7").getNumberOfChildFiles (juce::File::findFiles) == 1, "importing again replaces it");
+            check (library.importPresets (preset::Kind::dx7, { file }) == first && temp.getChildFile ("Imports/dx7").getNumberOfChildFiles (juce::File::findFiles) == 1, "importing again changes nothing");
+
+            // As earlier versions kept them
+            const auto old = temp.getChildFile ("DX7/Old Cartridge.syx");
+            old.getParentDirectory().createDirectory();
+            old.replaceWithData (cart.getData(), cart.getSize());
+            library.rescan();
+            const auto i = library.indexOf ("VOICE 3", "Old Cartridge");
+            check (i >= 0 && library.load (i, c) && c.fm().voice().data[134] == voices[3].data[134], "cartridges from before are still there");
+            old.deleteFile();
+            library.rescan();
         }
     }
+
+    testPresetImport (temp.getChildFile ("imports"));
 
     section ("presets");
     {
@@ -3304,14 +3603,14 @@ int main (int argc, char** argv)
         for (int k = 0; k < 30; ++k)
         {
             for (auto* p : po.params()) p->set (k < 2 ? (float) k : (rnd.nextInt (4) == 0 ? 1.0f : 0.0f));
-            po.param ("room").set (0.0f);
+            po.param ("room").set (0.0f); // and the volume may be 12 dB up, with a third of the stops drawn
             const double rates[] { 44100, 48000, 96000 };
             const auto q = render (c, 0.25, 2.5, rates[k % 3], 64, { 36 + k, 48, 60, 64, 67 }, [&] (int)
             {
                 if (rnd.nextInt (6) == 0) po.params()[(size_t) rnd.nextInt ((int) po.params().size())]->set (rnd.nextFloat());
                 po.param ("room").set (0.0f); // dry, so that what is left at the end is pipes
             });
-            check (q.finite && q.peak < 4.0f && q.tail == 0.0f, "stable however it is drawn, and every pipe stops: " + juce::String (q.peak) + ", " + juce::String (q.tail));
+            check (q.finite && q.peak < 10.0f && q.tail == 0.0f, "stable however it is drawn, and every pipe stops: " + juce::String (q.peak) + ", " + juce::String (q.tail));
         }
         count = 0;
         for (int i = 0; i < (int) library.entries().size(); ++i)
@@ -4978,10 +5277,15 @@ int main (int argc, char** argv)
         MainView view (song, host, library, songs, nullptr);
         // For that long by the clock: on macOS a console program's runDispatchLoopUntil() can return at once,
         // before the screen has looked at the controllers
-        const auto turn = [] (int ms)
+        // And until it has looked, however late a busy machine is: 30 times a second, so at least once between two turns of something slower
+        struct Looks : juce::Timer { int count = 0; void timerCallback() override { ++count; } } looks;
+        looks.startTimer (40);
+        const auto turn = [&looks] (int ms)
         {
-            const auto end = juce::Time::getMillisecondCounterHiRes() + ms;
-            while (juce::Time::getMillisecondCounterHiRes() < end) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            const auto start = juce::Time::getMillisecondCounterHiRes();
+            const auto before = looks.count;
+            const auto since = [start] { return juce::Time::getMillisecondCounterHiRes() - start; };
+            while (since() < ms || (looks.count < before + 2 && since() < 5000.0)) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
         };
         const auto sweep = [&] (int c, int to) { for (int v : { 0, 40, 80, 127, 64, to }) host.noteMoved (cc (c, v)); turn (60); };
         std::function<juce::Component* (juce::Component&, const Param&)> find = [&] (juce::Component& c, const Param& p) -> juce::Component*
@@ -6135,6 +6439,7 @@ int main (int argc, char** argv)
         }
         beat = run (beat, 0.1, false);
         check (count (takenWith ([] (const M& m) { return m.isMidiStop(); }), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");
+        const auto continuing = juce::Time::getMillisecondCounterHiRes();
         run (5.0, 0.1, true);
         heard = takenWith ([] (const M& m) { return m.isMidiContinue(); });
         // Past any tick of the old timing that was still on its way
@@ -6144,7 +6449,9 @@ int main (int argc, char** argv)
         {
             const auto* d = heard[0].second.getRawData();
             const auto at = d[1] | (d[2] << 7);
-            check (at == 20 || at == 21, "five beats are 20 sixteenths, then the next: " + juce::String (at));
+            // On a busy machine the clock may wake late. It is then to go on from where the song has come to, not from where it was.
+            const auto due = (5.0 + (heard[0].first - continuing) / 500.0) * 4.0;
+            check (at >= 20 && at <= (int) std::ceil (due) && at >= (int) std::floor (due) - 1, "five beats are 20 sixteenths, then the next: " + juce::String (at) + " at " + juce::String (due, 2));
         }
         run (5.0, 0.1, false);
         taken();

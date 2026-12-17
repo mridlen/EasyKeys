@@ -105,7 +105,7 @@ void PatchBrowser::refresh()
         for (int k = 0; k < names.size(); ++k)
             if (library.groupOf (names[k]) == group && (! library.isPlugin (names[k]) || names[k] == shownPlugin)) sub.addItem (k + 2, names[k]);
         if (sub.getNumItems() > 0) sub.addSeparator();
-        if (group == "Synthesizers") sub.addItem (importId, "Import DX7 sounds...");
+        if (group == "Synthesizers") sub.addItem (importId, "Import Presets...");
         if (group == "Samplers")
         {
             for (const auto& p : SamplePack::all())

@@ -674,6 +674,38 @@ const std::vector<FmMatrixSound>& fmMatrixSounds()
         { "Formant Voice", "FM Matrix plucks", { { "op1attack", 60 }, { "op1sustain", 1 }, { "op1release", 300 }, { "op2sustain", 0.8f }, { "mod12", 0.15f }, { "op3coarse", r6 },
             { "op3attack", 80 }, { "op3sustain", 1 }, { "op3release", 300 }, { "op3keyScale", 60 }, { "out3", 0.3f }, { "op4coarse", r10 }, { "op4attack", 80 }, { "op4sustain", 1 },
             { "op4keyScale", 80 }, { "out4", 0.12f }, { "route1from", lfo1 }, { "route1to", pitch }, { "route1amount", 2 }, { "volume", -1 } } },
+
+        // More of each
+        { "Suitcase FM", "FM Matrix keys", { { "op1decay", 4500 }, { "op1sustain", 0.08f }, { "op1release", 350 }, { "op1pan", -0.25f }, { "op2coarse", r1 }, { "op2decay", 1800 }, { "op2sustain", 0.1f }, { "op2touch", 0.8f }, { "mod12", 0.35f }, { "op3detune", 5 }, { "op3decay", 4500 }, { "op3sustain", 0.08f }, { "op3release", 350 },
+            { "op3pan", 0.25f }, { "out3", 0.7f }, { "out1", 0.8f }, { "op4coarse", r10 }, { "op4decay", 180 }, { "op4sustain", 0 }, { "op4touch", 0.9f }, { "mod34", 0.2f }, { "route1from", lfo1 }, { "route1to", place }, { "route1amount", 35 }, { "lfo1rate", 4.5f }, { "volume", 0 } } },
+        { "Toy Piano", "FM Matrix keys", { { "op1coarse", r2 }, { "op1decay", 1400 }, { "op1sustain", 0 }, { "op1release", 250 }, { "op2coarse", r5 }, { "op2fine", 0.2f }, { "op2decay", 500 }, { "op2sustain", 0 }, { "op2touch", 0.6f }, { "mod12", 0.3f }, { "op3coarse", r1 }, { "op3decay", 900 }, { "op3sustain", 0 }, { "out3", 0.4f },
+            { "volume", 1.5f } } },
+        { "Reed Organ", "FM Matrix keys", { { "op1attack", 25 }, { "op1sustain", 1 }, { "op1release", 100 }, { "op1touch", 0.1f }, { "op2sustain", 1 }, { "op2touch", 0.1f }, { "mod12", 0.4f }, { "mod22", 0.4f }, { "op3coarse", r2 }, { "op3attack", 35 }, { "op3sustain", 1 }, { "op3release", 100 }, { "out3", 0.4f }, { "op3detune", 5 },
+            { "touch", 0.1f }, { "volume", -2 } } },
+
+        { "Church Bell", "FM Matrix bells", { { "op1coarse", r05 }, { "op1decay", 9000 }, { "op1sustain", 0 }, { "op1release", 4000 }, { "op2coarse", r1 }, { "op2fine", 0.19f }, { "op2decay", 7000 }, { "op2sustain", 0 }, { "mod12", 0.5f }, { "op3coarse", r1 }, { "op3detune", 8 }, { "op3decay", 6000 }, { "op3sustain", 0 },
+            { "op3release", 3000 }, { "out3", 0.4f }, { "op4coarse", r2 }, { "op4fine", 0.75f }, { "op4decay", 3000 }, { "op4sustain", 0 }, { "mod34", 0.35f }, { "volume", 1 } } },
+        { "Thumb Piano", "FM Matrix bells", { { "op1decay", 1100 }, { "op1sustain", 0 }, { "op1release", 500 }, { "op2coarse", r5 }, { "op2fine", 0.4f }, { "op2decay", 90 }, { "op2sustain", 0 }, { "op2touch", 0.8f }, { "mod12", 0.45f }, { "op3coarse", r3 }, { "op3decay", 250 }, { "op3sustain", 0 }, { "out3", 0.15f }, { "op1keyScale", 20 },
+            { "volume", 2.5f } } },
+        { "Steel Pan", "FM Matrix bells", { { "op1attack", 4 }, { "op1decay", 1600 }, { "op1sustain", 0 }, { "op1release", 700 }, { "op2coarse", r2 }, { "op2decay", 800 }, { "op2sustain", 0 }, { "mod12", 0.35f }, { "op3coarse", r2 }, { "op3fine", 0.01f }, { "op3attack", 12 }, { "op3decay", 1200 }, { "op3sustain", 0 }, { "op3release", 500 },
+            { "out3", 0.45f }, { "op4coarse", r3 }, { "op4decay", 300 }, { "op4sustain", 0 }, { "mod34", 0.3f }, { "volume", 0 } } },
+
+        { "Dark Reese FM", "FM Matrix basses", { { "op1coarse", r05 }, { "op1wave", saw }, { "op1sustain", 1 }, { "op1release", 120 }, { "op1detune", -9 }, { "op2coarse", r05 }, { "op2wave", saw }, { "op2sustain", 1 }, { "op2release", 120 }, { "op2detune", 9 }, { "out2", 1 }, { "filterType", lowPass }, { "cutoff", 600 },
+            { "voices", legatoMode }, { "glide", 40 }, { "volume", -1 } } },
+        { "Wood Bass", "FM Matrix basses", { { "op1coarse", r05 }, { "op1decay", 1300 }, { "op1sustain", 0.15f }, { "op1release", 140 }, { "op2coarse", r05 }, { "op2decay", 220 }, { "op2sustain", 0 }, { "op2touch", 0.6f }, { "mod12", 0.4f }, { "op3coarse", r4 }, { "op3fine", 0.3f }, { "op3decay", 45 }, { "op3sustain", 0 },
+            { "mod13", 0.25f }, { "voices", oneNoteMode }, { "volume", 4 } } },
+
+        { "Hollow Wind", "FM Matrix pads", { { "op1attack", 700 }, { "op1sustain", 1 }, { "op1release", 1800 }, { "op2coarse", r2 }, { "op2attack", 900 }, { "op2sustain", 1 }, { "mod12", 0.2f }, { "op3coarse", r3 }, { "op3attack", 1200 }, { "op3sustain", 1 }, { "op3release", 1800 }, { "out3", 0.25f }, { "route1from", lfo2 },
+            { "route1to", levelC }, { "route1amount", 80 }, { "lfo2rate", 0.3f }, { "volume", 0 } } },
+        { "Copper Sky", "FM Matrix pads", { { "op1attack", 900 }, { "op1sustain", 1 }, { "op1release", 2800 }, { "op1pan", -0.5f }, { "op2coarse", r1 }, { "op2detune", 5 }, { "op2attack", 2500 }, { "op2sustain", 1 }, { "mod12", 0.4f }, { "op3coarse", r1 }, { "op3detune", -6 }, { "op3attack", 1100 }, { "op3sustain", 1 },
+            { "op3release", 2800 }, { "op3pan", 0.5f }, { "out3", 0.9f }, { "op4coarse", r3 }, { "op4attack", 4000 }, { "op4sustain", 0.8f }, { "mod34", 0.25f }, { "volume", -2 } } },
+
+        { "FM Trumpet", "FM Matrix leads", { { "op1attack", 25 }, { "op1sustain", 0.9f }, { "op1release", 150 }, { "op2attack", 70 }, { "op2decay", 600 }, { "op2sustain", 0.7f }, { "op2touch", 0.6f }, { "mod12", 0.55f }, { "mod22", 0.2f }, { "voices", legatoMode }, { "glide", 25 }, { "route1from", lfo1 }, { "route1to", pitch },
+            { "route1amount", 1 }, { "lfo1rate", 5.3f }, { "volume", -1 } } },
+        { "Glass Flute", "FM Matrix leads", { { "op1attack", 40 }, { "op1sustain", 1 }, { "op1release", 220 }, { "op2coarse", r2 }, { "op2attack", 10 }, { "op2decay", 150 }, { "op2sustain", 0.25f }, { "mod12", 0.25f }, { "op3coarse", r4 }, { "op3attack", 60 }, { "op3sustain", 0.8f }, { "op3release", 180 }, { "out3", 0.08f },
+            { "voices", legatoMode }, { "glide", 40 }, { "route1from", lfo1 }, { "route1to", pitch }, { "route1amount", 1 }, { "volume", 0 } } },
+        { "Feedback Scream", "FM Matrix leads", { { "op1sustain", 1 }, { "op1release", 180 }, { "mod11", 0.5f }, { "op2coarse", r2 }, { "op2sustain", 1 }, { "op2release", 180 }, { "mod22", 0.55f }, { "out2", 0.35f }, { "route1from", modWheel }, { "route1to", allFm }, { "route1amount", 50 }, { "voices", legatoMode }, { "glide", 70 },
+            { "volume", -2 } } },
     };
     return sounds;
 }

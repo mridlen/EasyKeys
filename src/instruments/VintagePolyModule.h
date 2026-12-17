@@ -59,7 +59,7 @@ private:
     double lfoBeats() const;
     float random();
 
-    Param *aOctave, *aSaw, *aPulse, *aWidth, *aSync;
+    Param *aOctave, *aTune, *aSaw, *aPulse, *aWidth, *aSync;
     Param *bOctave, *bTune, *bSaw, *bTriangle, *bPulse, *bWidth, *bLow, *bKeys;
     Param *aLevel, *bLevel, *noiseLevel;
     Param *cutoff, *resonance, *envAmount, *keyTrack, *filterAdsr[4], *loudAdsr[4];
@@ -79,7 +79,7 @@ private:
     double lfoTurn = 0.0;
     float lfoSmooth = 0.0f, noiseSmooth = 0.0f;
     int wanderCount = 0;
-    std::array<float, 12> now {}; // knobs, gliding to where they are set
+    std::array<float, 13> now {}; // knobs, gliding to where they are set
     bool fresh = true;
     static constexpr int taps = 31;
     std::array<float, taps> kernel {}; // halves the rate again

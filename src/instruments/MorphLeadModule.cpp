@@ -85,6 +85,9 @@ MorphLeadModule::MorphLeadModule() : Module ({ "morph", "Morph Lead", "Two oscil
         m.bipolar = true;
         morphs[i] = &add (std::move (m));
     }
+    transpose = &add (Param::linear ("transpose", "Both oscillators", -24.0f, 24.0f, 0.0f, "st"));
+    ring = &add (Param::toggle ("ring", "Oscillator 2 is multiplied by 1 (ring)", false));
+    fmBack = &add (Param::toggle ("fmBack", "FM the other way: oscillator 2 bends 1", false));
 
     // Keeps the lower half of what there is at double rate
     for (int i = 0; i < taps; ++i)
@@ -149,8 +152,8 @@ std::vector<Page> MorphLeadModule::panel()
     };
     return {
         { "Sound", {
-            { { "Oscillator 1", 0.7f, { { { "wave1", "" } }, {}, { { "pulseWidth", "Pulse width" } } } },
-              { "Oscillator 2", 1.2f, { { { "wave2", "" }, { "sync", "Sync" }, { "keys2", "Keys" } }, {}, { { "semi2", "Semitones" }, { "fine2", "Fine" } } } },
+            { { "Oscillator 1", 0.9f, { { { "wave1", "" } }, {}, { { "pulseWidth", "Pulse width" }, { "transpose", "Transpose" } } } },
+              { "Oscillator 2", 1.2f, { { { "wave2", "" }, { "sync", "Sync" }, { "keys2", "Keys" } }, { { "ring", "Ring" }, { "fmBack", "FM from 2 to 1" } }, { { "semi2", "Semitones" }, { "fine2", "Fine" } } } },
               { "Mod envelope", 1.1f, { { { "modTo", "" } }, {}, { { "modAttack", "Attack" }, { "modDecay", "Decay" }, { "modAmount", "Amount" } } } },
               { "Mixer", 1.0f, { {}, {}, { { "fm", "FM" }, { "mix", "Mix" }, { "noise", "Noise" } } } } },
             { { "Filter", 1.5f, { { { "filterType", "" }, { "keyTrack", "Key follow" } },
@@ -416,7 +419,8 @@ void MorphLeadModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const auto vibratoStep = (double) vibratoRate->natural() / (double) rate;
     const auto delay = vibratoDelay->natural() * 0.001f;
     const auto spread = unisonDetune->get() * unisonDetune->get() * 0.5f, widthNow = width->get();
-    const auto semis = bendRange->natural();
+    const auto semis = bendRange->natural(), shift = transpose->natural();
+    const auto ringOn = ring->isOn(), fmFrom2 = fmBack->isOn();
 
     // The LFO's speed can only follow what all voices share: the wheel or the keyboard's pressure
     const auto shared = from == 0 ? wheel : from == 2 ? channelPressure : from == 3 ? juce::jmax (wheel, channelPressure) : 0.0f;
@@ -486,7 +490,8 @@ void MorphLeadModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                 const auto lfo = lfoSmooth * juce::jlimit (0.0f, 1.0f, lfoAmount->get() + m * depth[mLfoAmount]);
                 const auto modEnvNow = v.modEnv.next (v.gate) * modAmountNow;
                 const auto fade = delay <= 0.001f ? 1.0f : juce::jmin (1.0f, v.since / delay);
-                const auto pitch = v.note + bend * semis + shake * fade + v.detune * spread + (lfoTarget == 0 ? lfo * 12.0f : 0.0f);
+                const auto played = v.note + bend * semis + shake * fade + v.detune * spread + (lfoTarget == 0 ? lfo * 12.0f : 0.0f);
+                const auto pitch = played + shift; // what the oscillators play; the filter follows the keys
 
                 // Oscillator 1, which leads; then 2, which can follow it round and be bent by it
                 const auto step1 = juce::jlimit (1.0e-7f, 0.25f, 440.0f * std::exp2 ((pitch - 69.0f) / 12.0f) / rate);
@@ -494,13 +499,16 @@ void MorphLeadModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                 const auto wrapped = v.phase1 >= 1.0f;
                 if (wrapped) v.phase1 -= 1.0f;
                 const auto pw = juce::jlimit (0.05f, 0.95f, now[widthAt] + m * depth[mWidth] * 0.45f + (modTarget == 2 ? 0.45f * modEnvNow : 0.0f) + (lfoTarget == 3 ? 0.45f * lfo : 0.0f));
-                const auto o1 = wave (shape1, v.phase1, pw, step1);
 
-                const auto pitch2 = (keysOn ? pitch : 60.0f + bend * semis) + now[pitch2At] + 24.0f * m * depth[mPitch2]
+                const auto pitch2 = (keysOn ? pitch : 60.0f + bend * semis + shift) + now[pitch2At] + 24.0f * m * depth[mPitch2]
                                   + (modTarget == 0 ? 24.0f * modEnvNow : 0.0f) + (lfoTarget == 1 ? lfo * 12.0f : 0.0f);
                 const auto step2 = juce::jlimit (1.0e-7f, 0.25f, 440.0f * std::exp2 ((pitch2 - 69.0f) / 12.0f) / rate);
                 const auto fmNow = juce::jlimit (0.0f, 1.0f, now[fmAt] + m * depth[mFm] + (modTarget == 1 ? modEnvNow : 0.0f) + (lfoTarget == 4 ? lfo : 0.0f));
-                const auto bent = fmNow * fmNow * 1.5f * o1; // how far, in turns, 1 pushes 2 along
+                const auto push = fmNow * fmNow * 1.5f; // how far, in turns, one pushes the other along
+                auto at1 = v.phase1;
+                if (fmFrom2) { at1 += push * v.previous2; at1 -= std::floor (at1); }
+                const auto o1 = wave (shape1, at1, pw, step1);
+                const auto bent = fmFrom2 ? 0.0f : push * o1;
                 const auto at2 = [bent] (float p) { p += bent; return p - std::floor (p); };
                 v.phase2 += step2;
                 if (v.phase2 >= 1.0f) v.phase2 -= 1.0f;
@@ -518,7 +526,8 @@ void MorphLeadModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                     o2 = plain2 (at2 (v.phase2), pw) - 0.5f * jump * (1.0f - since) * (1.0f - since);
                 }
                 else o2 = wave (shape2, at2 (v.phase2), pw, step2);
-                const auto heard2 = std::exchange (v.previous2, o2);
+                auto heard2 = std::exchange (v.previous2, o2);
+                if (ringOn) heard2 *= o1;
 
                 const auto mixNow = juce::jlimit (0.0f, 1.0f, now[mixAt] + m * depth[mMix]);
                 const auto x = (1.0f - mixNow) * o1 + mixNow * heard2 + noiseNow * random() * 0.7f;
@@ -526,7 +535,7 @@ void MorphLeadModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
                 // The filter, swept by its envelope, the keys, the LFO and the morph
                 const auto fEnv = v.filterEnv.next (v.gate);
                 const auto envNow = juce::jlimit (-1.0f, 1.0f, now[envAt] + m * depth[mEnv]) * (1.0f - touchFilter * (1.0f - v.velocity));
-                const auto octaves = now[cutoffAt] + 5.0f * m * depth[mCutoff] + envNow * fEnv * 7.0f + track * (pitch - 60.0f) / 12.0f + (lfoTarget == 2 ? lfo * 4.0f : 0.0f);
+                const auto octaves = now[cutoffAt] + 5.0f * m * depth[mCutoff] + envNow * fEnv * 7.0f + track * (played - 60.0f) / 12.0f + (lfoTarget == 2 ? lfo * 4.0f : 0.0f);
                 const auto res = juce::jlimit (0.0f, 1.0f, now[resonanceAt] + m * depth[mResonance]);
                 float y;
                 if (type == low24)
@@ -657,6 +666,43 @@ const std::vector<MorphLeadSound>& morphLeadSounds()
             { "lfoAmount", 0.6f }, { "lfoFollow", sixteenth }, { "cutoff", 3000 }, { "filterEnv", 0 }, { "volume", -1 } } },
         { "Wobble Lead", "Morph Lead effects", { { "unison", 1 }, { "unisonDetune", 0.3f }, { "cutoff", 400 }, { "resonance", 0.5f }, { "filterEnv", 0 }, { "lfoTo", lfoFilter }, { "lfoAmount", 0.6f },
             { "lfoFollow", eighth }, { "lfoShape", triangleShape }, { "drive", 0.4f }, { "mode", legato }, { "morphLfoRate", 60 }, { "volume", 0 } } },
+
+        // More of each
+        { "Reverse FM Lead", "Morph Lead leads", { { "wave1", sawWave }, { "wave2", triangleWave }, { "fmBack", 1 }, { "fm", 0.35f }, { "semi2", 12 }, { "fine2", 0 }, { "mix", 0.15f }, { "modTo", toFm }, { "modAmount", 35 }, { "modDecay", 400 }, { "cutoff", 4500 }, { "filterEnv", 15 }, { "mode", legato },
+            { "glide", 35 }, { "vibrato", 0.3f }, { "morphFm", 50 }, { "volume", -1 } } },
+        { "Ring Lead", "Morph Lead leads", { { "ring", 1 }, { "wave1", pulseWave }, { "wave2", triangleWave }, { "semi2", 7 }, { "fine2", 0 }, { "mix", 0.55f }, { "cutoff", 3200 }, { "resonance", 0.25f }, { "filterEnv", 20 }, { "mode", legato }, { "glide", 45 }, { "morphPitch2", 50 }, { "volume", 0 } } },
+        { "Octave Duo", "Morph Lead leads", { { "wave1", pulseWave }, { "pulseWidth", 0.4f }, { "wave2", sawWave }, { "semi2", 12 }, { "fine2", 4 }, { "mix", 0.4f }, { "cutoff", 2800 }, { "resonance", 0.15f }, { "filterEnv", 25 }, { "mode", oneNote }, { "glide", 25 }, { "vibrato", 0.25f },
+            { "morphCutoff", 35 }, { "morphMix", 40 }, { "volume", -1 } } },
+        { "Driven Solo", "Morph Lead leads", { { "fine2", 6 }, { "cutoff", 1600 }, { "resonance", 0.4f }, { "drive", 0.6f }, { "filterEnv", 35 }, { "filterDecay", 700 }, { "mode", legato }, { "glide", 55 }, { "vibrato", 0.35f }, { "vibratoDelay", 450 }, { "morphResonance", 30 }, { "morphCutoff", 30 }, { "volume", 0 } } },
+        { "Touch Sync", "Morph Lead leads", { { "sync", 1 }, { "semi2", 3 }, { "fine2", 0 }, { "mix", 0.85f }, { "wave2", pulseWave }, { "pulseWidth", 0.35f }, { "modTo", toPitch2 }, { "modAmount", 45 }, { "modDecay", 250 }, { "cutoff", 3000 }, { "filterEnv", 20 }, { "mode", oneNote }, { "morphFrom", byTouch },
+            { "morphPitch2", 60 }, { "morphCutoff", 20 }, { "volume", -1 } } },
+
+        { "Octave Down Bass", "Morph Lead basses", { { "transpose", -12 }, { "fine2", 8 }, { "cutoff", 260 }, { "resonance", 0.2f }, { "filterEnv", 50 }, { "filterDecay", 350 }, { "filterSustain", 0.15f }, { "loudRelease", 80 }, { "mode", oneNote }, { "morphCutoff", 35 }, { "volume", 3 } } },
+        { "Ring Bass", "Morph Lead basses", { { "ring", 1 }, { "transpose", -12 }, { "wave2", pulseWave }, { "semi2", 12 }, { "fine2", 3 }, { "mix", 0.4f }, { "cutoff", 500 }, { "resonance", 0.3f }, { "filterEnv", 40 }, { "filterDecay", 200 }, { "filterSustain", 0.1f }, { "loudRelease", 60 }, { "mode", oneNote },
+            { "morphMix", 40 }, { "volume", 2 } } },
+        { "Drum And Bass", "Morph Lead basses", { { "transpose", -12 }, { "unison", 1 }, { "unisonDetune", 0.55f }, { "fine2", 14 }, { "filterType", low12 }, { "cutoff", 550 }, { "resonance", 0.15f }, { "filterEnv", 5 }, { "lfoTo", lfoFilter }, { "lfoRate", 0.25f }, { "lfoAmount", 0.15f }, { "mode", legato }, { "glide", 45 },
+            { "width", 0.3f }, { "drive", 0.35f }, { "morphCutoff", 45 }, { "volume", 1 } } },
+        { "Hollow FM Bass", "Morph Lead basses", { { "transpose", -12 }, { "wave1", sineWave }, { "wave2", sineWave }, { "fmBack", 1 }, { "fm", 0.4f }, { "semi2", 0 }, { "fine2", 0 }, { "mix", 0.2f }, { "modTo", toFm }, { "modAmount", 35 }, { "modDecay", 200 }, { "cutoff", 3000 }, { "filterEnv", 0 }, { "loudDecay", 1500 },
+            { "loudSustain", 0.6f }, { "loudRelease", 80 }, { "mode", oneNote }, { "morphFm", 40 }, { "volume", 1 } } },
+
+        { "Hollow Pad", "Morph Lead pads", { { "wave1", pulseWave }, { "wave2", pulseWave }, { "fine2", 9 }, { "cutoff", 900 }, { "resonance", 0.1f }, { "filterEnv", 10 }, { "filterAttack", 1200 }, { "lfoTo", lfoWidth }, { "lfoRate", 0.4f }, { "lfoAmount", 0.5f }, { "loudAttack", 600 }, { "loudRelease", 2000 },
+            { "width", 0.8f }, { "morphCutoff", 35 }, { "volume", 3 } } },
+        { "Noise Tide", "Morph Lead pads", { { "fine2", 8 }, { "noise", 0.3f }, { "filterType", band }, { "cutoff", 900 }, { "resonance", 0.4f }, { "filterEnv", 0 }, { "lfoTo", lfoFilter }, { "lfoRate", 0.12f }, { "lfoAmount", 0.4f }, { "loudAttack", 900 }, { "loudRelease", 2500 }, { "width", 0.8f },
+            { "morphResonance", 40 }, { "volume", 6 } } },
+        { "Opening Strings", "Morph Lead pads", { { "unison", 1 }, { "unisonDetune", 0.4f }, { "fine2", 11 }, { "cutoff", 1600 }, { "resonance", 0.08f }, { "filterEnv", 10 }, { "filterAttack", 500 }, { "loudAttack", 300 }, { "loudRelease", 1100 }, { "width", 0.9f }, { "morphCutoff", 40 }, { "volume", -1 } } },
+        { "Fifths Pad", "Morph Lead pads", { { "semi2", 7 }, { "fine2", 5 }, { "mix", 0.4f }, { "cutoff", 700 }, { "resonance", 0.25f }, { "filterEnv", 25 }, { "filterAttack", 1800 }, { "filterDecay", 4000 }, { "filterSustain", 0.5f }, { "loudAttack", 700 }, { "loudRelease", 2200 }, { "width", 0.7f }, { "morphMix", 30 },
+            { "morphCutoff", 25 }, { "volume", 3 } } },
+
+        { "Ring Chimes", "Morph Lead keys", { { "ring", 1 }, { "wave1", sineWave }, { "wave2", sineWave }, { "semi2", 18 }, { "fine2", 30 }, { "mix", 0.65f }, { "filterType", low12 }, { "cutoff", 9000 }, { "filterEnv", 0 }, { "loudDecay", 2600 }, { "loudSustain", 0 }, { "loudRelease", 1800 }, { "loudTouch", 0.6f },
+            { "width", 0.6f }, { "morphPitch2", 30 }, { "volume", 5 } } },
+        { "Velocity Keys", "Morph Lead keys", { { "wave1", triangleWave }, { "wave2", pulseWave }, { "pulseWidth", 0.25f }, { "fine2", 4 }, { "mix", 0.35f }, { "cutoff", 900 }, { "resonance", 0.1f }, { "filterEnv", 25 }, { "filterDecay", 800 }, { "filterSustain", 0.1f }, { "loudDecay", 2200 }, { "loudSustain", 0.1f },
+            { "loudRelease", 350 }, { "loudTouch", 0.6f }, { "morphFrom", byTouch }, { "morphCutoff", 35 }, { "morphEnv", 25 }, { "volume", 6 } } },
+        { "Sharp Pluck", "Morph Lead keys", { { "wave2", pulseWave }, { "pulseWidth", 0.2f }, { "semi2", 12 }, { "fine2", 5 }, { "mix", 0.35f }, { "cutoff", 450 }, { "resonance", 0.35f }, { "filterEnv", 60 }, { "filterDecay", 180 }, { "filterSustain", 0 }, { "loudDecay", 700 }, { "loudSustain", 0 }, { "loudRelease", 500 },
+            { "loudTouch", 0.5f }, { "width", 0.6f }, { "morphDecay", 40 }, { "volume", 9 } } },
+
+        { "Computer Talk", "Morph Lead effects", { { "sync", 1 }, { "semi2", 12 }, { "mix", 0.9f }, { "lfoShape", randomShape }, { "lfoRate", 9 }, { "lfoTo", lfoPitch2 }, { "lfoAmount", 0.8f }, { "cutoff", 4000 }, { "resonance", 0.3f }, { "filterEnv", 0 }, { "mode", oneNote }, { "morphLfoRate", 50 }, { "volume", 0 } } },
+        { "Steam Engine", "Morph Lead effects", { { "wave2", noiseWave }, { "mix", 0.9f }, { "filterType", band }, { "cutoff", 1400 }, { "resonance", 0.5f }, { "filterEnv", 0 }, { "keyTrack", 3 }, { "lfoTo", lfoVolume }, { "lfoShape", sawShape }, { "lfoFollow", eighth }, { "lfoAmount", 0.9f }, { "loudRelease", 300 },
+            { "morphCutoff", 50 }, { "volume", 8 } } },
     };
     return sounds;
 }

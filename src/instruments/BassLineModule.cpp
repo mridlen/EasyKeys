@@ -286,6 +286,22 @@ const std::vector<BassLineSound>& bassLineSounds()
             { "volume", -4 } } },
         { "Distorted Lead", "Bass Line leads", { { "octave", oneUp }, { "wave", square }, { "cutoff", 900 }, { "resonance", 0.6f }, { "envMod", 0.4f }, { "drive", 0.85f },
             { "volume", -4 } } },
+
+        // More of each
+        { "Long Squelch", "Bass Line acid", { { "cutoff", 200 }, { "resonance", 0.88f }, { "envMod", 0.6f }, { "decay", 1300 }, { "accent", 0.7f } } },
+        { "Tight Acid", "Bass Line acid", { { "cutoff", 320 }, { "resonance", 0.7f }, { "envMod", 0.8f }, { "decay", 160 }, { "loudDecay", 700 }, { "accent", 0.8f }, { "volume", 2 } } },
+        { "Hollow Acid", "Bass Line acid", { { "wave", square }, { "cutoff", 260 }, { "resonance", 0.85f }, { "envMod", 0.45f }, { "decay", 800 }, { "slide", 90 } } },
+        { "Furnace", "Bass Line acid", { { "wave", square }, { "cutoff", 420 }, { "resonance", 0.82f }, { "envMod", 0.7f }, { "decay", 450 }, { "drive", 0.9f }, { "accent", 0.8f }, { "volume", -3 } } },
+        { "Slippery", "Bass Line acid", { { "cutoff", 380 }, { "resonance", 0.75f }, { "envMod", 0.5f }, { "decay", 550 }, { "slide", 280 }, { "accent", 0.5f } } },
+        { "Dry Acid", "Bass Line acid", { { "cutoff", 650 }, { "resonance", 0.5f }, { "envMod", 0.35f }, { "decay", 280 }, { "accent", 0.9f } } },
+        { "Muted Line", "Bass Line basses", { { "cutoff", 170 }, { "resonance", 0.25f }, { "envMod", 0.35f }, { "decay", 180 }, { "sub", 0.3f }, { "loudDecay", 500 }, { "volume", 5 } } },
+        { "Organ Bass", "Bass Line basses", { { "wave", square }, { "cutoff", 600 }, { "resonance", 0.05f }, { "envMod", 0.08f }, { "sub", 0.45f }, { "accent", 0.2f }, { "loudDecay", 10000 }, { "volume", 1 } } },
+        { "House Bass", "Bass Line basses", { { "cutoff", 300 }, { "resonance", 0.3f }, { "envMod", 0.55f }, { "decay", 260 }, { "sub", 0.55f }, { "drive", 0.2f }, { "loudDecay", 1500 }, { "volume", 2 } } },
+        { "Heavy Saw Bass", "Bass Line basses", { { "octave", oneDown }, { "cutoff", 800 }, { "resonance", 0.2f }, { "envMod", 0.25f }, { "decay", 500 }, { "sub", 0.3f }, { "drive", 0.6f }, { "volume", -1 } } },
+        { "Deep Slide", "Bass Line basses", { { "octave", oneDown }, { "wave", square }, { "cutoff", 260 }, { "resonance", 0.35f }, { "envMod", 0.3f }, { "decay", 900 }, { "sub", 0.4f }, { "slide", 220 }, { "volume", 3 } } },
+        { "Singing Line", "Bass Line leads", { { "octave", oneUp }, { "wave", square }, { "cutoff", 800 }, { "resonance", 0.8f }, { "envMod", 0.25f }, { "decay", 1800 }, { "slide", 120 }, { "volume", -2 } } },
+        { "Siren Line", "Bass Line leads", { { "octave", twoUp }, { "cutoff", 900 }, { "resonance", 0.7f }, { "envMod", 0.45f }, { "decay", 900 }, { "slide", 200 }, { "volume", -2 } } },
+        { "Chip Lead", "Bass Line leads", { { "octave", oneUp }, { "wave", square }, { "cutoff", 4500 }, { "resonance", 0.1f }, { "envMod", 0.1f }, { "accent", 0.3f }, { "loudDecay", 6000 }, { "volume", -3 } } },
     };
     return sounds;
 }

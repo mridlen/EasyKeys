@@ -329,9 +329,21 @@ const std::vector<OrganSound>& organSounds()
         { "Soul Stab", "868000000", { { "perc", on }, { "percHarmonic", 0.0f }, { "click", 0.75f }, { "drive", 0.35f } } },
         { "Soft Ballad", "808000000", { { "vibrato", chorus1 }, { "click", 0.1f }, { "drive", 0.0f }, { "volume", 0.76f } } },
         { "Whistle", "800000008", { { "vibrato", chorus2 }, { "click", 0.2f }, { "volume", 0.72f } } },
-        { "Squabble", "888000008", { { "perc", on }, { "percDecay", on }, { "speaker", stopped }, { "drive", 0.4f } } },
+        { "Squabble", "888000008", { { "perc", on }, { "percDecay", on }, { "speaker", stopped }, { "drive", 0.4f }, { "volume", 0.65f } } },
         { "Theatre", "868654324", { { "vibrato", vibrato2 }, { "click", 0.0f }, { "speaker", fast }, { "drive", 0.05f } } },
         { "Clean, No Speaker", "888000000", { { "speaker", 0.0f }, { "drive", 0.0f }, { "leakage", 0.05f }, { "perc", on } } },
+
+        // More of each
+        { "Memphis Groove", "888800000", { { "perc", on }, { "percLevel", 0.0f }, { "drive", 0.4f }, { "click", 0.65f } } },
+        { "Late Night Trio", "838000000", { { "perc", on }, { "percLevel", 0.0f }, { "vibrato", chorus3 }, { "click", 0.35f }, { "drive", 0.1f }, { "volume", 0.7f } } },
+        { "Octave Percussion", "808000000", { { "perc", on }, { "percHarmonic", 0.0f }, { "percDecay", on }, { "vibrato", chorus1 }, { "volume", 0.74f } } },
+        { "Church Quartet", "888765430", { { "vibrato", chorus2 }, { "click", 0.2f }, { "drive", 0.1f }, { "volume", 0.62f } } },
+        { "Shout Chorus", "888868888", { { "vibrato", chorus3 }, { "speaker", fast }, { "drive", 0.5f }, { "click", 0.6f }, { "volume", 0.6f } } },
+        { "Reggae Bubble", "808008000", { { "click", 0.7f }, { "speaker", 2.0f / 3.0f }, { "drive", 0.2f }, { "volume", 0.7f } } },
+        { "Prog Solo", "888888000", { { "perc", on }, { "drive", 0.65f }, { "click", 0.5f }, { "speaker", fast } } },
+        { "Hollow Clarinet", "008080800", { { "vibrato", vibrato2 }, { "click", 0.1f }, { "volume", 0.74f } } },
+        { "Flute And Bells", "008000088", { { "vibrato", chorus1 }, { "click", 0.15f }, { "volume", 0.74f } } },
+        { "Breaking Up", "886500000", { { "drive", 1.0f }, { "leakage", 0.6f }, { "click", 0.7f }, { "speaker", stopped } } },
     };
     return sounds;
 }

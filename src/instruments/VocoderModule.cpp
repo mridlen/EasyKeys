@@ -352,6 +352,13 @@ const std::vector<VocoderSound>& vocoderSounds()
         { "Giant", { { "bands", 1.0f }, { "formant", 0.27f }, { "low", 0.8f }, { "thick", 0.4f } } },
         { "Tiny", { { "bands", 1.0f }, { "formant", 0.77f }, { "thick", 0.2f }, { "shape", 0.4f } } },
         { "Whisper", { { "bands", 1.0f }, { "breath", 1.0f }, { "consonants", 0.6f }, { "thick", 0.5f } } },
+        { "Radio Announcer", { { "bands", 0.5f }, { "shape", 0.6f }, { "thick", 0.0f }, { "smooth", 0.15f }, { "consonants", 0.6f }, { "bright", 0.85f } } },
+        { "Disco Voice", { { "bands", 0.0f }, { "thick", 0.6f }, { "smooth", 0.25f }, { "consonants", 0.5f }, { "bright", 0.65f }, { "release", 0.5f } } },
+        { "Deep Space", { { "bands", 0.5f }, { "formant", 0.38f }, { "low", 0.6f }, { "thick", 0.7f }, { "smooth", 0.7f }, { "release", 0.85f }, { "breath", 0.15f } } },
+        { "Breathy Choir", { { "bands", 1.0f }, { "breath", 0.45f }, { "thick", 0.8f }, { "smooth", 0.4f }, { "attack", 0.5f }, { "release", 0.7f } } },
+        { "Organ Talk", { { "bands", 1.0f }, { "shape", 1.0f }, { "thick", 0.5f }, { "low", 0.3f }, { "smooth", 0.25f }, { "bright", 0.35f } } },
+        { "Insect", { { "bands", 0.0f }, { "formant", 0.9f }, { "shape", 0.2f }, { "thick", 0.1f }, { "smooth", 0.05f }, { "bright", 0.9f } } },
+        { "Low Machine", { { "bands", 0.0f }, { "formant", 0.35f }, { "low", 1.0f }, { "shape", 0.8f }, { "thick", 0.2f }, { "smooth", 0.2f }, { "volume", 0.6f } } },
     };
     return sounds;
 }
