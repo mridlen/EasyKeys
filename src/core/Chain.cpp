@@ -18,6 +18,10 @@
 #include "../instruments/VintagePolyModule.h"
 #include "../instruments/FmMatrixModule.h"
 #include "../instruments/GrandPolyModule.h"
+#include "../instruments/MorphLeadModule.h"
+#include "../instruments/HyperSynthModule.h"
+#include "../instruments/PatchSynthModule.h"
+#include "../instruments/PipeOrganModule.h"
 #include "../effects/Arpeggiator.h"
 
 namespace ek
@@ -47,6 +51,10 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<VintagePolyModule>());
         instruments.push_back (std::make_unique<FmMatrixModule>());
         instruments.push_back (std::make_unique<GrandPolyModule>());
+        instruments.push_back (std::make_unique<MorphLeadModule>());
+        instruments.push_back (std::make_unique<HyperSynthModule>());
+        instruments.push_back (std::make_unique<PatchSynthModule>());
+        instruments.push_back (std::make_unique<PipeOrganModule>());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -119,6 +127,10 @@ MonoSynthModule& Chain::monoSynth() const noexcept { return static_cast<MonoSynt
 VintagePolyModule& Chain::vintagePoly() const noexcept { return static_cast<VintagePolyModule&> (*instruments[13]); }
 FmMatrixModule& Chain::fmMatrix() const noexcept { return static_cast<FmMatrixModule&> (*instruments[14]); }
 GrandPolyModule& Chain::grandPoly() const noexcept { return static_cast<GrandPolyModule&> (*instruments[15]); }
+MorphLeadModule& Chain::morphLead() const noexcept { return static_cast<MorphLeadModule&> (*instruments[16]); }
+HyperSynthModule& Chain::hyperSynth() const noexcept { return static_cast<HyperSynthModule&> (*instruments[17]); }
+PatchSynthModule& Chain::patchSynth() const noexcept { return static_cast<PatchSynthModule&> (*instruments[18]); }
+PipeOrganModule& Chain::pipeOrgan() const noexcept { return static_cast<PipeOrganModule&> (*instruments[19]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 Module* Chain::instrumentWithId (const juce::String& id) const
@@ -133,6 +145,7 @@ void Chain::use (Module& m)
         if (instruments[i].get() == &m) current = (int) i;
     if (instruments.size() < 2) return; // an audio input
     if (&m == &plugin()) plugin().wake(); else plugin().suspend();
+    m.chosen(); // what is big is made only when it is played, such as the pipe organ
 }
 
 Module& Chain::effectAt (int position) const { return *effects[(size_t) slot (order, position)]; }
