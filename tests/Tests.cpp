@@ -4928,8 +4928,8 @@ int main (int argc, char** argv)
             check (std::abs (peak - 0.5f) < 0.02f, "and plays: " + juce::String (peak));
             const auto before = c.saveState()->toString();
             m.extraParams()[0]->set (0.25f);
-            turn (700);
-            check (c.saveState()->toString() != before && m.extraParams()[0]->text() == "25 %", "and its settings are kept: " + m.extraParams()[0]->text());
+            const auto kept = until ([&] { return c.saveState()->toString() != before; }); // from its program, however slow the machine
+            check (kept && m.extraParams()[0]->text() == "25 %", "and its settings are kept: " + m.extraParams()[0]->text());
             c.use (c.wave());
             check (until ([&] { return ! m.isRunning(); }), "and ends when it isn't wanted");
             list->setFolders ({});
