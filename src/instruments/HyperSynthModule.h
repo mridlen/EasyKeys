@@ -8,20 +8,25 @@ namespace ek
 {
 
 /** The big virtual analog of trance and dance music: two oscillators that can each be a classic saw or pulse,
-    a stack of up to nine detuned saws, a sweep through a wavetable, or grains of one that sing with a
-    resonance of their own; a sub oscillator, noise and ring modulation; two filters in a row, side by
-    side, or one for each oscillator, with saturation; three LFOs and six free modulation routes; unison of
-    up to four voices to a key; and its own chorus or phaser, echo and reverb. Made at twice the sound
-    card's rate, with the effects at its own. */
+    a stack of up to nine detuned saws, a sweep through a wavetable or a pulse made of two, grains of one that
+    sing with a resonance of their own, or vowels; the second can follow the first in sync or be bent by it (FM);
+    a third oscillator, a sub oscillator, noise and ring modulation; two filters in a row, side by side, or one
+    for each oscillator, with six kinds of saturation; envelopes whose sustain can slope, two more envelopes,
+    three LFOs and twelve free modulation routes; unison of up to eight voices to a key; and its own drive,
+    EQ, chorus, phaser or flanger, echo and reverb. Made at twice the sound card's rate, with the effects at its own. */
 class HyperSynthModule final : public Module
 {
 public:
-    static constexpr int numVoices = 16, numRoutes = 6, numLfos = 3, mostSaws = 9;
-    enum Model { classic, hyperSaw, wavetable, grain };
+    static constexpr int numVoices = 16, numRoutes = 12, numLfos = 3, mostSaws = 9, mostUnison = 8;
+    enum Model { classic, hyperSaw, wavetable, grain, wavePulse, grains, vowels };
     enum Mode { chords, oneNote, legato };
     enum Routing { serial, parallel, split };
-    enum Source { none, lfo1, lfo2, lfo3, filterEnvelope, loudEnvelope, modWheel, touchSource, pressureSource, keySource, numSources };
-    enum Target { toPitch, toPitch1, toPitch2, toShape1, toShape2, toLevel2, toCutoffs, toCutoff1, toCutoff2, toResonance, toSaturation, toFormant, toPan, toVolume, numTargets };
+    enum Source { none, lfo1, lfo2, lfo3, filterEnvelope, loudEnvelope, modWheel, touchSource, pressureSource, keySource, env3Source, env4Source, randomSource, bendSource, numSources };
+    enum Target { toPitch, toPitch1, toPitch2, toShape1, toShape2, toLevel2, toCutoffs, toCutoff1, toCutoff2, toResonance, toSaturation, toFormant, toPan, toVolume,
+                  toLevel1, toLevel3, toNoise, toFm, toWidth1, toWidth2, toPitch3, numTargets };
+    enum Third { thirdOff, thirdSaw, thirdPulse, thirdSine, thirdTriangle };
+    enum Shaper { softShaper, hardShaper, foldShaper, rectifier, fewerBits, lowerRate };
+    enum Lateness { chorusOff, chorusOn, phaserOn, flangerOn };
 
     HyperSynthModule();
 
@@ -32,9 +37,14 @@ public:
     using AudioProcessor::processBlock;
     void reset() override; // silence
     void chosen() override; // makes the echo, which is too long to keep in every part
+    void saveExtra (juce::XmlElement&) const override;
+    void loadExtra (const juce::XmlElement&) override;
 
     /** How long each of the delay's choices is, in beats. */
     static double delayBeats (int choice);
+
+    /** Lists that have grown since the first version, and how long they were then: a state saved before keeps its choices. */
+    static const std::vector<std::pair<const char*, int>>& grownLists();
 
 private:
     struct Contour
@@ -42,6 +52,7 @@ private:
         float level = 0.0f;
         bool rising = false;
         float attack = 0.1f, decay = 0.1f, sustain = 1.0f, release = 0.1f; // as steps
+        float slope = 0.0f, shift = 0.0f; // how fast the sustain moves, and how far it has
         float next (bool gate);
     };
 
@@ -52,7 +63,9 @@ private:
         float subPhase = 0.0f;
         std::array<float, 4> filter1 {};
         std::array<float, 2> filter2 {};
-        Contour filterEnv, loudEnv;
+        Contour filterEnv, loudEnv, env3, env4;
+        float thirdPhase = 0.0f, chance = 0.0f; // the third oscillator; a number for each note
+        float heldSample = 0.0f, sinceHeld = 0.0f; // for the saturation that lowers the rate
         int key = -1;
         juce::uint32 age = 0;
         bool gate = false, sounding = false;
@@ -75,20 +88,21 @@ private:
     void effects (juce::AudioBuffer<float>&);
 
     std::array<OscParams, 2> osc;
-    Param *subLevel, *subWave, *noiseLevel, *ringLevel;
+    Param *subLevel, *subWave, *noiseLevel, *ringLevel, *sync, *fm, *thirdWave, *thirdSemi, *thirdFine, *thirdLevel;
     Param *type1, *cutoff1, *res1, *type2, *cutoff2, *res2, *routing, *filterEnvAmount, *env2, *keyTrack, *saturation, *filterTouch;
-    Param *filterAdsr[4], *loudAdsr[4], *loudTouch;
+    Param *filterAdsr[4], *loudAdsr[4], *loudTouch, *shaper, *filterSlope, *loudSlope, *env3Adsr[4], *env4Adsr[4];
     std::array<Param*, numLfos> lfoShape, lfoRate, lfoFollow;
     std::array<Param*, numRoutes> routeFrom, routeTo, routeAmount;
     Param *mode, *unisonVoices, *unisonDetune, *unisonWidth, *glide, *bendRange, *volume;
     Param *chorusMode, *chorusRate, *chorusDepth, *chorusMix, *delayTime, *delayFeedback, *delayMix, *pingPong, *reverbSize, *reverbMix;
+    Param *drive, *driveType, *eqLow, *eqMid, *eqMidHz, *eqHigh;
     const std::vector<Wavetable>& tables;
 
     // Audio thread
     float rate = 96000.0f; // twice the sound card's
     double baseRate = 48000.0;
     std::array<Voice, numVoices> voices;
-    juce::uint32 strikes = 0, seed = 5;
+    juce::uint32 strikes = 0, seed = 5, noteSeed = 7;
     std::array<Held, 32> held; // oldest first
     int numHeld = 0, playing = chords;
     bool pedal = false;
@@ -112,7 +126,10 @@ private:
     std::atomic<Echo*> liveEcho { nullptr }; // what the audio thread uses, once it is made
     double echoRate = 0.0;
     std::array<std::array<float, 4>, 2> allpass {};
-    std::array<float, 2> phaserLast {};
+    std::array<float, 2> phaserLast {}, flangerLast {};
+    std::array<std::array<juce::IIRFilter, 3>, 2> eq; // low shelf, middle, high shelf
+    std::array<float, 4> eqSet { -1.0f, -1.0f, -1.0f, -1.0f };
+    double eqRate = 0.0;
     std::array<tools::OnePole, 2> delayTone;
     double chorusTurn = 0.0;
     tools::Smooth delaySamples;

@@ -39,10 +39,12 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   ring modulator, sample and hold, a lag, a four-pole filter, two envelopes and a spring reverb; wired from the
   start as a plain synth, and a page that says in words what goes where. Thirty-one sounds, many of them effects
 - **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
-  pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or singing grains of one; a sub oscillator, noise
-  and ring modulation; two filters in a row, side by side or one for each oscillator, with saturation; three LFOs
-  and six free routes; unison of up to four voices to a key; and its own chorus or phaser, echo and reverb.
-  Thirty-nine sounds of leads, pads, stabs, basses and movement
+  pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
+  cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
+  noise and ring modulation; two filters in a row, side by side or one for each oscillator, with ladders of one to
+  four poles and six kinds of saturation; envelopes whose sustain falls or rises, two more envelopes, three LFOs and
+  twelve free routes; unison of up to eight voices to a key; and its own drive, EQ, chorus, phaser or flanger, echo
+  and reverb. Forty-nine sounds of leads, pads, stabs, basses and movement
 - **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
   them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
   knobs at once from the mod wheel, touch or pressure. Forty sounds of leads, basses, pads, brass, keys and effects
@@ -150,7 +152,7 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
 - Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
-  Clavia Nord Lead 2 and 2X or Synth1 (Morph Lead), Access Virus A, B and C (Hyper Synth), Sequential Prophet-5 and
+  Clavia Nord Lead 2 and 2X or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Sequential Prophet-5 and
   Prophet-10 Rev4 (Vintage Poly), Yamaha DX7 (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
@@ -188,7 +190,7 @@ needed afterwards. To take a bank away, delete its file there.
 |---|---|---|
 | Clavia Nord Lead 2, 2X | Morph Lead | `.syx`, `.mid` |
 | Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
-| Access Virus A, B, C | Hyper Synth | `.syx`, `.mid` |
+| Access Virus A, B, C, TI, TI2, Snow | Hyper Synth | `.syx`, `.mid` |
 | Sequential Prophet-5 and Prophet-10 (Rev4) | Vintage Poly | `.syx`, `.mid` |
 | Yamaha DX7 | FM Digital | `.syx`, `.mid` |
 | OB-Xf | OB Analog | `.fxp` |
