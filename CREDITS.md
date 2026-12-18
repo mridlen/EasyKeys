@@ -38,6 +38,9 @@ EasyKeys gives it its own panel and reverb; the registrations were made for Easy
 **Patch Synth** and its sounds were made for EasyKeys, after the semi-modular synths of the 1970s that were
 patched with cables. Its patch bay is our own: a switch on every input in place of a cable.
 
+**Pin Synth** and its sounds were made for EasyKeys, after the small British studio synths of around 1970 that were
+patched with pins in a matrix and played with a joystick. Its board, filter, trapezoid envelope and spring are our own.
+
 **Hyper Synth** and its sounds were made for EasyKeys, after the big virtual analog synths of 1990s and 2000s trance
 and dance music. Its HyperSaw shares the Supersaw's detune, and its waves are the Wavetable Synth's. Where each setting
 is in a Virus TI's sound, when one is imported, is from the parameter descriptions of Gearmulator by The Usual Suspects

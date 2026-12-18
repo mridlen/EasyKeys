@@ -38,6 +38,11 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   it, from any output there is. Three oscillators that can slow down to sweep the others, noise of three colours, a
   ring modulator, sample and hold, a lag, a four-pole filter, two envelopes and a spring reverb; wired from the
   start as a plain synth, and a page that says in words what goes where. Thirty-one sounds, many of them effects
+- **Pin Synth**, patched on a pin board: every source down the side, every destination across, and a pin with a
+  level wherever one goes into the other. Three oscillators (the third slows down to sweep the others), coloured
+  noise, a ring modulator, a filter that sings on its own, a trapezoid envelope that can repeat, a joystick and a
+  spring that can be fed back into the board. A Drone switch keeps it sounding when let go. Twenty-four sounds,
+  many of them drones and effects
 - **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
   pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
   cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
@@ -199,6 +204,29 @@ A zip with any of these in it works too.
 
 The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
 the originals had no memories that could be sent to a computer.
+
+## Control from other programs
+
+A script, or an assistant such as Claude Code, can do in EasyKeys what you can: choose sounds and instruments, turn
+any knob, add and remove effects, load and save presets and sounds, add parts and layouts, and open and save songs.
+It is off until you switch it on, in **Audio > Let other programs on this computer control EasyKeys** (only in the
+program, not the plugin). Then EasyKeys listens on this computer only, and answers only requests that carry its key:
+a long random one, new each time it starts, in `control.json` beside its settings (`~/.config/EasyKeys` on Linux),
+a file only you can read. Switching it off deletes the file.
+
+`tools/easykeys-control` sends one request and prints the answer:
+
+    tools/easykeys-control help
+    tools/easykeys-control status
+    tools/easykeys-control play-sound name="Low Drone"
+    tools/easykeys-control set module=instrument param=cutoff value=800
+    tools/easykeys-control set module=song param=tempo value=128
+    tools/easykeys-control add-effect type=delay
+
+Changes are made as if you had made them, so the song shows that it has changed until it is saved. Saving over a
+sound, preset or song of the same name needs `replace=true`, and leaving a song with changes needs `discard=true`.
+The protocol is one line of JSON each way, `{"key": "...", "do": "status"}`, over a TCP connection to the port in
+`control.json`.
 
 ## Recordings
 

@@ -38,7 +38,9 @@ struct Graph
     std::vector<juce::uint32> barColours;
 
     // matrix: a percentage in each cell, row by row; dragging one sets it, tapping switches it on or off
-    juce::StringArray cells, rowNames, columnNames; // the last column is set apart
+    juce::StringArray cells, rowNames, columnNames; // the last column is set apart, unless heardColumn is off
+    bool heardColumn = true;    // the last column is what is heard, and the diagonal is each row on itself
+    float rowNameWidth = 24.0f; // room for the names of the rows
 
     juce::StringArray watched; // parameters that trigger a redraw
     bool live = false;         // redrawn all the time, for showing what is being heard

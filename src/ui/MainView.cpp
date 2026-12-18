@@ -62,6 +62,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     plugins->addChangeListener (this);
     downloads.onInstalled = [this] { samplePacksChanged(); };
     browser.onImport = [this] { chooseWhatToImport(); };
+    browser.onBankRemoved = [this] { refreshNames(); keyboard.takeFocus(); };
     browser.onDone = [this] { keyboard.takeFocus(); };
     topBar.onStep = [this] (int d) { step (d); };
     topBar.onSave = [this] { chooseWhatToSave(); };
@@ -118,6 +119,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
 
     layoutsChanged();
     restoreSession();
+    if (settings != nullptr && ! host.isPlugin() && settings->getBoolValue ("controlAllowed", false))
+        if (const auto r = allowControl (true); r.failed()) topBar.setProblem (r.getErrorMessage());
     setSize (1280, 800);
     startTimer (1500);
     follower = std::make_unique<Follower> ([this]
@@ -1276,9 +1279,25 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
 /** JUCE's own page, and under it how well the sound is keeping up. */
 struct AudioSettings final : juce::Component, private juce::Timer
 {
-    AudioSettings (AudioHost& h, std::unique_ptr<juce::Component> c) : devices (h.devices), chooser (std::move (c)), keyboards (h)
+    AudioSettings (AudioHost& h, std::unique_ptr<juce::Component> c, MainView& v) : devices (h.devices), chooser (std::move (c)), keyboards (h), view (v)
     {
         addAndMakeVisible (*chooser);
+        // Other programs: off unless the player says so here
+        control.setButtonText ("Let other programs on this computer control EasyKeys");
+        control.setToggleState (view.controlAllowed(), juce::dontSendNotification);
+        control.onClick = [this]
+        {
+            const auto r = view.allowControl (control.getToggleState());
+            control.setToggleState (view.controlAllowed(), juce::dontSendNotification);
+            showControl (r.failed() ? r.getErrorMessage() : juce::String());
+        };
+        addAndMakeVisible (control);
+        controlInfo.setFont (theme::body (14.0f));
+        controlInfo.setColour (juce::Label::textColourId, theme::dim);
+        controlInfo.setJustificationType (juce::Justification::topLeft);
+        controlInfo.setMinimumHorizontalScale (1.0f);
+        addAndMakeVisible (controlInfo);
+        showControl ({});
         addAndMakeVisible (keyboards);
         addAndMakeVisible (health);
         health.setFont (theme::body (15.0f));
@@ -1291,11 +1310,25 @@ struct AudioSettings final : juce::Component, private juce::Timer
         startTimer (500);
     }
 
-    void fit() { setSize (chooser->getWidth(), chooser->getHeight() + KeyboardNumbers::heightFor (keyboards.count()) + 64); }
+    void fit() { setSize (chooser->getWidth(), chooser->getHeight() + KeyboardNumbers::heightFor (keyboards.count()) + 64 + controlHeight); }
+
+    void showControl (const juce::String& problem)
+    {
+        const auto* c = view.controller();
+        controlInfo.setText (problem.isNotEmpty() ? problem
+                             : c != nullptr ? "On, at port " + juce::String (c->port()) + " of this computer only. Programs need the key in "
+                                              + c->infoFile().getFullPathName() + ", which only you can read; it is new each time this starts."
+                                            : juce::String ("Scripts and assistants (such as Claude Code) could then change sounds, settings, layouts and "
+                                                            "songs, as you can. See tools/easykeys-control."),
+                             juce::dontSendNotification);
+    }
 
     void resized() override
     {
         auto r = getLocalBounds();
+        auto other = r.removeFromBottom (controlHeight).reduced (12, 4);
+        control.setBounds (other.removeFromTop (28));
+        controlInfo.setBounds (other);
         health.setBounds (r.removeFromBottom (64).reduced (12, 6));
         keyboards.setBounds (r.removeFromBottom (KeyboardNumbers::heightFor (keyboards.count())));
         chooser->setBounds (r);
@@ -1315,6 +1348,10 @@ private:
     std::unique_ptr<juce::Component> chooser;
     KeyboardNumbers keyboards;
     juce::Label health;
+    MainView& view;
+    juce::ToggleButton control;
+    juce::Label controlInfo;
+    static constexpr int controlHeight = 92;
 };
 
 void MainView::showAudioSettings()
@@ -1325,7 +1362,7 @@ void MainView::showAudioSettings()
                                                                           false, false, true, false);
     selector->setSize (480, song.inputs().empty() ? 300 : 460);
     juce::DialogWindow::LaunchOptions o;
-    o.content.setOwned (new AudioSettings (host, std::move (selector)));
+    o.content.setOwned (new AudioSettings (host, std::move (selector), *this));
     o.dialogTitle = "Audio";
     o.dialogBackgroundColour = theme::panel;
     o.componentToCentreAround = this;

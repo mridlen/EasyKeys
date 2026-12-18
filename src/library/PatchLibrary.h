@@ -39,11 +39,12 @@ public:
         int hyper = -1;    // factory, played by the Hyper Synth
         int patch = -1;    // factory, played by the Patch Synth
         int pipe = -1;     // factory, played by the Pipe Organ
+        int pin = -1;      // factory, played by the Pin Synth
         int player = -1;     // factory, for the player's own recordings
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
         bool isPreset = false; // the player's own, of one instrument only: file holds it
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && player < 0 && plugin.isEmpty(); }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -72,6 +73,10 @@ public:
     /** Adds sounds made for other instruments to the library, under the name of their file or folder.
         Returns the index of the first, or -1 if there is nothing in them. */
     int importPresets (preset::Kind, const juce::Array<juce::File>&);
+    /** The file an imported bank (or DX7 cartridge) came from, if the sounds under this heading are one; else none. */
+    juce::File bankFile (const juce::String& category) const;
+    /** Takes an imported bank out of the list, its file going to the Trash. */
+    bool removeBank (const juce::String& category);
     static constexpr const char* synthName = "OB Analog";
     static constexpr const char* fmName = "FM Digital";
     static constexpr const char* organName = "Tonewheel Organ";
@@ -87,6 +92,7 @@ public:
     static constexpr const char* morphName = "Morph Lead";
     static constexpr const char* hyperName = "Hyper Synth";
     static constexpr const char* patchName = "Patch Synth";
+    static constexpr const char* pinName = "Pin Synth";
     static constexpr const char* pipeName = "Pipe Organ";
     static constexpr const char* playerName = "Sample Player";
     static constexpr const char* pluginCategory = "Plugins";

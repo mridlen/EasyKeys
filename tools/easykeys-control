@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Controls a running EasyKeys from the command line, or from another program such as Claude Code.
+
+First switch it on in EasyKeys: Audio > "Let other programs on this computer control EasyKeys".
+
+    easykeys-control help
+    easykeys-control status
+    easykeys-control sounds instrument="Pin Synth"
+    easykeys-control play-sound name="Low Drone"
+    easykeys-control params module=instrument
+    easykeys-control set module=instrument param=cutoff value=800
+    easykeys-control set module=song param=tempo value=128
+    easykeys-control add-effect type=delay
+    easykeys-control '{"do": "rename-layout", "layout": 2, "name": "Chorus"}'
+
+Arguments are name=value; a value that reads as JSON (a number, true, false) is sent as that, anything else
+as text. Layouts, parts and effects count from 1. The answer is printed as JSON; the exit status is 1 if
+EasyKeys said no. It reads the port and key from control.json beside EasyKeys' settings (or the file named
+by EASYKEYS_CONTROL), which exists only while control is switched on.
+"""
+
+import json
+import os
+import socket
+import sys
+
+
+def info_file():
+    if os.environ.get("EASYKEYS_CONTROL"):
+        return os.environ["EASYKEYS_CONTROL"]
+    home = os.path.expanduser("~")
+    if sys.platform == "darwin":
+        return os.path.join(home, "Library", "Application Support", "EasyKeys", "control.json")
+    if sys.platform.startswith("win"):
+        return os.path.join(os.environ.get("APPDATA", home), "EasyKeys", "control.json")
+    return os.path.join(home, ".config", "EasyKeys", "control.json")
+
+
+def request_from(args):
+    if len(args) == 1 and args[0].lstrip().startswith("{"):
+        return json.loads(args[0])
+    request = {"do": args[0] if args else "help"}
+    for arg in args[1:]:
+        name, equals, value = arg.partition("=")
+        if not equals:
+            sys.exit("Give arguments as name=value, not " + repr(arg))
+        try:
+            request[name] = json.loads(value)
+        except ValueError:
+            request[name] = value
+    return request
+
+
+def main():
+    path = info_file()
+    try:
+        with open(path, encoding="utf-8") as f:
+            where = json.load(f)
+    except OSError:
+        sys.exit("EasyKeys is not letting other programs control it (no " + path + ").\n"
+                 "Switch it on in EasyKeys: Audio > Let other programs on this computer control EasyKeys.")
+    request = request_from(sys.argv[1:])
+    request["key"] = where["key"]
+    with socket.create_connection((where.get("host", "127.0.0.1"), int(where["port"])), timeout=30) as s:
+        s.sendall((json.dumps(request) + "\n").encode("utf-8"))
+        answer = b""
+        while not answer.endswith(b"\n"):
+            got = s.recv(65536)
+            if not got:
+                break
+            answer += got
+    reply = json.loads(answer.decode("utf-8"))
+    print(json.dumps(reply, indent=2, ensure_ascii=False))
+    return 0 if reply.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

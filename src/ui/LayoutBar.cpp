@@ -28,23 +28,7 @@ LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t) : song (s), back (b
             if (self != nullptr && r > 0) self->act (r == 1 ? Action::addCopy : Action::addNew);
         });
     };
-    options.onClick = [this]
-    {
-        const auto i = song.indexOf (song.current()), n = (int) song.layouts().size();
-        juce::PopupMenu m;
-        m.addSectionHeader (song.current().name);
-        m.addItem (1, "Rename...");
-        m.addItem (2, "Move left", i > 0);
-        m.addItem (3, "Move right", i < n - 1);
-        m.addSeparator();
-        m.addItem (4, "Delete...", n > 1);
-        juce::Component::SafePointer<LayoutBar> self (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (options), [self] (int r)
-        {
-            constexpr Action actions[] { Action::rename, Action::moveLeft, Action::moveRight, Action::remove };
-            if (self != nullptr && r > 0) self->act (actions[r - 1]);
-        });
-    };
+    options.onClick = [this] { showLayoutMenu (options.getScreenBounds()); };
     mixer.onClick = [this] { if (onMixer) onMixer(); };
     notes.onClick = [this] { if (onNotes) onNotes(); };
     notes.setTooltip ("The song's notes: lyrics, chords, cues");
@@ -109,9 +93,32 @@ void LayoutBar::resized()
     tempo.setBounds (tap.getX() - 4 - 84, 0, 84, getHeight());
 }
 
+void LayoutBar::showLayoutMenu (juce::Rectangle<int> where)
+{
+    const auto i = song.indexOf (song.current()), n = (int) song.layouts().size();
+    juce::PopupMenu m;
+    m.addSectionHeader (song.current().name);
+    m.addItem (1, "Rename...");
+    m.addItem (2, "Move left", i > 0);
+    m.addItem (3, "Move right", i < n - 1);
+    m.addSeparator();
+    m.addItem (4, "Delete...", n > 1);
+    juce::Component::SafePointer<LayoutBar> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (where), [self] (int r)
+    {
+        constexpr Action actions[] { Action::rename, Action::moveLeft, Action::moveRight, Action::remove };
+        if (self != nullptr && r > 0) self->act (actions[r - 1]);
+    });
+}
+
 void LayoutBar::mouseDown (const juce::MouseEvent& e)
 {
-    if (const auto i = tabAt (e.getPosition()); i >= 0 && onSelect) onSelect (*song.layouts()[(size_t) i]);
+    const auto i = tabAt (e.getPosition());
+    if (i < 0) return;
+    if (onSelect && song.layouts()[(size_t) i] != &song.current()) onSelect (*song.layouts()[(size_t) i]);
+    // Right-click: what the Options button offers, for the layout clicked on (which is now the one played)
+    if (e.mods.isPopupMenu() && i < (int) song.layouts().size() && song.layouts()[(size_t) i] == &song.current())
+        showLayoutMenu (localAreaToGlobal (tab (i)));
 }
 
 void LayoutBar::mouseDoubleClick (const juce::MouseEvent& e)

@@ -25,6 +25,7 @@
 #include "TopBar.h"
 #include "TrackBar.h"
 #include "../library/SetPlayer.h"
+#include "../app/ControlServer.h"
 
 namespace ek
 {
@@ -95,6 +96,13 @@ public:
     void chooseImport();
     void importPack (const juce::File&, std::function<void (juce::StringArray added)> done = {}); // asks about names that are taken
     juce::File backingTracksFolder() const;
+
+    /** Other programs on this computer, such as scripts or assistants, may change what the player can: off until the
+        player allows it (in the Audio window), and only in the program, not the plugin. See ControlServer. */
+    juce::Result allowControl (bool);
+    bool controlAllowed() const { return controlServer != nullptr; }
+    const ControlServer* controller() const { return controlServer.get(); }
+    juce::var control (const juce::var& request); // one request, as the control server passes it on. Message thread.
 
 private:
     void timerCallback() override; // for saving
@@ -196,6 +204,7 @@ private:
     LearnView learnView;
     RightClicks rightClicks { *this };
     std::unique_ptr<Follower> follower, controllers, readier;
+    std::unique_ptr<ControlServer> controlServer; // last, so that it stops first
 };
 
 } // namespace ek

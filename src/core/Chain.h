@@ -22,6 +22,7 @@ class GrandPolyModule;
 class MorphLeadModule;
 class HyperSynthModule;
 class PatchSynthModule;
+class PinSynthModule;
 class PipeOrganModule;
 class PlayerModule;
 class PluginModule;
@@ -55,6 +56,7 @@ public:
     MorphLeadModule& morphLead() const noexcept;
     HyperSynthModule& hyperSynth() const noexcept;
     PatchSynthModule& patchSynth() const noexcept;
+    PinSynthModule& pinSynth() const noexcept;
     PipeOrganModule& pipeOrgan() const noexcept;
     PlayerModule& player() const noexcept;
     PluginModule& plugin() const noexcept;

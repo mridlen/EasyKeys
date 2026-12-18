@@ -140,9 +140,9 @@ juce::Rectangle<float> GraphView::cellArea (int cell) const
 {
     auto r = plot();
     r.removeFromTop (20.0f); // the names of the columns
-    r.removeFromLeft (24.0f); // and of the rows
+    r.removeFromLeft (graph.rowNameWidth); // and of the rows
     const auto columns = juce::jmax (1, graph.columnNames.size()), rows = juce::jmax (1, graph.rowNames.size());
-    const auto apart = 10.0f; // before the last column
+    const auto apart = graph.heardColumn ? 10.0f : 0.0f; // before the last column
     const auto w = (r.getWidth() - apart) / (float) columns, h = r.getHeight() / (float) rows;
     const auto column = cell % columns, row = cell / columns;
     const auto x = r.getX() + w * (float) column + (column == columns - 1 ? apart : 0.0f);
@@ -169,7 +169,8 @@ void GraphView::paintMatrix (juce::Graphics& g)
     {
         const auto r = cellArea (row * columns);
         g.setColour (theme::dim);
-        g.drawText (graph.rowNames[row], r.withX (plot().getX()).withWidth (22.0f), juce::Justification::centred);
+        g.drawText (graph.rowNames[row], r.withX (plot().getX()).withWidth (graph.rowNameWidth - 2.0f),
+                    graph.heardColumn ? juce::Justification::centred : juce::Justification::centredLeft);
     }
     g.setFont (theme::body (14.0f, true));
     for (int i = 0; i < graph.cells.size(); ++i)
@@ -177,7 +178,7 @@ void GraphView::paintMatrix (juce::Graphics& g)
         const auto* p = module.findParam (graph.cells[i]);
         if (p == nullptr) continue;
         const auto r = cellArea (i);
-        const auto heard = i % columns == columns - 1, itself = ! heard && i % columns == i / columns;
+        const auto heard = graph.heardColumn && i % columns == columns - 1, itself = graph.heardColumn && ! heard && i % columns == i / columns;
         const auto colour = heard ? theme::text : accent;
         const auto v = p->get();
         g.setColour (theme::raised);
@@ -296,7 +297,7 @@ void GraphView::mouseUp (const juce::MouseEvent& e)
     if (graph.type == Graph::Type::matrix && handle >= 0 && e.getDistanceFromDragStart() <= 4)
     {
         auto& p = module.param (graph.cells[handle]);
-        const auto heard = handle % juce::jmax (1, graph.columnNames.size()) == graph.columnNames.size() - 1;
+        const auto heard = graph.heardColumn && handle % juce::jmax (1, graph.columnNames.size()) == graph.columnNames.size() - 1;
         p.set (p.get() > 0.0f ? 0.0f : heard ? 1.0f : 0.3f);
     }
     if (graph.springsBack) for (auto* p : dragged()) p->reset();

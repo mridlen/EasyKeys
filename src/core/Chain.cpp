@@ -21,6 +21,7 @@
 #include "../instruments/MorphLeadModule.h"
 #include "../instruments/HyperSynthModule.h"
 #include "../instruments/PatchSynthModule.h"
+#include "../instruments/PinSynthModule.h"
 #include "../instruments/PipeOrganModule.h"
 #include "../effects/Arpeggiator.h"
 
@@ -55,6 +56,7 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<HyperSynthModule>());
         instruments.push_back (std::make_unique<PatchSynthModule>());
         instruments.push_back (std::make_unique<PipeOrganModule>());
+        instruments.push_back (std::make_unique<PinSynthModule>());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -131,6 +133,7 @@ MorphLeadModule& Chain::morphLead() const noexcept { return static_cast<MorphLea
 HyperSynthModule& Chain::hyperSynth() const noexcept { return static_cast<HyperSynthModule&> (*instruments[17]); }
 PatchSynthModule& Chain::patchSynth() const noexcept { return static_cast<PatchSynthModule&> (*instruments[18]); }
 PipeOrganModule& Chain::pipeOrgan() const noexcept { return static_cast<PipeOrganModule&> (*instruments[19]); }
+PinSynthModule& Chain::pinSynth() const noexcept { return static_cast<PinSynthModule&> (*instruments[20]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 Module* Chain::instrumentWithId (const juce::String& id) const
