@@ -3700,7 +3700,7 @@ int main (int argc, char** argv)
         c.use (pn);
         check (&c.instrument() == &pn && pn.info.isInstrument, "an instrument of its own");
         check (pn.findParam (PinSynthModule::pinId (PinSynthModule::spring, PinSynthModule::filterIn)) != nullptr
-               && pn.params().size() > (size_t) (PinSynthModule::numRows * PinSynthModule::numColumns), "a pin for every source into every destination");
+               && pn.params().size() > (size_t) PinSynthModule::numRows * (size_t) PinSynthModule::numColumns, "a pin for every source into every destination");
         using PN = PinSynthModule;
         const auto pinned = [&] (Module::Settings more) { pn.apply (more); };
         const auto unwired = Module::Settings { { "osc1RampToFilter", 0 }, { "osc2SquareToFilter", 0 }, { "filterToEnvelope", 0 }, { "envelopeToOut1", 0 },
