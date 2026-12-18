@@ -5124,10 +5124,12 @@ int main (int argc, char** argv)
         }
         const auto sineOf = [&] { for (const auto& d : list->instruments()) if (d.name == "Sine") return d; return juce::PluginDescription(); };
         check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == first, "the first folder goes first");
+        const auto looked = PluginList::looks.load();
         list->setFolders ({ second.getFullPathName(), first.getFullPathName() });
-        const auto from = juce::Time::getMillisecondCounter();
         until ([&] { return ! list->isScanning(); });
-        check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == second && juce::Time::getMillisecondCounter() - from < 2500, "in the order of the player, and what is known isn't looked at again");
+        // Counted rather than timed: a busy build machine can be slow at merely walking the folders
+        check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == second && PluginList::looks.load() == looked,
+               "in the order of the player, and what is known isn't looked at again: " + juce::String (PluginList::looks.load() - looked) + " looked at");
         {
             PluginList again; // as the program finds it when it is started
             check (again.folders() == list->folders() && again.files().size() == 7 && again.instruments().size() == 3, "all of it is remembered");
