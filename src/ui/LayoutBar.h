@@ -35,13 +35,14 @@ public:
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
-    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override; // right-click also offers the layout menu
     void mouseDoubleClick (const juce::MouseEvent&) override;
 
 private:
     static constexpr int firstTab = 240 + 6 + 54 + 4 + 54 + 10, tempoWidth = 84 + 4 + 50 + 6;
     juce::Rectangle<int> tab (int i) const;
     int tabAt (juce::Point<int>) const;
+    void showLayoutMenu (juce::Rectangle<int> screenArea); // Rename, Move, Delete for the current layout
     void act (Action a) { if (onAction) onAction (a); }
 
     Song& song;

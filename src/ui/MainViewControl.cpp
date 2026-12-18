@@ -1,0 +1,583 @@
+// What another program can do, through the control server (app/ControlServer). Each command does what the player
+// would do with the same buttons, so the song shows that it has changed and is saved as usual. Layouts, parts and
+// effects are numbered from 1, as on the screen.
+
+#include "MainView.h"
+#include "../effects/Arpeggiator.h"
+
+namespace ek
+{
+
+namespace
+{
+    using Obj = juce::DynamicObject::Ptr;
+    Obj object() { return new juce::DynamicObject(); }
+    juce::var done (Obj o = object()) { o->setProperty ("ok", true); return juce::var (o.get()); }
+    juce::var failed (const juce::String& why)
+    {
+        auto o = object();
+        o->setProperty ("ok", false);
+        o->setProperty ("error", why);
+        return juce::var (o.get());
+    }
+    bool has (const juce::var& r, const char* name) { return r.hasProperty (name) && ! r[name].isVoid(); }
+    juce::String text (const juce::var& r, const char* name) { return has (r, name) ? r[name].toString().trim() : juce::String(); }
+    bool flag (const juce::var& r, const char* name) { return has (r, name) && (bool) r[name]; }
+
+    juce::var describe (const Param& p)
+    {
+        auto o = object();
+        o->setProperty ("id", p.spec.id);
+        o->setProperty ("name", p.spec.name);
+        o->setProperty ("text", p.text());
+        o->setProperty ("normalised", p.get());
+        if (p.spec.kind == Param::Kind::continuous)
+        {
+            o->setProperty ("kind", "number");
+            o->setProperty ("value", p.natural());
+            o->setProperty ("min", p.spec.toNatural (0.0f));
+            o->setProperty ("max", p.spec.toNatural (1.0f));
+        }
+        else if (p.spec.kind == Param::Kind::toggle && p.spec.steps == 2)
+        {
+            o->setProperty ("kind", "switch");
+            o->setProperty ("value", p.isOn());
+        }
+        else
+        {
+            o->setProperty ("kind", "choice");
+            o->setProperty ("value", p.choiceIndex());
+            juce::Array<juce::var> choices;
+            for (int i = 0; i < p.spec.steps; ++i) choices.add (p.spec.toText ((float) i / (float) juce::jmax (1, p.spec.steps - 1)));
+            o->setProperty ("choices", choices);
+        }
+        return juce::var (o.get());
+    }
+
+    /** Sets it from what was asked: a number in the units on the panel (a choice counts from 0), a choice's
+        name, true or false for a switch, or "normalised" from 0 to 1. */
+    juce::String setParam (Param& p, const juce::var& r)
+    {
+        const auto steps = juce::jmax (1, p.spec.steps - 1);
+        float to = 0.0f;
+        if (has (r, "normalised")) to = (float) (double) r["normalised"];
+        else if (! has (r, "value")) return "Say what to set it to, with \"value\"";
+        else if (const auto& v = r["value"]; p.spec.kind != Param::Kind::continuous)
+        {
+            if (v.isBool()) to = (bool) v ? 1.0f : 0.0f;
+            else if (v.isString() && ! v.toString().containsOnly ("-0123456789."))
+            {
+                const auto wanted = v.toString().trim();
+                int found = -1;
+                for (int i = 0; i <= steps && found < 0; ++i)
+                    if (p.spec.toText ((float) i / (float) steps).equalsIgnoreCase (wanted)) found = i;
+                if (found < 0 && p.spec.steps == 2 && (wanted.equalsIgnoreCase ("on") || wanted.equalsIgnoreCase ("off"))) found = wanted.equalsIgnoreCase ("on") ? 1 : 0;
+                if (found < 0) return "\"" + wanted + "\" is not one of the choices of " + p.spec.name;
+                to = (float) found / (float) steps;
+            }
+            else to = (float) juce::jlimit (0, steps, (int) std::round ((double) v)) / (float) steps;
+        }
+        else
+        {
+            if (! (v.isDouble() || v.isInt() || v.isInt64() || (v.isString() && v.toString().containsOnly ("-0123456789. "))))
+                return "\"value\" must be a number for " + p.spec.name;
+            const auto value = (float) (double) v;
+            float lo = 0.0f, hi = 1.0f; // as Module::apply does: the panel's units back to where they are
+            for (int i = 0; i < 24; ++i) { const auto mid = 0.5f * (lo + hi); (p.spec.toNatural (mid) < value ? lo : hi) = mid; }
+            to = value <= p.spec.toNatural (0.0f) ? 0.0f : hi;
+        }
+        p.beginChangeGesture();
+        p.set (to);
+        p.endChangeGesture();
+        return {};
+    }
+
+    const char* const help[] {
+        "status: the song, its layouts and the parts of the one playing",
+        "instruments: what can be played",
+        "sounds {instrument?, search?, limit?}: the list of sounds",
+        "play-sound {name, category?, part?}: as clicking it in the list",
+        "play-instrument {name, part?}: with the sound it last had",
+        "modules {part?}: the part's instrument, arpeggiator and effects",
+        "params {part?, module?}: settings of a module: \"instrument\" (the default), \"arpeggiator\", an effect's position or id, "
+            "\"part\" (its keys, level, pan...), \"song\" (tempo, click, volume) or \"layout\" (its level)",
+        "set {part?, module?, param, value | normalised}: value in the units shown; a choice by name or number from 0; true/false for a switch",
+        "switch {part?, module, on}: switches an effect or the arpeggiator on or off",
+        "effect-types: the effects there are",
+        "add-effect {part?, type, position?}, remove-effect {part?, position}, move-effect {part?, from, to}",
+        "presets {part?, module?}, load-preset {part?, module?, name}, save-preset {part?, module?, name, replace?}",
+        "save-sound {part?, name, replace?}, save-keysplit {name, replace?}",
+        "select-part {part}, add-part {where: layer | left | right}, remove-part {part}",
+        "select-layout {layout}, add-layout {copy?}, rename-layout {layout?, name}, move-layout {layout?, to}, remove-layout {layout?}",
+        "songs, open-song {name, discard?}, new-song {discard?}, save-song {name?, replace?}",
+    };
+}
+
+juce::var MainView::control (const juce::var& r)
+{
+    const auto what = text (r, "do");
+    const auto layoutAt = [&] (Layout*& l) -> juce::String
+    {
+        l = &song.current();
+        if (! has (r, "layout")) return {};
+        const auto i = (int) r["layout"] - 1;
+        if (! juce::isPositiveAndBelow (i, (int) song.layouts().size())) return "There is no layout " + r["layout"].toString();
+        l = song.layouts()[(size_t) i];
+        return {};
+    };
+    // The part asked for becomes the one being worked on, as clicking its tab would
+    const auto choosePart = [&]() -> juce::String
+    {
+        if (! has (r, "part")) { if (input != nullptr) select (*part); return {}; }
+        const auto& parts = keysplit().parts();
+        const auto i = (int) r["part"] - 1;
+        if (! juce::isPositiveAndBelow (i, (int) parts.size())) return "There is no part " + r["part"].toString() + " in this layout";
+        if (part != parts[(size_t) i] || input != nullptr) select (*parts[(size_t) i]);
+        return {};
+    };
+    struct Target { Module* module = nullptr; std::vector<Param*> params; juce::String name, error; };
+    const auto target = [&]() -> Target
+    {
+        Target t;
+        if (t.error = choosePart(); t.error.isNotEmpty()) return t;
+        auto& chain = part->chain;
+        const auto which = r["module"];
+        const auto name = which.toString().trim();
+        if (which.isVoid() || name.equalsIgnoreCase ("instrument")) t.module = &chain.instrument();
+        else if (name.equalsIgnoreCase ("arpeggiator")) t.module = chain.arpeggiator();
+        else if (name.equalsIgnoreCase ("part")) t.module = part;
+        else if (name.equalsIgnoreCase ("song"))
+        {
+            t.params = { &song.tempo, &song.beatsInBar, &song.click, &song.clickLevel, &song.level, &song.keysLevel };
+            t.name = "Song";
+            return t;
+        }
+        else if (name.equalsIgnoreCase ("layout"))
+        {
+            t.params = { &song.current().level };
+            t.name = song.current().name;
+            return t;
+        }
+        else if (which.isInt() || which.isDouble() || name.containsOnly ("0123456789"))
+        {
+            const auto i = (int) which - 1;
+            if (! juce::isPositiveAndBelow (i, chain.numEffects())) { t.error = "There is no effect " + name; return t; }
+            t.module = &chain.effectAt (i);
+        }
+        else
+            for (int i = 0; i < chain.numEffects() && t.module == nullptr; ++i)
+                if (chain.effectAt (i).info.id.equalsIgnoreCase (name)) t.module = &chain.effectAt (i);
+        if (t.module == nullptr) { t.error = "There is no \"" + name + "\" in this part"; return t; }
+        t.params = t.module->params();
+        for (auto* p : t.module->extraParams()) t.params.push_back (p);
+        t.name = t.module == part ? juce::String ("Part") : t.module->displayName();
+        return t;
+    };
+    const auto changed = [this] (bool rebuild = false)
+    {
+        if (rebuild && input == nullptr) { strip = nullptr; select (*part); }
+        refreshNames();
+        layouts.update();
+        layouts.setEdited (isEdited());
+    };
+    const auto mayReplace = [&] (bool exists) -> juce::String
+    {
+        return exists && ! flag (r, "replace") ? "There is one of that name already: send \"replace\": true to save over it" : juce::String();
+    };
+    const auto mayLeave = [&]() -> juce::String
+    {
+        return isEdited() && ! flag (r, "discard") ? "This song has changes that are not saved: save-song first, or send \"discard\": true" : juce::String();
+    };
+
+    if (what.isEmpty() || what == "help")
+    {
+        juce::Array<juce::var> lines;
+        for (auto* h : help) lines.add (h);
+        auto o = object();
+        o->setProperty ("commands", lines);
+        return done (o);
+    }
+
+    if (what == "status")
+    {
+        auto o = object();
+        o->setProperty ("song", song.name);
+        o->setProperty ("edited", isEdited());
+        o->setProperty ("tempo", song.tempo.natural());
+        juce::Array<juce::var> layoutList, partList;
+        for (int i = 0; i < (int) song.layouts().size(); ++i)
+        {
+            auto l = object();
+            l->setProperty ("layout", i + 1);
+            l->setProperty ("name", song.layouts()[(size_t) i]->name);
+            l->setProperty ("playing", song.layouts()[(size_t) i] == &song.current());
+            layoutList.add (juce::var (l.get()));
+        }
+        const auto& parts = keysplit().parts();
+        for (int i = 0; i < (int) parts.size(); ++i)
+        {
+            auto* p = parts[(size_t) i];
+            auto o2 = object();
+            o2->setProperty ("part", i + 1);
+            o2->setProperty ("sound", p->soundName);
+            o2->setProperty ("category", p->soundCategory);
+            o2->setProperty ("instrument", p->chain.instrument().displayName());
+            o2->setProperty ("lowKey", p->lowKey());
+            o2->setProperty ("highKey", p->highKey());
+            o2->setProperty ("keyboard", p->keyboard());
+            o2->setProperty ("channel", p->channel());
+            o2->setProperty ("edited", p->isEdited());
+            o2->setProperty ("selected", p == part);
+            partList.add (juce::var (o2.get()));
+        }
+        o->setProperty ("layouts", layoutList);
+        o->setProperty ("keysplit", keysplit().name);
+        o->setProperty ("parts", partList);
+        return done (o);
+    }
+
+    if (what == "instruments")
+    {
+        juce::Array<juce::var> list;
+        for (const auto& name : library.instruments())
+        {
+            auto o = object();
+            o->setProperty ("name", name);
+            o->setProperty ("group", library.groupOf (name));
+            list.add (juce::var (o.get()));
+        }
+        auto o = object();
+        o->setProperty ("instruments", list);
+        return done (o);
+    }
+
+    if (what == "sounds")
+    {
+        const auto instrument = text (r, "instrument");
+        const auto words = juce::StringArray::fromTokens (text (r, "search"), true);
+        const auto limit = has (r, "limit") ? juce::jmax (1, (int) r["limit"]) : 500;
+        juce::Array<juce::var> list;
+        int found = 0;
+        for (const auto& e : library.entries())
+        {
+            if (instrument.isNotEmpty() && ! e.instrument.equalsIgnoreCase (instrument)) continue;
+            const auto all = e.name + " " + e.category;
+            if (! std::all_of (words.begin(), words.end(), [&] (const juce::String& w) { return all.containsIgnoreCase (w); })) continue;
+            if (++found > limit) continue;
+            auto o = object();
+            o->setProperty ("name", e.name);
+            o->setProperty ("category", e.category);
+            o->setProperty ("instrument", e.isKeysplit ? juce::String ("keysplit") : e.instrument);
+            list.add (juce::var (o.get()));
+        }
+        auto o = object();
+        o->setProperty ("sounds", list);
+        o->setProperty ("found", found);
+        return done (o);
+    }
+
+    if (what == "play-sound")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        const auto name = text (r, "name"), category = text (r, "category");
+        auto i = category.isNotEmpty() ? library.indexOf (name, category) : -1;
+        for (int k = 0; i < 0 && k < (int) library.entries().size(); ++k)
+            if (library.entries()[(size_t) k].name.equalsIgnoreCase (name)
+                && (category.isEmpty() || library.entries()[(size_t) k].category.equalsIgnoreCase (category))) i = k;
+        if (i < 0) return failed ("There is no sound \"" + name + "\"" + (category.isEmpty() ? juce::String() : " in \"" + category + "\""));
+        loadSound (i);
+        changed();
+        auto o = object();
+        o->setProperty ("sound", part->soundName);
+        o->setProperty ("category", part->soundCategory);
+        return done (o);
+    }
+
+    if (what == "play-instrument")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        const auto name = text (r, "name");
+        const auto i = library.instruments().indexOf (name, true);
+        if (i < 0) return failed ("There is no instrument \"" + name + "\": see instruments");
+        playInstrument (library.instruments()[i]);
+        changed();
+        auto o = object();
+        o->setProperty ("sound", part->soundName);
+        return done (o);
+    }
+
+    if (what == "modules")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        auto& chain = part->chain;
+        const auto entry = [] (const Module& m, const juce::String& as)
+        {
+            auto o = object();
+            o->setProperty ("module", as);
+            o->setProperty ("id", m.info.id);
+            o->setProperty ("name", m.displayName());
+            o->setProperty ("on", m.enabled.load());
+            return juce::var (o.get());
+        };
+        juce::Array<juce::var> list;
+        list.add (entry (chain.instrument(), "instrument"));
+        if (auto* arp = chain.arpeggiator()) list.add (entry (*arp, "arpeggiator"));
+        for (int i = 0; i < chain.numEffects(); ++i) list.add (entry (chain.effectAt (i), juce::String (i + 1)));
+        auto o = object();
+        o->setProperty ("modules", list);
+        return done (o);
+    }
+
+    if (what == "params" || what == "set")
+    {
+        const auto t = target();
+        if (t.error.isNotEmpty()) return failed (t.error);
+        if (what == "params")
+        {
+            juce::Array<juce::var> list;
+            for (auto* p : t.params) list.add (describe (*p));
+            auto o = object();
+            o->setProperty ("module", t.name);
+            o->setProperty ("params", list);
+            return done (o);
+        }
+        const auto id = text (r, "param");
+        const auto p = std::find_if (t.params.begin(), t.params.end(), [&] (Param* q) { return q->spec.id == id; });
+        if (p == t.params.end()) return failed (t.name + " has no setting \"" + id + "\": see params");
+        if (const auto e = setParam (**p, r); e.isNotEmpty()) return failed (e);
+        if (t.module == part) splitView.update (part);
+        changed();
+        auto o = object();
+        o->setProperty ("param", describe (**p));
+        return done (o);
+    }
+
+    if (what == "switch")
+    {
+        const auto t = target();
+        if (t.error.isNotEmpty()) return failed (t.error);
+        if (t.module == nullptr || t.module == part || t.module == &part->chain.instrument()) return failed ("Only an effect or the arpeggiator switches on and off");
+        t.module->enabled = flag (r, "on");
+        changed (true);
+        return done();
+    }
+
+    if (what == "effect-types")
+    {
+        juce::Array<juce::var> list;
+        for (const auto& info : Chain::effectTypes())
+        {
+            auto o = object();
+            o->setProperty ("type", info.id);
+            o->setProperty ("name", info.name);
+            list.add (juce::var (o.get()));
+        }
+        auto o = object();
+        o->setProperty ("effects", list);
+        return done (o);
+    }
+
+    if (what == "add-effect" || what == "remove-effect" || what == "move-effect")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        auto& chain = part->chain;
+        const auto n = chain.numEffects();
+        if (what == "add-effect")
+        {
+            const auto type = text (r, "type");
+            const auto& types = Chain::effectTypes();
+            if (std::none_of (types.begin(), types.end(), [&] (const ModuleInfo& i) { return i.id == type; })) return failed ("There is no effect \"" + type + "\": see effect-types");
+            const auto at = has (r, "position") ? juce::jlimit (0, n, (int) r["position"] - 1) : n;
+            if (chain.addEffect (type, at) == nullptr) return failed ("There is no room for another effect");
+        }
+        else if (what == "remove-effect")
+        {
+            const auto at = (int) r["position"] - 1;
+            if (! juce::isPositiveAndBelow (at, n)) return failed ("There is no effect " + r["position"].toString());
+            chain.removeEffect (at);
+        }
+        else
+        {
+            const auto from = (int) r["from"] - 1, to = (int) r["to"] - 1;
+            if (! juce::isPositiveAndBelow (from, n) || ! juce::isPositiveAndBelow (to, n)) return failed ("Give \"from\" and \"to\", from 1 to " + juce::String (n));
+            chain.moveEffect (from, to);
+        }
+        changed (true);
+        return done();
+    }
+
+    if (what == "presets" || what == "load-preset" || what == "save-preset")
+    {
+        const auto t = target();
+        if (t.error.isNotEmpty()) return failed (t.error);
+        if (t.module == nullptr || t.module == part) return failed ("Presets are for an instrument or an effect");
+        const auto name = text (r, "name");
+        if (what == "presets")
+        {
+            juce::Array<juce::var> list;
+            for (const auto& p : library.presetsOf (t.module->info.id)) list.add (p);
+            auto o = object();
+            o->setProperty ("presets", list);
+            return done (o);
+        }
+        if (what == "load-preset")
+        {
+            if (! loadPreset (*t.module, name)) return failed ("There is no preset \"" + name + "\" for " + t.name);
+        }
+        else
+        {
+            if (const auto e = mayReplace (library.presetExists (name, t.module->info.id)); e.isNotEmpty()) return failed (e);
+            if (const auto e = savePreset (*t.module, name); e.failed()) return failed (e.getErrorMessage());
+        }
+        changed();
+        return done();
+    }
+
+    if (what == "save-sound" || what == "save-keysplit")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        const auto name = text (r, "name");
+        const auto isKeysplit = what == "save-keysplit";
+        const auto isOpen = isKeysplit ? keysplit().name == name : part->soundCategory == PatchLibrary::userCategory && part->soundName == name;
+        if (const auto e = mayReplace (! isOpen && library.exists (name, isKeysplit)); e.isNotEmpty()) return failed (e);
+        const auto saved = isKeysplit ? library.save (name, keysplit()) : library.save (name, part->chain);
+        if (saved.failed()) return failed (saved.getErrorMessage());
+        if (isKeysplit) keysplit().name = name;
+        else
+        {
+            part->soundName = name;
+            part->soundCategory = PatchLibrary::userCategory;
+            part->markClean();
+        }
+        browser.refresh();
+        changed();
+        return done();
+    }
+
+    if (what == "select-part")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        changed();
+        return done();
+    }
+
+    if (what == "add-part")
+    {
+        const auto where = text (r, "where").toLowerCase();
+        const auto kind = where == "left" ? PartTabs::NewPart::left : where == "right" ? PartTabs::NewPart::right : PartTabs::NewPart::layer;
+        if (where.isNotEmpty() && where != "left" && where != "right" && where != "layer") return failed ("\"where\" is layer, left or right");
+        if (input != nullptr) select (*part);
+        auto* p = addPart (kind);
+        if (p == nullptr) return failed ("There is no room for another sound");
+        changed();
+        auto o = object();
+        const auto& parts = keysplit().parts();
+        o->setProperty ("part", (int) (std::find (parts.begin(), parts.end(), p) - parts.begin()) + 1);
+        return done (o);
+    }
+
+    if (what == "remove-part")
+    {
+        if (! has (r, "part")) return failed ("Say which part, from 1");
+        if (keysplit().parts().size() < 2) return failed ("The last part stays");
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        auto* gone = part;
+        keysplit().removePart (*gone);
+        partsChanged (*keysplit().parts().front());
+        changed();
+        return done();
+    }
+
+    if (what == "select-layout" || what == "rename-layout" || what == "move-layout" || what == "remove-layout")
+    {
+        Layout* l = nullptr;
+        if (const auto e = layoutAt (l); e.isNotEmpty()) return failed (e);
+        if (what == "select-layout") selectLayout (song.indexOf (*l));
+        else if (what == "rename-layout")
+        {
+            const auto name = text (r, "name");
+            if (name.isEmpty()) return failed ("Give it a name");
+            l->name = name;
+        }
+        else if (what == "move-layout")
+        {
+            const auto to = (int) r["to"] - 1;
+            if (! juce::isPositiveAndBelow (to, (int) song.layouts().size())) return failed ("\"to\" is from 1 to " + juce::String ((int) song.layouts().size()));
+            song.moveLayout (*l, to);
+        }
+        else
+        {
+            if (song.layouts().size() < 2) return failed ("The last layout stays");
+            song.removeLayout (*l);
+            leaveInput();
+            layoutsChanged();
+        }
+        changed();
+        return done();
+    }
+
+    if (what == "add-layout")
+    {
+        if ((int) song.layouts().size() >= Song::maxLayouts) return failed ("A song has at most " + juce::String (Song::maxLayouts) + " layouts");
+        auto* l = addLayout (flag (r, "copy"));
+        if (l == nullptr) return failed ("There is no room for another layout");
+        changed();
+        auto o = object();
+        o->setProperty ("layout", song.indexOf (*l) + 1);
+        return done (o);
+    }
+
+    if (what == "songs")
+    {
+        juce::Array<juce::var> list;
+        for (const auto& name : songs.names()) list.add (name);
+        auto o = object();
+        o->setProperty ("songs", list);
+        return done (o);
+    }
+
+    if (what == "open-song" || what == "new-song")
+    {
+        if (const auto e = mayLeave(); e.isNotEmpty()) return failed (e);
+        const auto name = what == "new-song" ? juce::String() : text (r, "name");
+        if (what == "open-song" && ! songs.names().contains (name)) return failed ("There is no song \"" + name + "\": see songs");
+        if (sets.isRunning()) return failed ("A set list is playing: leave it first");
+        openSong (name);
+        if (what == "open-song" && song.name != name) return failed ("\"" + name + "\" could not be read");
+        changed();
+        return done();
+    }
+
+    if (what == "save-song")
+    {
+        const auto name = has (r, "name") ? text (r, "name") : song.name;
+        if (name.isEmpty()) return failed ("This song has no name yet: give one");
+        if (const auto e = mayReplace (name != song.name && songs.exists (name)); e.isNotEmpty()) return failed (e);
+        if (const auto saved = songs.save (name, song); saved.failed()) return failed (saved.getErrorMessage());
+        cleanSong = song.saveState()->toString();
+        changed();
+        return done();
+    }
+
+    return failed ("There is no command \"" + what + "\": send {\"do\": \"help\"}");
+}
+
+juce::Result MainView::allowControl (bool on)
+{
+    if (host.isPlugin()) return juce::Result::fail ("Only the EasyKeys program can be controlled by other programs");
+    auto result = juce::Result::ok();
+    if (! on) controlServer = nullptr;
+    else if (controlServer == nullptr)
+    {
+        juce::Component::SafePointer<MainView> self (this);
+        controlServer = std::make_unique<ControlServer> (ControlServer::defaultInfoFile(), [self] (const juce::var& request)
+        {
+            return self != nullptr ? self->control (request) : failed ("EasyKeys is closing");
+        });
+        if (result = controlServer->start(); result.failed()) controlServer = nullptr;
+    }
+    if (settings != nullptr) settings->setValue ("controlAllowed", controlServer != nullptr);
+    return result;
+}
+
+} // namespace ek

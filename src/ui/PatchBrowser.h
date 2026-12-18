@@ -19,6 +19,7 @@ public:
     std::function<void()> onImport; // made for other instruments
     std::function<void()> onPlugins; // to choose one
     std::function<void()> onDownload; // recordings of real instruments
+    std::function<void()> onBankRemoved; // an imported bank was deleted, so indexes have moved
     std::function<void()> onDone; // typing is finished, keys can play notes again
 
     void refresh();
@@ -37,6 +38,7 @@ private:
     juce::Component* refreshComponentForRow (int, bool, juce::Component*) override;
     juce::String getNameForRow (int) override;
     void rowClicked (int);
+    void headingMenu (int); // right-click or long press: Delete for an imported bank
     void scrollToCurrent();
 
     class RowView;
@@ -48,6 +50,7 @@ private:
     juce::String shownPlugin; // in the menu, as it is being played
     juce::TextEditor search;
     juce::ListBox list;
+    juce::TooltipWindow tooltips { nullptr, 500 };
     std::vector<Row> rows;
     juce::String openCategory;
     int current = -1;

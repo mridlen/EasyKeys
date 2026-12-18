@@ -7,7 +7,7 @@ namespace ek
 class ModulePanel::SectionView final : public juce::Component
 {
 public:
-    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), accent (m.info.accent)
+    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix), accent (m.info.accent)
     {
         if (s.graph.type != Graph::Type::none)
         {
@@ -85,6 +85,7 @@ public:
     const juce::String title;
     const float weight;
     std::unique_ptr<juce::Component> graph;
+    const bool isMatrix; // may take the whole page, when it has it to itself
 
 private:
     using Line = std::vector<std::unique_ptr<juce::Component>>;
@@ -230,7 +231,9 @@ void ModulePanel::resized()
         graphRows += hasGraph;
         used += h;
     }
-    const auto spare = graphRows > 0 ? juce::jlimit (50, 260, (area.getHeight() - used) / graphRows) : 0;
+    // A matrix alone on its page has all of it, so that its cells are big enough to touch
+    const auto alone = rows.size() == 1 && std::any_of (rows[0].begin(), rows[0].end(), [] (auto& s) { return s->isMatrix; });
+    const auto spare = graphRows > 0 ? juce::jlimit (50, alone ? juce::jmax (260, area.getHeight()) : 260, (area.getHeight() - used) / graphRows) : 0;
 
     for (size_t i = 0; i < rows.size(); ++i)
     {

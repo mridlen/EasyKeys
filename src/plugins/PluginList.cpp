@@ -186,6 +186,7 @@ PluginList::File PluginList::look (const juce::String& format, const juce::Strin
     }
     triggerAsyncUpdate();
 
+    ++looks;
     File f { format, path, changed, {} };
     const auto request = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-scan", ".txt", false), answer = request.withFileExtension ("xml");
     const juce::ScopeGuard tidy { [&] { for (auto* e : { "txt", "xml", "part" }) request.withFileExtension (e).deleteFile(); } };

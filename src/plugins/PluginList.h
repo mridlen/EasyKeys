@@ -45,6 +45,7 @@ public:
     static juce::String identify (const juce::PluginDescription& d) { return d.createIdentifierString(); }
 
     static int patience; // seconds for each file
+    static inline std::atomic<int> looks { 0 }; // files opened to see what is in them, so far: for tests
 
 private:
     void run() override;

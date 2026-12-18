@@ -40,6 +40,11 @@
 #include "instruments/MorphLeadModule.h"
 #include "instruments/HyperSynthModule.h"
 #include "instruments/PatchSynthModule.h"
+#include "instruments/PinSynthModule.h"
+#include "app/ControlServer.h"
+#if ! JUCE_WINDOWS
+ #include <sys/stat.h>
+#endif
 #include "instruments/PipeOrganModule.h"
 #include "ui/PlayerPanel.h"
 #include "instruments/PlayerModule.h"
@@ -406,6 +411,15 @@ static void testPresetImport (const juce::File& where)
         const auto r = render (c, 0.5, 1.0);
         check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
         check (lib.importPresets (K::prophet5, { save ("Test Brass.mid", block (midiFile ({ prophet (p5, 0), prophet (p5, 1) }))) }) == first, "the same from a MIDI file is the same bank");
+
+        // A bank can be deleted from the list, and nothing else goes with it
+        const auto doomed = lib.importPresets (K::prophet5, { save ("To Delete.syx", block (both)) });
+        check (doomed >= 0 && lib.entries()[(size_t) doomed].category == "To Delete", "another bank, of the same sounds");
+        const auto file = lib.bankFile ("To Delete");
+        check (file.existsAsFile() && lib.bankFile (PatchLibrary::userCategory) == juce::File(), "an imported bank knows its file");
+        check (lib.removeBank ("To Delete") && ! file.exists() && lib.indexOf ("Fifth Brass", "To Delete") < 0 && lib.indexOf ("Fifth Brass", "Test Brass") >= 0,
+               "an imported bank can be deleted, and only it goes");
+        check (! lib.removeBank ("Patch Synth leads") && lib.indexOf ("Vibrato Lead", "Patch Synth leads") >= 0, "factory sounds can't be");
     }
 
     // Nord Lead: oscillator 2 synced and swept by the mod envelope, the cutoff moved by how hard a key is struck
@@ -748,7 +762,7 @@ int main (int argc, char** argv)
         EASYKEYS_COST (ObxfModule) EASYKEYS_COST (FmModule) EASYKEYS_COST (OrganModule) EASYKEYS_COST (LadderModule) EASYKEYS_COST (ClavModule)
         EASYKEYS_COST (SupersawModule) EASYKEYS_COST (BassLineModule) EASYKEYS_COST (MonoSynthModule) EASYKEYS_COST (VintagePolyModule)
         EASYKEYS_COST (FmMatrixModule) EASYKEYS_COST (GrandPolyModule) EASYKEYS_COST (MorphLeadModule) EASYKEYS_COST (HyperSynthModule)
-        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
+        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PinSynthModule) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
         EASYKEYS_COST (SamplerModule) EASYKEYS_COST (PlayerModule) EASYKEYS_COST (Arpeggiator)
         cost ("PluginModule", [] { return std::make_unique<PluginModule>(); });
         cost ("drive", [] { return std::unique_ptr<juce::AudioProcessor> (createDrive().release()); });
@@ -1166,6 +1180,7 @@ int main (int argc, char** argv)
         for (int p = 0; p < 3; ++p) { view.show (c.morphLead(), p); save ("morph" + juce::String (p)); }
         for (int p = 0; p < 5; ++p) { view.show (c.hyperSynth(), p); save ("hyper" + juce::String (p)); }
         for (int p = 0; p < 4; ++p) { view.show (c.patchSynth(), p); save ("patch" + juce::String (p)); }
+        for (int p = 0; p < 3; ++p) { view.show (c.pinSynth(), p); save ("pin" + juce::String (p)); }
         for (int p = 0; p < 5; ++p) { view.show (c.pipeOrgan(), p); save ("pipe" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
         view.setSize (800, 600); view.show (c.wave()); save ("wave-small"); view.show (c.wave(), 1); save ("wave1-small"); view.setSize (1280, 800);
@@ -3680,6 +3695,127 @@ int main (int argc, char** argv)
             std::cout << "patch synth, six notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
 
+        section ("pin synth");
+        auto& pn = c.pinSynth();
+        c.use (pn);
+        check (&c.instrument() == &pn && pn.info.isInstrument, "an instrument of its own");
+        check (pn.findParam (PinSynthModule::pinId (PinSynthModule::spring, PinSynthModule::filterIn)) != nullptr
+               && pn.params().size() > (size_t) PinSynthModule::numRows * (size_t) PinSynthModule::numColumns, "a pin for every source into every destination");
+        using PN = PinSynthModule;
+        const auto pinned = [&] (Module::Settings more) { pn.apply (more); };
+        const auto unwired = Module::Settings { { "osc1RampToFilter", 0 }, { "osc2SquareToFilter", 0 }, { "filterToEnvelope", 0 }, { "envelopeToOut1", 0 },
+                                                { "envelopeToOut2", 0 }, { "trapezoidToCutoff", 0 } };
+        const auto with = [&] (Module::Settings more) { auto all = unwired; all.insert (all.end(), more.begin(), more.end()); return all; };
+        {
+            pinned ({});
+            const auto q = render (c, 0.5, 1.5);
+            check (q.peak > 0.05f && q.tail == 0.0f, "plays as it comes: " + juce::String (q.peak));
+            check (pn.pins().joinIntoString ("\n").contains ("Filter to Env (100%)"), "says what is pinned: " + pn.pins().joinIntoString (", "));
+            pinned (unwired);
+            check (render (c, 1.0, 1.0).peak < 1.0e-6f, "and nothing is heard with no pins");
+        }
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 24, 48, 76 })
+            {
+                pinned ({ { "osc2SquareToFilter", 0 }, { "cutoff", 18000 }, { "trapezoidToCutoff", 0 } });
+                const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                const auto right = partOf (x, hz (key), sr);
+                check (right > 0.02 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+            }
+        {
+            // The ring modulator: a sine times itself is an octave up
+            pinned (with ({ { "osc1SineToRingA", 1 }, { "osc1SineToRingB", 1 }, { "ringToEnvelope", 1 }, { "envelopeToOut1", 1 } }));
+            const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
+            check (partOf (x, hz (57) * 2, 48000) > 10 * partOf (x, hz (57), 48000), "the ring modulator squares a sine: an octave up");
+
+            // The filter sings with nothing going into it, at the key it follows
+            pinned (with ({ { "filterToOut1", 1 }, { "resonance", 1 }, { "keyFollow", 1 }, { "cutoff", 440 } })); // where it is at middle C
+            const auto sings = render (c, 2.0, 2.0, 48000, 256, { 60 });
+            const auto heard = pitchOf (std::vector<float> (sings.left.begin() + 48000, sings.left.end()), 48000);
+            check (sings.peak > 0.02f && heard > 300 && heard < 600, "the filter sings on its own: " + juce::String (sings.peak) + " at " + juce::String (heard) + " Hz");
+            pinned (with ({ { "filterToOut1", 1 }, { "resonance", 0.3f } }));
+            check (render (c, 1.0, 1.0).peak < 1.0e-3f, "but not below the top of Response");
+
+            // The stick moves a pitch, as far as its pin says
+            pinned (with ({ { "osc1SineToOut1", 1 }, { "stickXToPitch1", 0.5f }, { "stickX", 1 } }));
+            const auto bent = pitchOf (render (c, 1.0, 1.0, 48000, 256, { 57 }).left, 48000);
+            check (std::abs (bent / hz (57 + 9) - 1.0) < 0.03, "the stick bends the pitch: " + juce::String (bent));
+
+            // The spring alone, heard through its pin
+            pinned (with ({ { "osc1SineToSpring", 1 }, { "springToOut1", 1 } }));
+            check (render (c, 1.0, 1.0).peak > 0.01f, "the spring is a source on the board");
+        }
+        {
+            // The trapezoid starts again by itself while the key is down, and only once when Off is all the way
+            const auto bursts = [&] (float off)
+            {
+                pinned ({ { "trapHeld", 0 }, { "trapAttack", 2 }, { "trapOn", 20 }, { "trapDecay", 30 }, { "trapOff", off }, { "trapezoidToCutoff", 0 }, { "cutoff", 5000 } });
+                const auto x = render (c, 1.5, 1.6, 48000, 256, { 60 }).left;
+                int n = 0; bool loud = false;
+                for (size_t from = 0; from + 240 < 72000; from += 240)
+                {
+                    float m = 0; for (size_t k = from; k < from + 240; ++k) m = juce::jmax (m, std::abs (x[k]));
+                    if (! loud && m > 0.05f) ++n;
+                    loud = m > (loud ? 0.01f : 0.05f);
+                }
+                return n;
+            };
+            const auto again = bursts (100), once = bursts (10000);
+            check (again >= 6 && once == 1, "repeats by itself, or once: " + juce::String (again) + ", " + juce::String (once));
+        }
+        {
+            // A drone keeps sounding when let go, until it is switched off
+            pinned ({ { "drone", 1 } });
+            check (render (c, 0.3, 1.5).tail > 0.01f, "a drone goes on when let go");
+            const auto stopped = render (c, 0.3, 3.0, 48000, 256, { 48, 60 }, [&] (int b) { if (b == 300) pn.param ("drone").set (0); });
+            check (stopped.tail == 0.0f && ! pn.isBusy(), "and stops when Drone is switched off: " + juce::String (stopped.tail));
+            pn.apply ({});
+        }
+        for (int playing : { 0, 1, 2 })
+        {
+            pinned ({ { "mode", (float) playing } });
+            const auto q = render (c, 0.5, 1.5);
+            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+            const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
+            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        }
+        for (int k = 0; k < 80; ++k)
+        {
+            for (auto* p : pn.params()) p->set (k < 2 ? (float) k : rnd.nextFloat() < 0.75f && p->spec.id.contains ("To") ? 0.0f : rnd.nextFloat());
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k % 60, 50 + k % 40, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) pn.params()[(size_t) rnd.nextInt ((int) pn.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 9.0f, "stable however it is pinned: " + juce::String (q.peak));
+        }
+        count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.pin < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::pinName && library.load (i, c) && &c.instrument() == &pn, "loads " + e.name);
+            const auto& settings = pinSynthSounds()[(size_t) e.pin].settings;
+            for (size_t k = 0; k < settings.size(); ++k)
+            {
+                const auto& [id, value] = settings[k];
+                if (std::any_of (settings.begin() + (std::ptrdiff_t) k + 1, settings.end(), [&] (const auto& later) { return juce::String (later.first) == id; })) continue; // the last of one id is what counts
+                check (std::abs (pn.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (pn.param (id).natural()));
+            }
+            const auto isChords = pn.param ("mode").choiceIndex() == 0, isDrone = pn.param ("drone").isOn();
+            const auto one = render (c, 2.0, 8.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 8.0);
+            std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << ", tail " << one.tail << std::endl;
+            check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f, "level of " + e.name);
+            check (isDrone ? one.tail > 0.005f : one.tail < 1.0e-3f && four.tail < 1.0e-3f, e.name + (isDrone ? " goes on" : " stops"));
+        }
+        check (count == (int) pinSynthSounds().size() && count >= 20, "every sound is in the library");
+        {
+            library.load (library.indexOf ("Pinned Strings", "Pin Synth pads"), c);
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52 });
+            std::cout << "pin synth, four notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        }
+
         section ("pipe organ");
         auto& po = c.pipeOrgan();
         c.use (po);
@@ -4988,10 +5124,12 @@ int main (int argc, char** argv)
         }
         const auto sineOf = [&] { for (const auto& d : list->instruments()) if (d.name == "Sine") return d; return juce::PluginDescription(); };
         check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == first, "the first folder goes first");
+        const auto looked = PluginList::looks.load();
         list->setFolders ({ second.getFullPathName(), first.getFullPathName() });
-        const auto from = juce::Time::getMillisecondCounter();
         until ([&] { return ! list->isScanning(); });
-        check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == second && juce::Time::getMillisecondCounter() - from < 2500, "in the order of the player, and what is known isn't looked at again");
+        // Counted rather than timed: a busy build machine can be slow at merely walking the folders
+        check (juce::File (sineOf().fileOrIdentifier).getParentDirectory() == second && PluginList::looks.load() == looked,
+               "in the order of the player, and what is known isn't looked at again: " + juce::String (PluginList::looks.load() - looked) + " looked at");
         {
             PluginList again; // as the program finds it when it is started
             check (again.folders() == list->folders() && again.files().size() == 7 && again.instruments().size() == 3, "all of it is remembered");
@@ -5672,6 +5810,109 @@ int main (int argc, char** argv)
         split.removePart (*gone); view.select (a); wait();
         check (split.parts().size() == 1, "a sound can be removed with the mixer open");
         view.showScreen (MainView::Screen::sound);
+    }
+
+    section ("control by other programs");
+    {
+        const auto folder = temp.getChildFile ("control");
+        PatchLibrary lib (folder.getChildFile ("Sounds"));
+        Song song; AudioHost host (song); SongLibrary songs (folder.getChildFile ("Songs"));
+        MainView view (song, host, lib, songs, nullptr);
+        view.setSize (1280, 800);
+        const auto ask = [&] (const juce::String& json) { juce::var v; juce::JSON::parse (json, v); return view.control (v); };
+        const auto ok = [&] (const juce::String& json) { const auto r = ask (json); if (! (bool) r["ok"]) std::cout << "  " << json << ": " << r["error"].toString() << std::endl; return (bool) r["ok"]; };
+        check (! view.controlAllowed(), "off until the player allows it");
+
+        auto r = ask (R"({"do": "status"})");
+        check (r["ok"] && r["parts"].size() == 1 && r["layouts"].size() == 1, "says what is there");
+        check (ask (R"({"do": "help"})")["commands"].size() > 10 && ! ask (R"({"do": "fly"})")["ok"], "says what it can do, and refuses what it can't");
+        check (ok (R"({"do": "play-sound", "name": "Low Drone"})") && view.selectedPart().chain.instrument().info.id == "pin" && view.selectedPart().soundName == "Low Drone",
+               "plays a sound by its name");
+        check (ask (R"({"do": "sounds", "instrument": "Pin Synth"})")["found"] == juce::var ((int) pinSynthSounds().size()), "lists the sounds of an instrument");
+        check (ok (R"({"do": "set", "param": "cutoff", "value": 800})") && std::abs (view.selectedPart().chain.instrument().param ("cutoff").natural() - 800.0f) < 5.0f,
+               "sets a knob in the units on the panel");
+        check (ok (R"({"do": "set", "param": "mode", "value": "Legato"})") && view.selectedPart().chain.instrument().param ("mode").choiceIndex() == 2, "a choice by its name");
+        check (ok (R"({"do": "set", "param": "drone", "value": false})") && ! view.selectedPart().chain.instrument().param ("drone").isOn(), "a switch");
+        check (! ask (R"({"do": "set", "param": "nonsense", "value": 1})")["ok"] && ! ask (R"({"do": "set", "param": "cutoff", "value": "loud"})")["ok"], "nonsense is refused");
+        check (ok (R"({"do": "set", "module": "song", "param": "tempo", "value": 133})") && song.tempo.natural() == 133.0f, "the song's tempo");
+        check (ok (R"({"do": "set", "module": "part", "param": "low", "value": 36})") && view.selectedPart().lowKey() == 36, "a part's keys");
+        check (view.isEdited(), "the song shows that it has changed");
+
+        const auto effects = view.selectedPart().chain.numEffects();
+        check (ok (R"({"do": "add-effect", "type": "delay"})") && view.selectedPart().chain.numEffects() == effects + 1
+               && ask (R"({"do": "modules"})")["modules"].size() == effects + 3, "adds an effect");
+        {
+            const auto added = juce::String (effects + 1);
+            const auto first = ask ("{\"do\": \"params\", \"module\": " + added + "}")["params"][0]["id"].toString();
+            check (first.isNotEmpty() && ok ("{\"do\": \"set\", \"module\": " + added + ", \"param\": \"" + first + "\", \"normalised\": 0.25}")
+                   && std::abs (view.selectedPart().chain.effectAt (effects).param (first).get() - 0.25f) < 0.01f, "sets an effect's settings");
+        }
+        check (ok ("{\"do\": \"switch\", \"module\": " + juce::String (effects + 1) + ", \"on\": false}") && ! view.selectedPart().chain.effectAt (effects).enabled, "switches it off");
+        check (ok ("{\"do\": \"remove-effect\", \"position\": " + juce::String (effects + 1) + "}") && view.selectedPart().chain.numEffects() == effects, "and takes it out");
+
+        check (ok (R"({"do": "add-part", "where": "left"})") && song.current().keysplit.parts().size() == 2, "adds a part");
+        check (ok (R"({"do": "remove-part", "part": 1})") && song.current().keysplit.parts().size() == 1 && ! ask (R"({"do": "remove-part", "part": 1})")["ok"], "removes one, but not the last");
+        check (ok (R"({"do": "add-layout"})") && song.layouts().size() == 2 && &song.current() == song.layouts()[1], "adds a layout");
+        check (ok (R"({"do": "rename-layout", "name": "Chorus"})") && song.layouts()[1]->name == "Chorus", "renames it");
+        check (ok (R"({"do": "move-layout", "to": 1})") && song.layouts()[0]->name == "Chorus", "moves it");
+        check (ok (R"({"do": "select-layout", "layout": 2})") && &song.current() == song.layouts()[1], "selects one");
+        check (ok (R"({"do": "remove-layout", "layout": 1})") && song.layouts().size() == 1 && song.layouts()[0]->name != "Chorus", "removes one");
+
+        check (ok (R"({"do": "save-sound", "name": "Mine"})") && lib.exists ("Mine", false) && view.selectedPart().soundName == "Mine", "saves a sound");
+        check (ok (R"({"do": "save-preset", "name": "Dark"})") && ! ask (R"({"do": "save-preset", "name": "Dark"})")["ok"]
+               && ok (R"({"do": "save-preset", "name": "Dark", "replace": true})"), "saves a preset, and only replaces one when told to");
+        check (ask (R"({"do": "presets"})")["presets"].size() == 1 && ok (R"({"do": "load-preset", "name": "Dark"})"), "lists and loads presets");
+
+        check (! ask (R"({"do": "new-song"})")["ok"], "won't throw away changes unless told to");
+        check (ok (R"({"do": "save-song", "name": "Controlled"})") && songs.exists ("Controlled") && ! view.isEdited(), "saves the song");
+        check (ok (R"({"do": "new-song"})") && song.name.isEmpty(), "starts a new one");
+        check (ok (R"({"do": "open-song", "name": "Controlled"})") && song.name == "Controlled" && song.tempo.natural() == 133.0f, "opens a song");
+        check (ask (R"({"do": "songs"})")["songs"].size() == 1, "lists the songs");
+    }
+    {
+        // Over the network: only from this computer, only with the key, and the key's file goes when it stops
+        const auto info = temp.getChildFile ("control-test.json");
+        ControlServer server (info, [] (const juce::var& r)
+        {
+            juce::DynamicObject::Ptr o = new juce::DynamicObject();
+            o->setProperty ("heard", r["do"]);
+            return juce::var (o.get());
+        });
+        check (server.start().wasOk() && info.existsAsFile() && server.port() > 0, "starts, and says where");
+       #if ! JUCE_WINDOWS
+        struct stat st {};
+        check (::stat (info.getFullPathName().toRawUTF8(), &st) == 0 && (st.st_mode & 077) == 0, "only this user can read the key");
+       #endif
+        const auto where = juce::JSON::parse (info);
+        const auto key = where["key"].toString();
+        check (key.length() == 64 && key.containsOnly ("0123456789abcdef") && (int) where["port"] == server.port(), "a long random key");
+        const auto send = [&] (const juce::String& line)
+        {
+            juce::StreamingSocket s;
+            juce::String got;
+            if (! s.connect ("127.0.0.1", server.port(), 3000)) return got;
+            const auto bytes = line.toStdString() + "\n";
+            s.write (bytes.data(), (int) bytes.size());
+            waitFor ([&]
+            {
+                if (s.waitUntilReady (true, 0) == 1)
+                {
+                    char b[4096];
+                    const auto n = s.read (b, (int) sizeof (b), false);
+                    if (n <= 0) return true;
+                    got += juce::String::fromUTF8 (b, n);
+                }
+                return got.endsWith ("\n");
+            }, 10000);
+            return got;
+        };
+        auto reply = juce::JSON::parse (send ("{\"key\": \"" + key + "\", \"do\": \"hello\"}"));
+        check (reply["ok"] && reply["heard"] == juce::var ("hello"), "answers with the key");
+        reply = juce::JSON::parse (send ("{\"key\": \"" + key.replaceCharacter (key[0], key[0] == 'a' ? 'b' : 'a') + "\", \"do\": \"hello\"}"));
+        check (! reply["ok"] && reply["heard"].isVoid(), "not without it");
+        check (! juce::JSON::parse (send ("GET / HTTP/1.1"))["ok"], "nor to a web page");
+        server.stop();
+        check (! info.exists() && ! server.isRunning(), "stops, and its key is gone");
     }
 
     section ("inputs on screen");
