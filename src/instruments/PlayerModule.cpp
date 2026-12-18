@@ -238,8 +238,9 @@ void PlayerModule::import (const juce::Array<juce::File>& chosen, int note)
 
 bool PlayerModule::isImporting() const
 {
+    // Until what was copied has been put on its key too, which happens a moment later on the message thread
     const juce::ScopedLock l (importer->lock);
-    return ! importer->jobs.empty();
+    return ! importer->jobs.empty() || ! importer->results.empty();
 }
 
 void PlayerModule::handleAsyncUpdate()

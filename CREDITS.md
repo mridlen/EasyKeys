@@ -39,7 +39,9 @@ EasyKeys gives it its own panel and reverb; the registrations were made for Easy
 patched with cables. Its patch bay is our own: a switch on every input in place of a cable.
 
 **Hyper Synth** and its sounds were made for EasyKeys, after the big virtual analog synths of 1990s and 2000s trance
-and dance music. Its HyperSaw shares the Supersaw's detune, and its waves are the Wavetable Synth's.
+and dance music. Its HyperSaw shares the Supersaw's detune, and its waves are the Wavetable Synth's. Where each setting
+is in a Virus TI's sound, when one is imported, is from the parameter descriptions of Gearmulator by The Usual Suspects
+(dsp56300). Licence: GPL-3.0. https://github.com/dsp56300/gearmulator
 
 **Morph Lead** and its sounds were made for EasyKeys, after the virtual analog stage synths of the late 1990s
 and their morph. What the numbers in Synth1 presets stand for, when they are imported, is from the tables of Oxo Synth2, copyright

@@ -449,6 +449,47 @@ static void testPresetImport (const juce::File& where)
         const auto r = render (c, 0.5, 1.0);
         check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
     }
+    {
+        // What only the TI has stays as it was in the earlier models' sounds
+        auto& m = c.hyperSynth();
+        check (lib.load (lib.indexOf ("Big Pad", "Trance"), c) && ! m.param ("sync").isOn() && m.param ("osc3Wave").choiceIndex() == 0 && m.param ("drive").get() == 0.0f
+               && m.param ("eqLow").natural() == 0.0f && m.param ("route7From").choiceIndex() == 0, "an earlier model's sound leaves the TI's settings alone");
+
+        // A Virus TI's: its pages 6E and 6F follow A and B, after a checksum of their own
+        Data t = v;
+        t.resize (512, 0);
+        auto* x = t.data() + 256; // page 6E
+        x[30] = 1; t[17] = 127; t[18] = 80;                 // oscillator 1 a HyperSaw of nine
+        x[35] = 2; t[24] = 62; t[22] = 100;                           // oscillator 2 a wavetable, "Fourmant"
+        t[28] = 1;                                                    // in sync
+        t[128 + 41] = 4; t[128 + 42] = 100; t[128 + 43] = 52;         // a third oscillator: a sine, an octave down
+        t[256 + 128 + 120] = 7;                                       // eight voices to a key
+        t[51] = 5; t[49] = 6;                                         // a ladder of two poles, and a wave shaper
+        t[62] = 20;                                                   // the sustain falls
+        t[128 + 100] = 3; t[128 + 101] = 100;                         // distortion
+        t[128 + 95] = 96;                                             // the EQ's low lifted 8 dB
+        x[1] = 1; x[2] = 80; x[4] = 90;                               // reverb
+        x[90] = 25; x[91] = 127;                                      // the wheel's slot also moves cutoff 2
+        write (t, 240, "TI Lead", 10);
+        Data dump { 0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x10, 0x01, 0x05 };
+        dump.insert (dump.end(), t.begin(), t.begin() + 256);
+        dump.push_back (0x11);
+        dump.insert (dump.end(), t.begin() + 256, t.end());
+        dump.push_back (0x22);
+        dump.push_back (0xf7);
+        const auto first = lib.importPresets (K::virus, { save ("TI.syx", block (dump)) });
+        check (first >= 0 && lib.entries()[(size_t) first].name == "TI Lead" && lib.load (first, c) && &c.instrument() == &m, "imports Virus TI sounds");
+        check (m.param ("osc1Model").choiceIndex() == 1 && m.param ("osc1Saws").choiceIndex() == 3 && m.param ("osc2Model").choiceIndex() == 2 && m.param ("osc2Table").choiceIndex() == 1
+               && m.param ("sync").isOn() && m.param ("osc3Wave").choiceIndex() == 3 && std::round (m.param ("osc3Semi").natural()) == -12.0f, "its oscillators come across");
+        check (m.param ("unison").choiceIndex() == 7 && m.param ("type1").choiceIndex() == 6 && m.param ("satType").choiceIndex() == 2 && m.param ("loudSlope").natural() < -20.0f
+               && m.param ("drive").get() > 0.5f && std::abs (m.param ("eqLow").natural() - 8.0f) < 0.3f && m.param ("reverbMix").get() > 0.3f, "and the rest of what only it has");
+        auto cutoff2 = false;
+        for (int i = 1; i <= 12; ++i)
+            if (const auto id = "route" + juce::String (i); m.param (id + "From").choiceIndex() == 6 && m.param (id + "To").choiceIndex() == 8 && m.param (id + "Amount").natural() > 50.0f) cutoff2 = true;
+        check (cutoff2, "and its matrix's further targets");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
+    }
 
     // Synth1: a folder of small text files, in a zip
     const juce::String sy1 = "Fat Saw\r\ncolor=red\r\nver=112\r\n0,1\r\n1,2\r\n2,76\r\n3,64\r\n5,64\r\n9,-12\r\n14,1\r\n19,80\r\n20,30\r\n27,127\r\n45,0\r\n57,1\r\n41,2\r\n42,1\r\n43,72\r\n44,5\r\n58,0\r\n";
@@ -1123,7 +1164,7 @@ int main (int argc, char** argv)
         for (int p : { 0, 1, 7, 8 }) { view.show (c.fmMatrix(), p); save ("fmmatrix" + juce::String (p)); }
         for (int p = 0; p < 3; ++p) { view.show (c.grandPoly(), p); save ("grand" + juce::String (p)); }
         for (int p = 0; p < 3; ++p) { view.show (c.morphLead(), p); save ("morph" + juce::String (p)); }
-        for (int p = 0; p < 4; ++p) { view.show (c.hyperSynth(), p); save ("hyper" + juce::String (p)); }
+        for (int p = 0; p < 5; ++p) { view.show (c.hyperSynth(), p); save ("hyper" + juce::String (p)); }
         for (int p = 0; p < 4; ++p) { view.show (c.patchSynth(), p); save ("patch" + juce::String (p)); }
         for (int p = 0; p < 5; ++p) { view.show (c.pipeOrgan(), p); save ("pipe" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
@@ -3361,20 +3402,132 @@ int main (int argc, char** argv)
             check (echoed > 0.01 && dry < 0.001, "echoes come back: " + juce::String (dry) + ", " + juce::String (echoed));
             const auto ringing = after ({ { "reverbMix", 0.6f } }, 0.6, 1.0);
             check (ringing > 0.002 && ringing > 20 * after ({}, 0.6, 1.0), "the reverb rings on: " + juce::String (ringing));
-            for (int kind : { 1, 2 })
+            for (int kind : { 1, 2, 3 })
             {
                 hyper ({ { "chorusMode", 0 } });
                 const auto plain = render (c, 1.0, 1.0, 48000, 256, { 57 }).rms;
                 hyper ({ { "chorusMode", (float) kind }, { "chorusMix", 0.5f } });
                 const auto q = render (c, 1.0, 1.0, 48000, 256, { 57 });
-                check (q.finite && q.rms > 0.5f * plain && q.rms < 1.5f * plain, juce::String (kind == 1 ? "chorus" : "phaser") + " keeps the level: " + juce::String (q.rms / plain));
+                check (q.finite && q.rms > 0.5f * plain && q.rms < 1.5f * plain, juce::String (kind == 1 ? "chorus" : kind == 2 ? "phaser" : "flanger") + " keeps the level: " + juce::String (q.rms / plain));
             }
-            hyper ({ { "delayMix", 0.6f }, { "delayFeedback", 0.8f }, { "reverbMix", 0.6f }, { "chorusMode", 1 } });
+            hyper ({ { "delayMix", 0.6f }, { "delayFeedback", 0.8f }, { "reverbMix", 0.6f }, { "chorusMode", 1 }, { "drive", 0.5f }, { "eqHigh", 6 } });
             const auto q = render (c, 0.5, 25.0, 48000, 256, { 57 });
             check (q.finite && q.tail == 0.0f, "and all falls silent: " + juce::String (q.tail));
         }
+        {
+            // Sync: the second starts again with the first, so it is heard at the first one's pitch; FM brings partials that were not there
+            const auto heard = [&] (float synced)
+            {
+                hyper ({ { "osc1Level", 0 }, { "osc2Model", 0 }, { "osc2Semi", 7 }, { "osc2Level", 0.8f }, { "sync", synced } });
+                return pitchOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, 48000);
+            };
+            const auto free = heard (0), synced = heard (1);
+            check (std::abs (synced / hz (45) - 1.0) < 0.02 && std::abs (free / hz (52) - 1.0) < 0.02, "sync: " + juce::String (free) + ", " + juce::String (synced));
+            const auto below = [&] (float amount)
+            {
+                hyper ({ { "osc1Level", 0 }, { "osc1Semi", 7 }, { "osc2Model", 0 }, { "osc2Level", 0.8f }, { "fm", amount } });
+                const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
+                return partOf (x, hz (33), 48000) / partOf (x, hz (45), 48000);
+            };
+            const auto plain = below (0), bent = below (0.6f);
+            check (bent > 0.1 && bent > 10 * plain, "FM: " + juce::String (plain) + ", " + juce::String (bent));
+
+            // The third oscillator, an octave above here
+            const auto third = [&] (float wave)
+            {
+                hyper ({ { "osc1Level", 0 }, { "osc3Wave", wave }, { "osc3Semi", 12 }, { "osc3Level", 0.8f } });
+                return partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, hz (57), 48000);
+            };
+            const auto none = third (0), sine = third (3);
+            check (sine > 0.05 && none < 0.001, "the third oscillator: " + juce::String (none) + ", " + juce::String (sine));
+
+            // The ladder with fewer stages lets more through above its cutoff
+            const auto through = [&] (float type)
+            {
+                hyper ({ { "osc1Model", 0 }, { "type1", type }, { "cutoff1", 300 } });
+                const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
+                return partOf (x, hz (45) * 8, 48000) / partOf (x, hz (45), 48000);
+            };
+            const auto six = through (5), twelve = through (6), eighteen = through (7), full = through (0);
+            check (six > 2 * twelve && twelve > 2 * eighteen && eighteen > 2 * full, "ladders: " + juce::String (six) + ", " + juce::String (twelve) + ", " + juce::String (eighteen) + ", " + juce::String (full));
+        }
+        {
+            // The new kinds of oscillator play in tune; saturation of every kind keeps a level
+            for (int model : { 4, 5, 6 })
+            {
+                hyper ({ { "osc1Model", (float) model }, { "osc1Shape", 0.3f } });
+                const auto q = render (c, 1.0, 1.0, 48000, 256, { 45 });
+                const auto heard = pitchOf (q.left, 48000);
+                check (q.finite && q.rms > 0.02f && q.peak < 1.5f && std::abs (heard / hz (45) - 1.0) < 0.03, "kind " + juce::String (model) + " plays in tune: " + juce::String (heard) + ", rms " + juce::String (q.rms));
+            }
+            for (int kind = 0; kind < 6; ++kind)
+            {
+                hyper ({ { "osc1Model", 0 }, { "saturation", 0.6f }, { "satType", (float) kind } });
+                const auto q = render (c, 1.0, 1.0, 48000, 256, { 45 });
+                check (q.finite && q.rms > 0.02f && q.peak < 1.5f, "saturation " + juce::String (kind) + ": rms " + juce::String (q.rms) + " peak " + juce::String (q.peak));
+            }
+        }
+        {
+            // The sustain falls or rises while the key is held; envelope 3 moves what it is routed to
+            const auto late = [&] (Module::Settings more)
+            {
+                more.push_back ({ "loudDecay", 50 });
+                hyper (more);
+                return rmsOf (play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) 100) } }, 1.5), 1.0, 1.4);
+            };
+            const auto level = late ({ { "loudSustain", 0.5f } }), falling = late ({ { "loudSustain", 0.5f }, { "loudSlope", -100 } }), rising = late ({ { "loudSustain", 0.2f }, { "loudSlope", 100 } });
+            check (falling < 0.1 * level && rising > 2.0 * late ({ { "loudSustain", 0.2f } }), "sustain slopes: " + juce::String (level) + ", " + juce::String (falling) + ", " + juce::String (rising));
+            hyper ({ { "osc1Model", 0 }, { "cutoff1", 200 }, { "route1From", 10 }, { "route1To", 6 }, { "route1Amount", 100 }, { "env3Attack", 1 }, { "env3Decay", 600 }, { "env3Sustain", 0 } });
+            const auto x = play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 100) } }, 1.3);
+            const auto early = partOf (x, hz (45) * 8, 48000, 0.0) / partOf (x, hz (45), 48000, 0.0), after = partOf (x, hz (45) * 8, 48000, 1.0) / partOf (x, hz (45), 48000, 1.0);
+            check (early > 5 * after, "envelope 3 closes the filter: " + juce::String (early) + ", " + juce::String (after));
+        }
+        {
+            // Eight voices to a key: three keys are more than sixteen voices hold
+            hyper ({ { "osc1Model", 2 }, { "unison", 7 }, { "unisonDetune", 0 } });
+            const auto x = render (c, 1.0, 1.0, 48000, 256, { 45, 53, 62 }).left;
+            check (partOf (x, hz (45), 48000) < 0.1 * partOf (x, hz (62), 48000), "eight to a key");
+        }
+        {
+            // The EQ lifts and cuts where it is set, and drive keeps a level
+            const auto band = [&] (Module::Settings more, double f)
+            {
+                more.push_back ({ "osc1Model", 0 });
+                hyper (more);
+                return partOf (render (c, 1.0, 1.0, 48000, 256, { 33 }).left, f, 48000);
+            };
+            const auto lowPlain = band ({}, hz (33)), lowUp = band ({ { "eqLow", 12 } }, hz (33));
+            const auto highPlain = band ({}, hz (33) * 128), highDown = band ({ { "eqHigh", -12 } }, hz (33) * 128);
+            check (lowUp > 2.5 * lowPlain && highDown < 0.4 * highPlain, "the EQ: " + juce::String (lowUp / lowPlain) + ", " + juce::String (highDown / highPlain));
+            hyper ({});
+            const auto plain = render (c, 1.0, 1.0, 48000, 256, { 57 }).rms;
+            for (int kind = 0; kind < 3; ++kind)
+            {
+                hyper ({ { "drive", 0.7f }, { "driveType", (float) kind } });
+                const auto q = render (c, 1.0, 1.0, 48000, 256, { 57 });
+                check (q.finite && q.rms > 0.3f * plain && q.rms < 3.0f * plain && q.peak < 1.5f, "drive " + juce::String (kind) + " keeps a level: " + juce::String (q.rms / plain));
+            }
+        }
+        {
+            // A sound saved before the lists grew keeps its choices; one saved now keeps the new ones
+            hs.apply ({ { "osc1Model", 2 }, { "type1", 4 }, { "unison", 3 }, { "chorusMode", 2 }, { "route1From", 9 }, { "route1To", 13 } });
+            auto old = hs.saveState();
+            old->removeAttribute ("hyperVersion");
+            const std::pair<const char*, double> before[] { { "osc1Model", 2.0 / 3 }, { "type1", 1.0 }, { "unison", 1.0 }, { "chorusMode", 1.0 }, { "route1From", 1.0 }, { "route1To", 1.0 } };
+            for (auto* e : old->getChildWithTagNameIterator ("Param"))
+                for (const auto& [id, value] : before) if (e->getStringAttribute ("id") == id) e->setAttribute ("value", value);
+            hs.apply ({});
+            hs.loadState (*old);
+            check (hs.param ("osc1Model").choiceIndex() == 2 && hs.param ("type1").choiceIndex() == 4 && hs.param ("unison").choiceIndex() == 3 && hs.param ("chorusMode").choiceIndex() == 2
+                   && hs.param ("route1From").choiceIndex() == 9 && hs.param ("route1To").choiceIndex() == 13, "a sound saved before keeps its choices");
+            hs.apply ({ { "osc1Model", 6 }, { "chorusMode", 3 }, { "unison", 7 } });
+            const auto now = hs.saveState();
+            hs.apply ({});
+            hs.loadState (*now);
+            check (hs.param ("osc1Model").choiceIndex() == 6 && hs.param ("chorusMode").choiceIndex() == 3 && hs.param ("unison").choiceIndex() == 7, "and one saved now keeps the new ones");
+        }
         for (int playing : { 0, 1, 2 })
-            for (int perKey : { 0, 3 })
+            for (int perKey : { 0, 3, 7 })
             {
                 hs.apply ({ { "mode", (float) playing }, { "unison", (float) perKey } });
                 const auto q = render (c, 0.5, 1.5);

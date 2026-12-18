@@ -8,7 +8,7 @@ namespace ek::preset
 
 namespace
 {
-constexpr size_t prophetSize = 128, nordSize = 66, virusSize = 256, synth1Values = 99, synth1Size = 2 * synth1Values;
+constexpr size_t prophetSize = 128, nordSize = 66, virusSize = 256, virusTiSize = 512, synth1Values = 99, synth1Size = 2 * synth1Values;
 constexpr int mostSounds = 20000;          // in one file
 constexpr juce::int64 mostInZip = 64 << 20; // once unpacked
 constexpr const char* packedAs = "EasyKeys bank 1";
@@ -113,7 +113,14 @@ std::vector<Sound> readVirus (const juce::MemoryBlock& file)
         const auto* p = m + 8;
         auto name = textOf (p + 240, 10);
         if (name.isEmpty()) name = "Single " + juce::String::charToString ((juce::juce_wchar) ('A' + juce::jlimit (0, 25, m[6] - 1))) + juce::String (m[7]);
-        sounds.push_back ({ name, juce::MemoryBlock (p, virusSize) });
+        if (size >= 8 + 2 * virusSize + 1)
+        {
+            // A Virus TI's: its pages A and B, a checksum, then its pages 6E and 6F
+            juce::MemoryBlock both (p, virusSize);
+            both.append (p + virusSize + 1, virusSize);
+            sounds.push_back ({ name, std::move (both) });
+        }
+        else sounds.push_back ({ name, juce::MemoryBlock (p, virusSize) });
     }
     return sounds;
 }
@@ -456,8 +463,9 @@ Module::Settings synth1Settings (Bytes data)
 struct Routes
 {
     // The numbers of our sources and targets, in the order of their menus
-    enum From { lfo1 = 1, lfo2, lfo3, filterEnv, loudEnv, modWheel, touch, pressure, key };
-    enum To { toPitch, toPitch1, toPitch2, toShape1, toShape2, toLevel2, toCutoffs, toCutoff1, toCutoff2, toResonance, toSaturation, toFormant, toPan, toVolume };
+    enum From { lfo1 = 1, lfo2, lfo3, filterEnv, loudEnv, modWheel, touch, pressure, key, env3, env4, chance, bend };
+    enum To { toPitch, toPitch1, toPitch2, toShape1, toShape2, toLevel2, toCutoffs, toCutoff1, toCutoff2, toResonance, toSaturation, toFormant, toPan, toVolume,
+              toLevel1, toLevel3, toNoise, toFm, toWidth1, toWidth2, toPitch3 };
     struct Route { int from, to; float amount; };
     std::vector<Route> all;
 
@@ -467,14 +475,16 @@ struct Routes
         for (auto& r : all) if (r.from == from && r.to == to) { r.amount = juce::jlimit (-1.0f, 1.0f, r.amount + amount); return; }
         all.push_back ({ from, to, juce::jlimit (-1.0f, 1.0f, amount) });
     }
-    void write (Module::Settings& s)
+    void write (Module::Settings& s, size_t room = 6)
     {
-        static constexpr const char* names[6][3] {
+        static constexpr const char* names[12][3] {
             { "route1From", "route1To", "route1Amount" }, { "route2From", "route2To", "route2Amount" }, { "route3From", "route3To", "route3Amount" },
-            { "route4From", "route4To", "route4Amount" }, { "route5From", "route5To", "route5Amount" }, { "route6From", "route6To", "route6Amount" } };
+            { "route4From", "route4To", "route4Amount" }, { "route5From", "route5To", "route5Amount" }, { "route6From", "route6To", "route6Amount" },
+            { "route7From", "route7To", "route7Amount" }, { "route8From", "route8To", "route8Amount" }, { "route9From", "route9To", "route9Amount" },
+            { "route10From", "route10To", "route10Amount" }, { "route11From", "route11To", "route11Amount" }, { "route12From", "route12To", "route12Amount" } };
         const auto weight = [] (const Route& r) { return std::abs (r.amount) * (r.to <= toPitch2 ? 4.0f : r.to == toPan ? 0.5f : 1.0f); }; // a little is a lot at a pitch
         std::stable_sort (all.begin(), all.end(), [&] (const Route& a, const Route& b) { return weight (a) > weight (b); });
-        for (size_t i = 0; i < 6; ++i)
+        for (size_t i = 0; i < juce::jmin (room, (size_t) 12); ++i)
         {
             const auto r = i < all.size() ? all[i] : Route { 0, 0, 0.0f };
             s.insert (s.end(), { { names[i][0], (float) r.from }, { names[i][1], (float) r.to }, { names[i][2], percent (r.amount) } });
@@ -482,7 +492,141 @@ struct Routes
     }
 };
 
-Module::Settings virusSettings (Bytes a)
+/** The nearest of our tables to each of a Virus TI's hundred, by what its name says it is. */
+float tableForTi (int wave)
+{
+    enum { basicShapes, talker, yoi, fmGrowl, fmTalk, throat, machine, syncSweep, choir, glass, combOrgan, swarm };
+    static constexpr juce::uint8 nearest[100] {
+        basicShapes, combOrgan, glass, combOrgan, swarm, basicShapes, syncSweep, glass, machine, combOrgan,         //  0
+        combOrgan, machine, basicShapes, basicShapes, basicShapes, fmTalk, glass, glass, glass, glass,              // 10
+        glass, machine, machine, fmGrowl, combOrgan, choir, syncSweep, combOrgan, swarm, fmTalk,                    // 20
+        syncSweep, syncSweep, glass, glass, machine, machine, throat, fmGrowl, fmGrowl, fmGrowl,                    // 30
+        glass, combOrgan, basicShapes, swarm, syncSweep, throat, throat, fmGrowl, swarm, fmGrowl,                   // 40
+        glass, combOrgan, basicShapes, basicShapes, basicShapes, syncSweep, fmGrowl, choir, syncSweep, glass,       // 50
+        syncSweep, basicShapes, talker, talker, combOrgan, combOrgan, combOrgan, syncSweep, syncSweep, yoi,         // 60
+        machine, glass, fmGrowl, machine, swarm, fmTalk, machine, yoi, machine, talker,                             // 70
+        talker, throat, yoi, combOrgan, machine, glass, glass, fmGrowl, fmTalk, syncSweep,                          // 80
+        glass, machine, combOrgan, combOrgan, combOrgan, fmGrowl, syncSweep, machine, fmGrowl, swarm };             // 90
+    return (float) nearest[juce::jlimit (0, 99, wave)];
+}
+
+void put (Module::Settings& s, const char* id, float value)
+{
+    for (auto& [name, v] : s) if (std::strcmp (name, id) == 0) { v = value; return; }
+    s.push_back ({ id, value });
+}
+
+/** What only a Virus TI has: its kinds of oscillator, a third one, unison, ladders, saturation, slopes, more envelopes, distortion, EQ and reverb. */
+void tiSettings (Module::Settings& s, Bytes a, Bytes ti, float transpose)
+{
+    const auto* b = a + 128;
+    const auto* more = ti + 128; // page 6F
+    enum { classic, hyperSaw, wavetable, grain, wavePulse, grains, vowels };
+    const auto main = within ((float) a[36] / 64.0f, 0.0f, 1.0f);
+
+    // Oscillators 1 and 2: their kind, on page 6E, says what their shape, width and wave knobs mean
+    for (int n = 0; n < 2; ++n)
+    {
+        const auto at = n == 0 ? 17 : 22;
+        const auto shape = a[at], width = a[at + 1], wave = a[at + 2];
+        const auto mode = juce::jlimit (0, 7, (int) ti[n == 0 ? 30 : 35]);
+        static constexpr const char* ids[2][6] { { "osc1Model", "osc1Shape", "osc1Width", "osc1Table", "osc1Saws", "osc1Formant" },
+                                                 { "osc2Model", "osc2Shape", "osc2Width", "osc2Table", "osc2Saws", "osc2Formant" } };
+        const auto& id = ids[n];
+        const auto formant = 12.0f + 24.0f * about64 (ti[n == 0 ? 42 : 62]);
+        switch (mode)
+        {
+            case 0: break; // classic, as the earlier models
+            case 1:
+            {
+                // Its density is how many saws, from one to nine; its spread their detune
+                const auto count = shape < 64 ? 1.0f + 2.0f * (float) shape / 63.0f : 3.0f + 6.0f * (float) (shape - 63) / 64.0f;
+                put (s, id[0], hyperSaw);
+                put (s, id[4], (float) juce::jlimit (0, 3, juce::roundToInt ((count - 3.0f) / 2.0f)));
+                put (s, id[1], part (width));
+                put (s, id[2], 0.5f + 0.4f * within ((count - 1.0f) / 8.0f, 0.0f, 1.0f));
+                break;
+            }
+            default:
+            {
+                static constexpr float models[] { classic, hyperSaw, wavetable, wavePulse, grain, grains, vowels, vowels };
+                put (s, id[0], models[mode]);
+                put (s, id[1], part (shape));
+                put (s, id[3], tableForTi (wave));
+                if (mode == 3) put (s, id[2], 0.5f + 0.45f * part (width));
+                if (mode >= 4) put (s, id[5], formant);
+                break;
+            }
+        }
+    }
+
+    // Sync and FM, which ours can do as well
+    const auto semi2 = (float) (a[25] - 64);
+    put (s, "osc2Semi", inReach (semi2 + transpose, -24.0f, 24.0f));
+    if (a[28] != 0) put (s, "sync", 1.0f);
+    if (a[27] > 0 && b[34] != 3 && b[34] < 4 && ti[35] != 1) put (s, "fm", 0.75f * part (a[27]));
+
+    // The third oscillator
+    const auto third = juce::jlimit (0, 67, (int) b[41]);
+    if (third > 0)
+    {
+        static constexpr float waves[] { 0, 1, 1, 2, 3, 4 }; // off, following 2 (a saw), saw, pulse, sine, triangle; the spectral waves become triangles
+        put (s, "osc3Wave", third < 6 ? waves[third] : 4.0f);
+        put (s, "osc3Semi", inReach ((third == 1 ? semi2 : (float) (b[43] - 64)) + transpose, -24.0f, 24.0f));
+        put (s, "osc3Fine", -0.39f * (float) b[44]);
+        put (s, "osc3Level", 0.8f * part (b[42]) * main);
+    }
+
+    // Unison, which moved to page 6F
+    const auto unison = juce::jlimit (0, 15, (int) more[120]);
+    put (s, "unison", (float) juce::jmin (7, unison));
+    put (s, "unisonDetune", 0.8f * part (more[121]));
+    put (s, "unisonWidth", part (more[122]));
+
+    // Saturation, by its curve
+    const auto curve = juce::jlimit (0, 14, (int) a[49]);
+    if (curve > 0)
+    {
+        enum { soft, hard, fold, rectify, bits, lowRate };
+        static constexpr float kinds[] { soft, soft, soft, soft, soft, hard, fold, rectify, bits, lowRate, lowRate, soft, soft, soft, soft };
+        static constexpr float strengths[] { 0, 0.15f, 0.25f, 0.35f, 0.5f, 0.4f, 0.4f, 0.5f, 0.5f, 0.4f, 0.4f, 0.15f, 0.15f, 0.15f, 0.15f };
+        put (s, "satType", kinds[curve]);
+        put (s, "saturation", within (strengths[curve] + 0.4f * about64 (a[36]), 0.05f, 1.0f));
+    }
+
+    // The sustain's slope, and envelopes 3 and 4
+    put (s, "filterSlope", 60.0f * about64 (a[57]));
+    put (s, "loudSlope", 60.0f * about64 (a[62]));
+    const auto envelope = [&] (const char* (&ids)[4], int at)
+    {
+        put (s, ids[0], msOf (ti[at], 0.5f, 8.9f));
+        put (s, ids[1], msOf (ti[at + 1], 5.0f, 11.3f));
+        put (s, ids[2], part (ti[at + 2]));
+        put (s, ids[3], msOf (ti[at + 4], 5.0f, 11.3f));
+    };
+    const char* env3[4] { "env3Attack", "env3Decay", "env3Sustain", "env3Release" };
+    const char* env4[4] { "env4Attack", "env4Decay", "env4Sustain", "env4Release" };
+    envelope (env3, 80);
+    envelope (env4, 85);
+
+    // Distortion, EQ and reverb
+    if (const auto kind = juce::jlimit (0, 25, (int) b[100]); kind > 0)
+    {
+        const auto isHard = kind == 5 || kind == 13 || kind == 14, isFold = kind == 6 || (kind >= 15 && kind <= 17);
+        const auto isOther = (kind >= 7 && kind <= 12) || kind == 18 || kind == 19; // reducers and filters: only a little
+        put (s, "drive", (isOther ? 0.3f : 1.0f) * (0.15f + 0.6f * part (b[101])));
+        put (s, "driveType", isFold ? 2.0f : isHard ? 1.0f : 0.0f);
+    }
+    const auto gain = [] (int knob) { return within (0.25f * (float) (knob - 64), -12.0f, 12.0f); };
+    put (s, "eqLow", gain (b[95]));
+    put (s, "eqMid", gain (b[92]));
+    put (s, "eqMidHz", within (20.0f * std::exp2 ((float) b[93] / 12.7f), 200.0f, 8000.0f));
+    put (s, "eqHigh", gain (b[96]));
+    if (ti[1] > 0 && ti[2] > 0) { put (s, "reverbMix", 0.6f * part (ti[2])); put (s, "reverbSize", 0.25f + 0.7f * part (ti[4])); }
+}
+
+/** A Virus A, B or C sound; with ti, a Virus TI's pages 6E and 6F that follow its A and B, one of the TI's. */
+Module::Settings virusSettings (Bytes a, Bytes ti = nullptr)
 {
     const auto* b = a + 128;
     const auto transpose = (float) (a[93] - 64);
@@ -511,7 +655,8 @@ Module::Settings virusSettings (Bytes a)
     auto osc2 = oscOf (a[22], a[24]);
     const auto semi1 = (float) (a[20] - 64), semi2 = (float) (a[25] - 64);
     auto play2 = semi2;
-    if (a[28] >= 64)
+    if (ti != nullptr) {} // ours can do its sync and FM
+    else if (a[28] >= 64)
     {
         // Follows the first round: it is heard at that one's note, and its own is the colour
         const auto ratio = std::exp2 (juce::jmax (0.0f, semi2 - semi1) / 12.0f);
@@ -522,9 +667,9 @@ Module::Settings virusSettings (Bytes a)
 
     // Filters. Balance leaves one of them out at either end.
     const auto hz = [] (float knob) { return within (20.0f * std::exp2 (knob / 12.7f), 20.0f, 18000.0f); };
-    static constexpr float types1[] { 1, 2, 3, 4, 1, 1, 0, 0 }, types2[] { 0, 1, 2, 3 };
+    static constexpr float types1[] { 1, 2, 3, 4, 1, 1, 0, 0 }, types2[] { 0, 1, 2, 3 }, tiLadders[] { 5, 6, 7, 0 };
     const auto mode1 = juce::jlimit (0, 7, (int) a[51]);
-    auto type1 = types1[mode1], type2 = types2[juce::jlimit (0, 3, (int) a[52])];
+    auto type1 = ti != nullptr && mode1 >= 4 ? tiLadders[mode1 - 4] : types1[mode1], type2 = types2[juce::jlimit (0, 3, (int) a[52])];
     if (mode1 == 0 && a[53] != 0) type1 = 0.0f; // steeper, unless the two are four poles in all
     auto cutoff1 = hz (a[40]), cutoff2 = hz (within (b[32] != 0 ? (float) a[40] + (float) a[41] - 64.0f : (float) a[41], 0.0f, 127.0f));
     auto res1 = part (a[42]), res2 = part (a[43]);
@@ -585,15 +730,42 @@ Module::Settings virusSettings (Bytes a)
     }
     if (a[29] != 64) routes.add (R::filterEnv, a[28] >= 64 ? R::toShape2 : R::toPitch2, a[28] >= 64 ? about64 (a[29]) : atPitch (about64 (a[29])));
     if (a[30] != 64 && osc2.table == (float) fmGrowl) routes.add (R::filterEnv, R::toShape2, about64 (a[30]));
+    const auto fmOn = ti != nullptr && a[27] > 0 && b[34] != 3 && b[34] < 4 && juce::jlimit (0, 7, (int) ti[35]) != 1; // not by noise or the inputs, nor of a HyperSaw
+    if (fmOn && a[30] != 64) routes.add (R::filterEnv, R::toFm, about64 (a[30]));
+    if (fmOn) routes.add (R::lfo2, R::toFm, about64 (a[87]));
 
-    static constexpr juce::uint8 matrix[][3] { { 64, 65, 66 }, { 67, 68, 69 }, { 67, 70, 71 }, { 72, 73, 74 }, { 72, 75, 76 }, { 72, 77, 78 }, { 103, 104, 105 }, { 106, 107, 108 }, { 109, 110, 111 } };
-    for (const auto& m : matrix)
+    // Where each of the matrix's sources goes
+    const auto sourceOf = [ti] (int n)
     {
         static constexpr int from[] { 0, 0, R::pressure, R::modWheel, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, R::loudEnv, R::filterEnv, R::lfo1, R::lfo2, R::lfo3, R::touch, 0, R::key, 0 };
-        const auto source = b[m[0]] < juce::numElementsInArray (from) ? from[b[m[0]]] : 0;
-        const auto amount = about64 (b[m[2]]);
-        if (source == 0) continue;
-        switch (b[m[1]])
+        if (n < juce::numElementsInArray (from) && from[n] != 0) return from[n];
+        if (ti == nullptr) return 0;
+        switch (n)
+        {
+            case 1:  return (int) R::bend;
+            case 27: return (int) R::chance;
+            case 29: return (int) R::lfo1;
+            case 30: return (int) R::lfo2;
+            case 31: return (int) R::lfo3;
+            case 38: return (int) R::env3;
+            case 39: return (int) R::env4;
+            default: return 0;
+        }
+    };
+    const auto route = [&] (int source, int to, float amount)
+    {
+        if (ti != nullptr)
+            switch (to)
+            {
+                case 7:  routes.add (source, R::toWidth1, amount); return;
+                case 12: routes.add (source, R::toWidth2, amount); return;
+                case 16: routes.add (source, fmOn ? R::toFm : R::toShape2, amount); return;
+                case 23: routes.add (source, R::toNoise, amount); return;
+                case 97: routes.add (source, R::toLevel3, amount); return;
+                case 98: routes.add (source, R::toPitch3, atPitch (amount)); return;
+                default: break;
+            }
+        switch (to)
         {
             case 1:  routes.add (source, R::toVolume, amount); break;
             case 3:  routes.add (source, R::toPan, amount); break;
@@ -609,11 +781,22 @@ Module::Settings virusSettings (Bytes a)
             case 26: case 27: routes.add (source, R::toResonance, amount); break;
             default: break;
         }
+    };
+    static constexpr juce::uint8 matrix[][3] { { 64, 65, 66 }, { 67, 68, 69 }, { 67, 70, 71 }, { 72, 73, 74 }, { 72, 75, 76 }, { 72, 77, 78 }, { 103, 104, 105 }, { 106, 107, 108 }, { 109, 110, 111 } };
+    for (const auto& m : matrix)
+        if (const auto source = sourceOf (b[m[0]]); source != 0) route (source, b[m[1]], about64 (b[m[2]]));
+    if (ti != nullptr)
+    {
+        // The TI's second and third targets of each slot, on its page 6E: the source in page B, then where to and how much
+        static constexpr juce::uint8 more[][3] { { 64, 90, 91 }, { 64, 92, 93 }, { 67, 94, 95 }, { 103, 96, 97 }, { 103, 98, 99 }, { 106, 100, 101 }, { 106, 102, 103 },
+                                                 { 109, 104, 105 }, { 109, 106, 107 } };
+        for (const auto& m : more)
+            if (const auto source = sourceOf (b[m[0]]); source != 0) route (source, ti[m[1]], about64 (ti[m[2]]));
     }
-    routes.write (s);
+    routes.write (s, ti != nullptr ? 12 : 6);
 
     // Effects
-    const auto chorus = part (a[105]), phaser = part (b[85]);
+    const auto chorus = ti != nullptr && a[103] == 0 ? 0.0f : part (a[105]), phaser = part (b[85]);
     if (chorus > 0.0f || phaser > 0.0f)
     {
         const auto isPhaser = phaser > chorus;
@@ -621,7 +804,7 @@ Module::Settings virusSettings (Bytes a)
                              { "chorusRate", within (msOf (isPhaser ? b[86] : a[106], 0.05f, 17.3f), 0.05f, 8.0f) } });
     }
     const auto space = juce::jmin (32, (int) a[112]);
-    const auto hasReverb = space >= 2 && space <= 4, hasDelay = space == 1 || space >= 5;
+    const auto hasReverb = ti == nullptr && space >= 2 && space <= 4, hasDelay = ti != nullptr ? space > 0 : space == 1 || space >= 5;
     const auto send = part (a[113]);
     if (hasReverb) s.insert (s.end(), { { "reverbMix", 0.6f * send }, { "reverbSize", 0.25f + 0.7f * part (a[116]) } });
     if (hasDelay)
@@ -631,7 +814,9 @@ Module::Settings virusSettings (Bytes a)
         int best = 0;
         for (int i = 1; i < 8; ++i) if (std::abs (std::log2 (times[i] / beats)) < std::abs (std::log2 (times[best] / beats))) best = i;
         s.insert (s.end(), { { "delayMix", 0.6f * send }, { "delayFeedback", 0.85f * part (a[115]) }, { "delayTime", (float) best } });
+        if (ti != nullptr) s.push_back ({ "pingPong", space >= 2 && space <= 5 ? 1.0f : 0.0f });
     }
+    if (ti != nullptr) tiSettings (s, a, ti, transpose);
     return s;
 }
 
@@ -685,7 +870,7 @@ const std::vector<Format>& formats()
     static const std::vector<Format> all {
         { Kind::nordLead, "nordlead", PatchLibrary::morphName,   "Nord Lead 2, 2X",            "*.syx;*.mid" },
         { Kind::synth1,   "synth1",   PatchLibrary::morphName,   "Synth1",                     "*.sy1" },
-        { Kind::virus,    "virus",    PatchLibrary::hyperName,   "Access Virus A, B, C",       "*.syx;*.mid" },
+        { Kind::virus,    "virus",    PatchLibrary::hyperName,   "Access Virus A, B, C, TI",   "*.syx;*.mid" },
         { Kind::prophet5, "prophet5", PatchLibrary::polyName,    "Prophet-5 and 10, Rev4",     "*.syx;*.mid" },
         { Kind::dx7,      "dx7",      PatchLibrary::fmName,      "DX7",                        "*.syx;*.mid" },
         { Kind::obxf,     "obxf",     "OB Analog",               "OB-Xf",                      "*.fxp" },
@@ -742,7 +927,7 @@ Module::Settings settingsOf (Kind kind, const juce::MemoryBlock& data)
     {
         case Kind::prophet5: return data.getSize() == prophetSize ? prophetSettings (b) : Module::Settings();
         case Kind::nordLead: return data.getSize() == nordSize ? nordSettings (b) : Module::Settings();
-        case Kind::virus:    return data.getSize() == virusSize ? virusSettings (b) : Module::Settings();
+        case Kind::virus:    return data.getSize() == virusSize ? virusSettings (b) : data.getSize() == virusTiSize ? virusSettings (b, b + virusSize) : Module::Settings();
         case Kind::synth1:   return data.getSize() == synth1Size ? synth1Settings (b) : Module::Settings();
         case Kind::dx7: case Kind::obxf: break;
     }
