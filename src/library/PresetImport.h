@@ -9,7 +9,7 @@ namespace ek
     every detail: what one of our instruments cannot do is left out or done in the nearest way there is. */
 namespace preset
 {
-    enum class Kind { dx7, prophet5, nordLead, synth1, virus, obxf };
+    enum class Kind { dx7, prophet5, nordLead, synth1, virus, obxf, nordLead3 }; // new ones at the end: banks are kept by their number too
 
     struct Format
     {

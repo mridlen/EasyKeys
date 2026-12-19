@@ -113,9 +113,15 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   they change with the song as you step through a set. Chords written above the words stay above them
 - A menu above the sound list picks the instrument, grouped into synthesizers, samplers, organs and keys,
   and plugins; each comes back with the sound it last had
-- Compressor, wah, drive, EQ, phaser, chorus, rotary speaker, tremolo, delay and reverb: up to ten in each
-  sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
-  to add, swap, copy or remove
+- Compressor, wah, distortion, EQ, phaser, chorus, rotary speaker, tremolo, delay, reverb and convolution reverb: up to
+  ten in each sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
+  to add, swap, copy or remove. The distortion has six models (tube, overdrive, fuzz, soft and hard clipping and
+  foldback); the reverb is a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width,
+  modulation, early reflections, ducking and a pre-delay that can follow the tempo. The convolution reverb plays
+  spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a spring), or a recording of
+  a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among
+  your recordings and goes with a song exported to another computer. The effects' *Presets* buttons offer
+  ready-made settings beside your own
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where
   the control is, so that nothing jumps. Saved with the song; right-clicking a control works too
@@ -132,7 +138,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   its channel
 - Keysplits: up to 64 sounds, split across the keyboard or layered, or one for each key, with a page that shows where each of
   them lies and another to mix them. Each has its own level,
-  pan, octave, semitones, mute, solo and sustain pedal switch
+  pan, octave, semitones, mute, solo and sustain pedal switch. A sound can be in more than one place: *Linked copy on
+  the right* in a part's menu makes a part that plays the same sound over its own range, with its own level, pan and
+  octave, and a change to the sound in either is made in both (the bass and treble of one organ, without the middle)
 - Uses several processor cores: the sounds of a split or a layer are made side by side
 - Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
   desktops. The Audio window tells whether it does, and counts dropouts
@@ -157,7 +165,7 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
 - Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
-  Clavia Nord Lead 2 and 2X or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Sequential Prophet-5 and
+  Clavia Nord Lead 2, 2X and 3 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Sequential Prophet-5 and
   Prophet-10 Rev4 (Vintage Poly), Yamaha DX7 (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
@@ -194,6 +202,7 @@ needed afterwards. To take a bank away, delete its file there.
 | Made for | Plays on | Files |
 |---|---|---|
 | Clavia Nord Lead 2, 2X | Morph Lead | `.syx`, `.mid` |
+| Clavia Nord Lead 3 | Morph Lead | `.syx`, `.mid` |
 | Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
 | Access Virus A, B, C, TI, TI2, Snow | Hyper Synth | `.syx`, `.mid` |
 | Sequential Prophet-5 and Prophet-10 (Rev4) | Vintage Poly | `.syx`, `.mid` |
@@ -222,6 +231,7 @@ a file only you can read. Switching it off deletes the file.
     tools/easykeys-control set module=instrument param=cutoff value=800
     tools/easykeys-control set module=song param=tempo value=128
     tools/easykeys-control add-effect type=delay
+    tools/easykeys-control add-part where=linked
 
 Changes are made as if you had made them, so the song shows that it has changed until it is saved. Saving over a
 sound, preset or song of the same name needs `replace=true`, and leaving a song with changes needs `discard=true`.

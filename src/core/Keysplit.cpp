@@ -2,6 +2,7 @@
 #include "Keyboards.h"
 #include "../instruments/PlayerModule.h"
 #include "../instruments/PluginModule.h"
+#include "../effects/Arpeggiator.h"
 
 namespace ek
 {
@@ -268,6 +269,7 @@ void Part::saveExtra (juce::XmlElement& xml) const
 {
     xml.setAttribute ("soundName", soundName);
     xml.setAttribute ("soundCategory", soundCategory);
+    if (isLinked()) xml.setAttribute ("link", link); // only then, so that files from before compare the same
     xml.addChildElement (chain.saveState().release());
 }
 
@@ -282,9 +284,11 @@ void Part::loadExtra (const juce::XmlElement& xml)
         chain.player().clear(); // or a kit from before would still be there when the sample player is chosen
         chain.loadState (*c);
     }
+    link = xml.getStringAttribute ("link");
     if (lowKey() > highKey())
         setRange (lowKey(), highKey());
     markClean();
+    syncedEdits = chain.edits();
 }
 
 //==============================================================================
@@ -324,6 +328,7 @@ void Keysplit::removePart (Part& p)
 {
     const auto it = std::find (playing.begin(), playing.end(), &p);
     if (it == playing.end() || playing.size() == 1) return;
+    unlink (p); // so that one left by itself is no longer marked as linked
     playing.erase (it);
     p.chain.suspendPlugins(); // their memory is wanted for others
     p.state = Part::State::retiring;
@@ -348,6 +353,131 @@ Part* Keysplit::split (Part& old, bool newPartOnLeft)
     (newPartOnLeft ? p : &old)->setRange (lo, at - 1);
     (newPartOnLeft ? &old : p)->setRange (at, hi);
     return p;
+}
+
+Part* Keysplit::addLinked (Part& old)
+{
+    if (old.lowKey() == old.highKey()) return nullptr;
+    const auto state = old.saveState();
+    auto* p = split (old, false);
+    if (p == nullptr) return nullptr;
+    const auto lo = p->lowKey(), hi = p->highKey();
+    p->loadState (*state);
+    p->setRange (lo, hi);
+    if (! old.isLinked()) old.link = juce::Uuid().toString();
+    p->link = old.link;
+    p->syncedEdits = p->chain.edits();
+    old.syncedEdits = old.chain.edits();
+    // Next to the one it came from
+    const auto from = std::find (playing.begin(), playing.end(), &old);
+    std::rotate (from + 1, playing.end() - 1, playing.end());
+    return p;
+}
+
+std::vector<Part*> Keysplit::linkedTo (const Part& part) const
+{
+    std::vector<Part*> others;
+    if (part.isLinked())
+        for (auto* p : playing)
+            if (p != &part && p->link == part.link) others.push_back (p);
+    return others;
+}
+
+void Keysplit::unlink (Part& part)
+{
+    const auto others = linkedTo (part);
+    part.link = {};
+    if (others.size() == 1) others.front()->link = {}; // a link of one is none
+}
+
+namespace
+{
+/** Without what the player's keyboard controls, which each part learns for itself. */
+juce::String withoutLearned (juce::XmlElement xml)
+{
+    std::function<void (juce::XmlElement&)> strip = [&] (juce::XmlElement& e)
+    {
+        for (auto* name : { "cc", "onCc" }) e.removeAttribute (name);
+        for (auto* c : e.getChildIterator()) strip (*c);
+    };
+    strip (xml);
+    return xml.toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());
+}
+
+/** Makes `to` the same as `from`, gently where it can: settings are moved one by one, so that
+    sound playing in it carries on. */
+void copyModule (const Module& from, Module& to)
+{
+    to.enabled = from.enabled.load();
+    if (dynamic_cast<const PluginModule*> (&from) != nullptr)
+    {
+        // A hosted plugin keeps its own state, which differs from copy to copy; only its settings are shared
+        for (auto* a : from.extraParams())
+            for (auto* b : to.extraParams())
+                if (a->spec.id == b->spec.id && a->get() != b->get()) b->set (a->get());
+        return;
+    }
+    for (auto* p : from.params())
+        if (auto* q = to.findParam (p->spec.id); q != nullptr && q->get() != p->get()) q->set (p->get());
+    const auto wanted = from.saveState();
+    if (withoutLearned (*wanted) != withoutLearned (*to.saveState()))
+        to.loadState (*wanted, true); // something that isn't a setting, such as a modulation matrix
+}
+
+bool sameShape (const Chain& a, const Chain& b)
+{
+    // By what is shown, so that one hosted plugin isn't taken for another
+    const auto same = [] (const Module& x, const Module& y) { return x.info.id == y.info.id && x.displayName() == y.displayName(); };
+    if (! same (a.instrument(), b.instrument()) || a.numEffects() != b.numEffects()) return false;
+    if ((a.arpeggiator() == nullptr) != (b.arpeggiator() == nullptr)) return false;
+    for (int i = 0; i < a.numEffects(); ++i)
+        if (! same (a.effectAt (i), b.effectAt (i))) return false;
+    return true;
+}
+} // namespace
+
+bool Keysplit::syncLinks()
+{
+    auto changedAny = false;
+    std::vector<juce::String> done;
+    for (auto* p : playing)
+    {
+        if (! p->isLinked() || std::find (done.begin(), done.end(), p->link) != done.end()) continue;
+        done.push_back (p->link);
+        const auto others = linkedTo (*p);
+        if (others.empty()) continue;
+
+        // The one that has been changed since they were last the same
+        Part* source = nullptr;
+        for (auto* q : others) if (source == nullptr && q->chain.edits() != q->syncedEdits) source = q;
+        if (source == nullptr && p->chain.edits() != p->syncedEdits) source = p;
+        if (source == nullptr) continue;
+
+        std::vector<Part*> group (others);
+        group.push_back (p);
+        for (auto* q : group)
+        {
+            if (q == source) continue;
+            const auto renamed = q->soundName != source->soundName || q->soundCategory != source->soundCategory;
+            changedAny = changedAny || renamed || ! sameShape (source->chain, q->chain);
+            if (sameShape (source->chain, q->chain))
+            {
+                copyModule (source->chain.instrument(), q->chain.instrument());
+                if (auto* a = source->chain.arpeggiator()) copyModule (*a, *q->chain.arpeggiator());
+                for (int i = 0; i < source->chain.numEffects(); ++i) copyModule (source->chain.effectAt (i), q->chain.effectAt (i));
+            }
+            else
+            {
+                q->chain.loadState (*source->chain.saveState(), true);
+            }
+            q->soundName = source->soundName;
+            q->soundCategory = source->soundCategory;
+            if (source->isEdited()) q->cleanState = source->cleanState;
+            else                    q->markClean();
+        }
+        for (auto* q : group) q->syncedEdits = q->chain.edits();
+    }
+    return changedAny;
 }
 
 std::vector<int> Keysplit::rowsFor (const std::vector<juce::Range<int>>& keys)

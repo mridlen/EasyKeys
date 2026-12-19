@@ -96,6 +96,12 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     tabs.onSelect = [this] (Part& p) { select (p); if (screen == Screen::mixer || screen == Screen::notes) showSplit (false); };
     tabs.onAdd = [this] (PartTabs::NewPart where) { addPart (where); };
     tabs.onDivide = [this] (int pieces) { dividePart (pieces); };
+    tabs.onLink = [this] { linkPart(); };
+    tabs.onUnlink = [this]
+    {
+        keysplit().unlink (*part);
+        partsChanged (*part);
+    };
     tabs.onToggleSplit = [this] { showSplit (screen != Screen::keysplit); };
     tabs.onToggleMixer = [this] { showScreen (screen != Screen::parts ? Screen::parts : Screen::sound); };
     splitView.onSelect = partMixer.onSelect = [this] (Part& p) { if (part != &p) select (p); };
@@ -127,6 +133,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     {
         if (song.sync()) layoutsChanged();
         layouts.showBeat (song.beatNow());
+        if (song.current().keysplit.syncLinks()) refreshNames(); // a linked part was changed, and the others with it
 
         // Recording along with the backing track: what it started, it stops
         const auto plays = song.track.isPlaying();
@@ -218,7 +225,11 @@ void MainView::show (Module& m, int page)
     else
     {
         auto p = std::make_unique<ModulePanel> (m);
-        p->onRemedy = [this] (Module::Remedy r) { putRight (r); };
+        p->onRemedy = [this, module = &m] (Module::Remedy r)
+        {
+            if (auto* c = dynamic_cast<ConvolutionReverb*> (module); c != nullptr && r == Module::Remedy::chooseImpulse) chooseImpulse (*c);
+            else putRight (r);
+        };
         if (input == nullptr) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });
         p->showPage (page);
         panel = std::move (p);
@@ -366,6 +377,16 @@ void MainView::dividePart (int pieces)
     if (k > 0 && part->keyboard() != k) return; // not one on show
     if (pieces - 1 > song.room() || ! keysplit().divide (*part, pieces)) return;
     partsChanged (*part);
+    showSplit (true);
+}
+
+void MainView::linkPart()
+{
+    const auto k = splitView.shownKeyboard();
+    if (song.room() < 1 || (k > 0 && part->keyboard() != k)) return;
+    auto* p = keysplit().addLinked (*part);
+    if (p == nullptr) return;
+    partsChanged (*p);
     showSplit (true);
 }
 
@@ -1024,25 +1045,38 @@ void MainView::RightClicks::mouseDown (const juce::MouseEvent& e)
     for (auto* c = e.originalComponent; c != nullptr && c != &view; c = c->getParentComponent())
         if (auto* p = dynamic_cast<ParamControl*> (c))
         {
-            if (p->canLearn() && ! p->hasMenuOfItsOwn()) view.offerToLearn (*c);
+            if (p->canLearn() && ! p->hasMenuOfItsOwn()) view.offerToLearn ({ c }, *c);
+            return;
+        }
+        else if (auto* graph = dynamic_cast<GraphView*> (c); graph != nullptr && ! graph->learnable().empty())
+        {
+            // Such as a joystick: each way it is dragged can follow a controller of its own
+            view.offerToLearn (graph->learnable(), *c);
             return;
         }
 }
 
-void MainView::offerToLearn (juce::Component& c)
+void MainView::offerToLearn (const std::vector<juce::Component*>& controls, juce::Component& near)
 {
-    const auto& p = dynamic_cast<ParamControl&> (c).controlled();
     juce::PopupMenu m;
-    m.addSectionHeader (p.spec.name);
-    m.addItem (1, "MIDI learn...");
-    if (p.learned.code >= 0) m.addItem (2, "Stop following " + Param::nameOfController (p.learned.code));
-    juce::Component::SafePointer<MainView> self (this);
-    juce::Component::SafePointer<juce::Component> control (&c);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (c), [self, control] (int r)
+    std::vector<juce::Component::SafePointer<juce::Component>> safe;
+    for (size_t i = 0; i < controls.size(); ++i)
     {
-        if (self == nullptr || control == nullptr) return;
-        if (r == 2) dynamic_cast<ParamControl&> (*control).controlled().forget();
-        if (r != 1) return;
+        const auto& p = dynamic_cast<ParamControl&> (*controls[i]).controlled();
+        const auto base = (int) i * 2 + 1;
+        m.addSectionHeader (p.spec.name);
+        m.addItem (base, "MIDI learn...");
+        if (p.learned.code >= 0) m.addItem (base + 1, "Stop following " + Param::nameOfController (p.learned.code));
+        safe.emplace_back (controls[i]);
+    }
+    juce::Component::SafePointer<MainView> self (this);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (near), [self, safe] (int r)
+    {
+        if (self == nullptr || r <= 0) return;
+        const auto i = (size_t) (r - 1) / 2;
+        if (i >= safe.size() || safe[i] == nullptr) return;
+        auto* control = safe[i].getComponent();
+        if (r % 2 == 0) return dynamic_cast<ParamControl&> (*control).controlled().forget();
         self->learnView.open (control);
         self->topBar.showLearning (true);
     });
@@ -1126,10 +1160,16 @@ juce::Result MainView::savePreset (Module& m, const juce::String& name)
 void MainView::showPresets (Module& m, juce::Component& button)
 {
     if (! isInPart (m)) return;
-    constexpr int saveItem = 1, startItem = 2, importFrom = 10, loadFrom = 100, deleteFrom = 10000;
+    constexpr int saveItem = 1, startItem = 2, importFrom = 10, loadFrom = 100, deleteFrom = 10000, readyFrom = 20000;
     const auto names = library.presetsOf (m.info.id);
+    const auto ready = m.factoryPresets();
     juce::PopupMenu menu, remove;
-    menu.addSectionHeader ("Presets of " + m.displayName());
+    if (! ready.empty())
+    {
+        menu.addSectionHeader ("Ready-made");
+        for (int i = 0; i < (int) ready.size(); ++i) menu.addItem (readyFrom + i, ready[(size_t) i].name);
+    }
+    menu.addSectionHeader ((ready.empty() ? "Presets of " : "Your presets of ") + m.displayName());
     for (int i = 0; i < names.size(); ++i) menu.addItem (loadFrom + i, names[i]);
     if (names.isEmpty()) menu.addItem (-1, "None saved yet", false);
     menu.addSeparator();
@@ -1142,19 +1182,19 @@ void MainView::showPresets (Module& m, juce::Component& button)
         if (instrument == f.instrument) menu.addItem (importFrom + (int) f.kind, juce::String ("Import Presets made for ") + f.madeFor + "...");
 
     juce::Component::SafePointer<MainView> self (this);
-    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self, target = part, module = &m, names] (int r)
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self, target = part, module = &m, names, ready] (int r)
     {
         if (self == nullptr || r <= 0 || self->part != target || ! self->isInPart (*module)) return; // something else is being worked on now
         if (r == saveItem) return self->askPresetName (*module);
-        if (r == startItem)
+        if (r == startItem || r >= readyFrom)
         {
-            module->apply ({});
+            module->apply (r >= readyFrom ? ready[(size_t) (r - readyFrom)].settings : Module::Settings {});
             const auto* shown = dynamic_cast<ModulePanel*> (self->panel.get());
             if (shown != nullptr && &shown->shows() == module) self->show (*module, shown->currentPage());
             return self->showName();
         }
         if (r >= importFrom && r < loadFrom) return self->importPresets ((preset::Kind) (r - importFrom));
-        if (r >= deleteFrom)
+        if (r >= deleteFrom && r < readyFrom)
         {
             const auto name = names[r - deleteFrom];
             juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Delete \"" + name + "\"?").withMessage ("It goes to the Trash.")
@@ -1402,6 +1442,29 @@ void MainView::importPresets (preset::Kind kind)
         self->browser.refresh();
         if (first >= 0) self->loadSound (first);
         else            self->topBar.setProblem (juce::String ("There are no presets for ") + preset::formatOf (kind).madeFor + " in that file");
+        self->keyboard.takeFocus();
+    });
+}
+
+void MainView::chooseImpulse (ConvolutionReverb& reverb)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    chooser = std::make_unique<juce::FileChooser> ("Choose a recording of a space (an impulse response)",
+                                                   juce::File::getSpecialLocation (juce::File::userMusicDirectory), formats.getWildcardForAllFormats());
+    juce::Component::SafePointer<MainView> self (this);
+    using B = juce::FileBrowserComponent;
+    chooser->launchAsync (B::openMode | B::canSelectFiles, [self, &reverb] (const juce::FileChooser& c)
+    {
+        if (self == nullptr || c.getResult() == juce::File()) return;
+        // Only while it is still on show: by now it may have been taken out
+        auto* shown = dynamic_cast<ModulePanel*> (self->panel.get());
+        if (shown == nullptr || &shown->shows() != &reverb) return;
+        if ((double) c.getResult().getSize() > 64.0 * 1024 * 1024) { self->topBar.setProblem ("That file is too big for a space"); return; }
+        juce::String name;
+        const auto done = SampleStore::import (c.getResult(), name, [] { return false; }); // a few seconds of sound, copied at once
+        if (done.failed()) { self->topBar.setProblem (done.getErrorMessage()); return; }
+        reverb.setOwn (name);
         self->keyboard.takeFocus();
     });
 }

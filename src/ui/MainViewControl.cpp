@@ -107,7 +107,7 @@ namespace
         "add-effect {part?, type, position?}, remove-effect {part?, position}, move-effect {part?, from, to}",
         "presets {part?, module?}, load-preset {part?, module?, name}, save-preset {part?, module?, name, replace?}",
         "save-sound {part?, name, replace?}, save-keysplit {name, replace?}",
-        "select-part {part}, add-part {where: layer | left | right}, remove-part {part}",
+        "select-part {part}, add-part {where: layer | left | right | linked}, remove-part {part}, unlink-part {part}",
         "select-layout {layout}, add-layout {copy?}, rename-layout {layout?, name}, move-layout {layout?, to}, remove-layout {layout?}",
         "songs, open-song {name, discard?}, new-song {discard?}, save-song {name?, replace?}",
     };
@@ -227,6 +227,9 @@ juce::var MainView::control (const juce::var& r)
             o2->setProperty ("keyboard", p->keyboard());
             o2->setProperty ("channel", p->channel());
             o2->setProperty ("edited", p->isEdited());
+            juce::Array<juce::var> links;
+            for (auto* q : keysplit().linkedTo (*p)) links.add ((int) (std::find (parts.begin(), parts.end(), q) - parts.begin()) + 1);
+            o2->setProperty ("linkedTo", links);
             o2->setProperty ("selected", p == part);
             partList.add (juce::var (o2.get()));
         }
@@ -416,13 +419,25 @@ juce::var MainView::control (const juce::var& r)
         {
             juce::Array<juce::var> list;
             for (const auto& p : library.presetsOf (t.module->info.id)) list.add (p);
+            juce::Array<juce::var> ready;
+            for (const auto& p : t.module->factoryPresets()) ready.add (p.name);
             auto o = object();
             o->setProperty ("presets", list);
+            o->setProperty ("readyMade", ready);
             return done (o);
         }
         if (what == "load-preset")
         {
-            if (! loadPreset (*t.module, name)) return failed ("There is no preset \"" + name + "\" for " + t.name);
+            // The player's own come first; then those that come with it
+            const auto ready = t.module->factoryPresets();
+            const auto it = std::find_if (ready.begin(), ready.end(), [&] (const auto& p) { return p.name == name; });
+            if (it != ready.end() && ! library.presetExists (name, t.module->info.id))
+            {
+                t.module->apply (it->settings);
+                if (const auto* shown = dynamic_cast<ModulePanel*> (panel.get()); shown != nullptr && &shown->shows() == t.module)
+                    show (*t.module, shown->currentPage());
+            }
+            else if (! loadPreset (*t.module, name)) return failed ("There is no preset \"" + name + "\" for " + t.name);
         }
         else
         {
@@ -465,15 +480,30 @@ juce::var MainView::control (const juce::var& r)
     {
         const auto where = text (r, "where").toLowerCase();
         const auto kind = where == "left" ? PartTabs::NewPart::left : where == "right" ? PartTabs::NewPart::right : PartTabs::NewPart::layer;
-        if (where.isNotEmpty() && where != "left" && where != "right" && where != "layer") return failed ("\"where\" is layer, left or right");
+        if (where.isNotEmpty() && where != "left" && where != "right" && where != "layer" && where != "linked") return failed ("\"where\" is layer, left, right or linked");
         if (input != nullptr) select (*part);
-        auto* p = addPart (kind);
+        Part* p = nullptr;
+        if (where == "linked")
+        {
+            if (song.room() > 0) p = keysplit().addLinked (*part);
+            if (p != nullptr) partsChanged (*p);
+        }
+        else p = addPart (kind);
         if (p == nullptr) return failed ("There is no room for another sound");
         changed();
         auto o = object();
         const auto& parts = keysplit().parts();
         o->setProperty ("part", (int) (std::find (parts.begin(), parts.end(), p) - parts.begin()) + 1);
         return done (o);
+    }
+
+    if (what == "unlink-part")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        if (! part->isLinked()) return failed ("That part isn't linked");
+        keysplit().unlink (*part);
+        changed();
+        return done();
     }
 
     if (what == "remove-part")

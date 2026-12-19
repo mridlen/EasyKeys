@@ -11,6 +11,9 @@ std::unique_ptr<Module> createChorus();
 std::unique_ptr<Module> createDelay();
 std::unique_ptr<Module> createReverb();
 
+/** The distortion's curve for each of its models, for the tests. */
+float distortionShape (int model, float x, float gain, float bias);
+
 // In Pedals.cpp
 std::unique_ptr<Module> createCompressor();
 std::unique_ptr<Module> createWah();

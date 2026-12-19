@@ -123,7 +123,8 @@ void ModulePanel::showRemedy()
 {
     remedy = module.remedy();
     fix.setVisible (remedy != Module::Remedy::none);
-    fix.setButtonText (remedy == Module::Remedy::addVoice ? "Add a microphone" : remedy == Module::Remedy::getSamples ? "Download..." : "Switch inputs live");
+    fix.setButtonText (remedy == Module::Remedy::addVoice ? "Add a microphone" : remedy == Module::Remedy::getSamples ? "Download..."
+                      : remedy == Module::Remedy::chooseImpulse ? "Choose a file..." : "Switch inputs live");
     resized(); // the Presets button goes beside it
 }
 

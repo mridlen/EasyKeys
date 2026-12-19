@@ -85,7 +85,7 @@ public:
     virtual juce::String status() const { return {}; }
 
     /** What would put that right, where one press can do it. */
-    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin };
+    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin, chooseImpulse };
     virtual Remedy remedy() const { return Remedy::none; }
 
     /** Whether it makes sound, or is about to, without a key being held. Audio thread. */
@@ -106,6 +106,10 @@ public:
         Percentages go from 0 to 1 and choices count from 0. Message thread. */
     using Settings = std::vector<std::pair<const char*, float>>;
     void apply (const Settings&);
+
+    /** Settings that come with it, offered by its Presets button beside the player's own. */
+    struct FactoryPreset { juce::String name; Settings settings; };
+    virtual std::vector<FactoryPreset> factoryPresets() const { return {}; }
 
     /** Switching is crossfaded on the audio thread, so it never clicks. */
     std::atomic<bool> enabled { true };

@@ -19,6 +19,7 @@ public:
     std::function<void (Part&)> onSelect;
     std::function<void (NewPart)> onAdd;
     std::function<void (int pieces)> onDivide;
+    std::function<void()> onLink, onUnlink; // the selected part
     std::function<void()> onToggleSplit, onToggleMixer;
 
     enum class Open { neither, keysplit, mixer };

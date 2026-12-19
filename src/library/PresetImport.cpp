@@ -8,7 +8,7 @@ namespace ek::preset
 
 namespace
 {
-constexpr size_t prophetSize = 128, nordSize = 66, virusSize = 256, virusTiSize = 512, synth1Values = 99, synth1Size = 2 * synth1Values;
+constexpr size_t prophetSize = 128, nordSize = 66, nord3Size = 200, virusSize = 256, virusTiSize = 512, synth1Values = 99, synth1Size = 2 * synth1Values;
 constexpr int mostSounds = 20000;          // in one file
 constexpr juce::int64 mostInZip = 64 << 20; // once unpacked
 constexpr const char* packedAs = "EasyKeys bank 1";
@@ -99,6 +99,88 @@ std::vector<Sound> readNord (const juce::MemoryBlock& file)
                     sounds.push_back (sound (p + slot * 2 * nordSize, "Performance " + juce::String::charToString ((juce::juce_wchar) ('A' + m[4] / 10))
                                                                       + juce::String (m[4] % 10) + " " + juce::String::charToString ((juce::juce_wchar) ('a' + (int) slot))));
         }
+    }
+    return sounds;
+}
+
+/** A Nord Lead 3 program, as the manual's "Patch (Program) dump format" gives it: a stream of bits,
+    most significant first, each setting only as wide as it needs. These are the widths, in order. */
+enum Nord3 : int
+{
+    n3Osc1Shape, n3Osc2Coarse, n3Osc2Fine, n3Osc2Shape, n3OscMix, n3OscMod, n3Lfo1Rate, n3Lfo1Amount, n3Lfo2Rate, n3Lfo2Amount,
+    n3AmpAttack, n3AmpDecay, n3AmpSustain, n3AmpRelease, n3Level, n3FiltAttack, n3FiltDecay, n3FiltSustain, n3FiltRelease,
+    n3ModAttack, n3ModDecay, n3ModAmount, n3FiltAmount, n3Freq1, n3Resonance, n3Freq2, n3UnisonAmount, n3Dist, n3Sync1Tune, n3Sync2Tune,
+    n3Seed1, n3Seed2, n3Osc1ModAmount, n3Osc2ModAmount, n3Osc2Carrier, n3Osc2NoiseType, n3Osc2ModPitch, n3Osc2NoiseFreq, n3Spare1, n3Spare2,
+    n3GlideRate, n3ArpRate, n3VibratoRate, n3VibratoAmount, n3ArpDivisor, n3Lfo1Divisor, n3Lfo2Divisor, n3Transpose, n3Spare3, n3Spare4,
+    n3Osc1Wave, n3Osc1Sync, n3Osc2Wave, n3Osc2Sync, n3Osc2Keys, n3Osc2Partial, n3OscModType,
+    n3Lfo1Wave, n3Lfo1To, n3Lfo1EnvKbs, n3Lfo1Mono, n3Lfo1Invert, n3Lfo2Wave, n3Lfo2To, n3Lfo2EnvKbs, n3Lfo2Mono, n3Lfo2Invert,
+    n3ModInvert, n3ModTo, n3ModRelease, n3ModRepeat, n3Filt1Type, n3Filt1Slope, n3FiltVelocity, n3Filt1Keys, n3FiltInvert,
+    n3AmpExp, n3ModExp, n3FiltExp, n3FiltDual, n3Filt2Env, n3Filt2Type, n3FiltBypass, n3Lfo1Clock, n3Lfo2Clock, n3ArpClock, n3MixNoise,
+    n3GlideMode, n3VibratoSource, n3Mono, n3ArpRun, n3Spare5, n3Unison, n3OctaveShift, n3ChordMem, n3ArpMode, n3ArpRange, n3ArpKeys,
+    n3Spare6, n3Spare7, n3Legato, n3MonoAlloc, n3Morphs // then four groups of 26 signed bytes: wheel, aftertouch, velocity, keyboard
+};
+constexpr int nord3Widths[n3Morphs] {
+    7, 7, 7, 7, 7, 7, 7, 7, 7, 7,   7, 7, 7, 7, 7, 7, 7, 7, 7,   7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
+    7, 7, 7, 7, 7, 7, 7, 7, 8, 8,   7, 7, 7, 7, 7, 7, 7, 7, 8, 8,
+    3, 1, 3, 1, 1, 1, 3,   3, 4, 2, 1, 1, 3, 4, 2, 1, 1,   1, 4, 1, 1, 3, 2, 1, 1, 1,
+    1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1,   2, 2, 1, 1, 8, 1, 3, 1, 3, 3, 1,   8, 1, 1, 2 };
+constexpr int nord3MorphParams = 26;
+
+struct Nord3Bits
+{
+    Bytes data;
+    size_t size;
+    int bit (size_t i) const { return i / 8 < size ? (data[i / 8] >> (7 - i % 8)) & 1 : 0; }
+    int read (size_t from, int width) const { int v = 0; for (int k = 0; k < width; ++k) v = v * 2 + bit (from + (size_t) k); return v; }
+    int operator[] (int which) const
+    {
+        size_t at = 0;
+        for (int i = 0; i < which; ++i) at += (size_t) nord3Widths[i];
+        return read (at, nord3Widths[which]);
+    }
+    /** How far a morph group moves one of the 26: in knob steps, either way. */
+    int morph (int group, int param) const
+    {
+        size_t at = 0;
+        for (int i = 0; i < n3Morphs; ++i) at += (size_t) nord3Widths[i];
+        return (juce::int8) read (at + (size_t) (group * nord3MorphParams + param) * 8, 8);
+    }
+};
+
+std::vector<Sound> readNord3 (const juce::MemoryBlock& file)
+{
+    // Clavia, device, 09 for this model, 20 or 21 for a program, where it was, its name, sixteen spares, its
+    // version as two 7-bit bytes, then the program's bits. The manual says they are "8 to 7 bit converted"
+    // without saying how, so both ways that is usually done are tried: the version number, which the
+    // program's bits begin with too, tells which is right.
+    std::vector<Sound> sounds;
+    for (const auto& [m, size] : messagesIn (file))
+    {
+        if (size < 40 + 190 || m[0] != 0x33 || m[2] != 0x09 || (m[3] != 0x20 && m[3] != 0x21)) continue;
+        const auto version = m[38] << 7 | m[39];
+        const auto* p = m + 40;
+        const auto count = size - 40;
+
+        // As one stream of 7-bit groups
+        std::vector<juce::uint8> stream ((count * 7 + 7) / 8, 0);
+        for (size_t i = 0; i < count * 7; ++i)
+            if ((p[i / 7] >> (6 - i % 7)) & 1) stream[i / 8] |= (juce::uint8) (0x80 >> (i % 8));
+        // Or as groups of eight: a byte of the top bits, then the seven bytes they belong to
+        std::vector<juce::uint8> grouped;
+        for (size_t g = 0; g + 1 < count; g += 8)
+            for (size_t k = 1; k < 8 && g + k < count; ++k)
+                grouped.push_back ((juce::uint8) (p[g + k] | ((p[g] >> (7 - k)) & 1) << 7));
+
+        const auto startsWithVersion = [version] (const std::vector<juce::uint8>& v) { return v.size() > 2 && (v[0] << 8 | v[1]) == version && version > 0; };
+        const auto& bits = startsWithVersion (grouped) && ! startsWithVersion (stream) ? grouped : stream;
+        const auto skip = startsWithVersion (bits) ? (size_t) 2 : (size_t) 0;
+        std::array<juce::uint8, nord3Size> v {};
+        for (size_t i = 0; i < v.size() && i + skip < bits.size(); ++i) v[i] = bits[i + skip];
+
+        auto name = textOf (m + 6, 16);
+        if (name.isEmpty()) name = m[3] == 0x21 ? "Program " + juce::String (m[4] + 1) + "-" + juce::String (m[5] + 1).paddedLeft ('0', 3)
+                                                : "Slot " + juce::String::charToString ((juce::juce_wchar) ('A' + juce::jlimit (0, 3, (int) m[4])));
+        sounds.push_back ({ name, juce::MemoryBlock (v.data(), v.size()) });
     }
     return sounds;
 }
@@ -459,6 +541,127 @@ Module::Settings synth1Settings (Bytes data)
     return s;
 }
 
+/** A Nord Lead 3 program on the Morph Lead: two oscillators with sync and FM, one filter, the mod envelope,
+    the first LFO that does something, and the morph group that moves most. */
+Module::Settings nord3Settings (Bytes data)
+{
+    const Nord3Bits v { data, nord3Size };
+    // 0.5 ms to 45 s on the Nord, within what Morph Lead's envelopes reach
+    const auto attackMs = [] (int knob) { return within (msOf (knob, 0.5f, 7.72f), 0.5f, 10000.0f); };
+    const auto envMs = [] (int knob) { return within (msOf (knob, 0.5f, 7.72f), 5.0f, 12000.0f); };
+    const auto lfoHz = [] (int knob) { return within (0.0296f * std::pow (523.0f / 0.0296f, part (knob)), 0.05f, 40.0f); }; // 33.8 s to 523 Hz
+    const auto squared = [] (int knob) { return part (knob) * part (knob); };
+
+    // Oscillators: saw, pulse, triangle, sine, noise and dual sine
+    const auto w1 = juce::jlimit (0, 5, v[n3Osc1Wave]), w2 = juce::jlimit (0, 5, v[n3Osc2Wave]);
+    static constexpr float wave1[] { 0, 1, 2, 3, 0, 3 }, wave2[] { 0, 1, 2, 3, 4, 3 };
+    const auto mixNoise = v[n3MixNoise] != 0;
+    const auto semis = (float) juce::jlimit (-60, 60, v[n3Osc2Coarse] - 64);
+    const auto pulseShape = w1 == 1 ? v[n3Osc1Shape] : v[n3Osc2Shape];
+
+    // Oscillator modulation: DM, distortion, filter FM, FM, DFM, ring
+    const auto modType = juce::jlimit (0, 5, v[n3OscModType]);
+    const auto modAmount = part (v[n3OscMod]);
+    const auto isFm = modType == 3 || modType == 4, isRing = modType == 5 && v[n3OscMod] >= 64;
+    auto drive = modType == 1 ? modAmount : modType == 0 ? 0.4f : 0.0f;
+
+    // Filter: LP, HP, BP, BR, Classic and Dist LP; the low-pass at 24, 12 or 6 dB
+    const auto type = juce::jlimit (0, 5, v[n3Filt1Type]);
+    float filterType = 1.0f;
+    switch (type)
+    {
+        case 0: filterType = v[n3Filt1Slope] == 0 ? 1.0f : 0.0f; break;
+        case 1: filterType = 2.0f; break;
+        case 2: filterType = 3.0f; break;
+        case 3: filterType = 4.0f; break;
+        case 4: filterType = 1.0f; break;
+        default: filterType = 0.0f; drive = juce::jmax (drive, part (v[n3Dist])); break;
+    }
+    const auto filterSign = v[n3FiltInvert] != 0 ? -1.0f : 1.0f;
+
+    // Of the morph groups, the one that moves most becomes ours; velocity on the level is touch
+    int group = -1, most = 0;
+    for (int g = 0; g < 3; ++g)
+    {
+        int total = 0;
+        for (int i = 0; i < nord3MorphParams; ++i) total += std::abs (v.morph (g, i));
+        if (g == 2) total -= std::abs (v.morph (2, 25)); // the velocity on the level
+        if (total > most) { most = total; group = g; }
+    }
+    const auto touchOnLevel = juce::jmax (0, v.morph (2, 25));
+    const auto level = juce::jlimit (1, 127, v[n3Level]);
+
+    Module::Settings s {
+        { "wave1", wave1[w1] }, { "wave2", mixNoise ? 4.0f : wave2[w2] }, { "semi2", inReach (semis, -24.0f, 48.0f) },
+        { "fine2", within ((float) (v[n3Osc2Fine] - 64) * 50.0f / 64.0f, -50.0f, 50.0f) },
+        { "sync", v[n3Osc1Sync] != 0 || v[n3Osc2Sync] != 0 ? 1.0f : 0.0f }, { "keys2", v[n3Osc2Keys] != 0 ? 1.0f : 0.0f },
+        { "pulseWidth", 0.5f + 0.45f * part (pulseShape) }, { "mix", part (v[n3OscMix]) },
+        { "noise", w1 == 4 ? 0.7f * (1.0f - part (v[n3OscMix])) : 0.0f },
+        { "fm", isFm ? modAmount : 0.0f }, { "fmBack", 1 }, { "ring", isRing ? 1.0f : 0.0f }, { "drive", within (drive, 0.0f, 1.0f) },
+        { "filterType", filterType }, { "cutoff", within (msOf (v[n3Freq1], 20.0f, 12.7f), 20.0f, 18000.0f) }, { "resonance", 0.95f * part (v[n3Resonance]) },
+        { "filterEnv", percent (filterSign * part (v[n3FiltAmount])) }, { "keyTrack", v[n3Filt1Keys] != 0 ? 3.0f : 0.0f },
+        { "filterTouch", v[n3FiltVelocity] != 0 ? 0.75f : 0.0f },
+        { "filterAttack", attackMs (v[n3FiltAttack]) }, { "filterDecay", envMs (v[n3FiltDecay]) }, { "filterSustain", part (v[n3FiltSustain]) }, { "filterRelease", envMs (v[n3FiltRelease]) },
+        { "loudAttack", attackMs (v[n3AmpAttack]) }, { "loudDecay", envMs (v[n3AmpDecay]) }, { "loudSustain", part (v[n3AmpSustain]) }, { "loudRelease", envMs (v[n3AmpRelease]) },
+        { "loudTouch", within ((float) touchOnLevel / (float) level, 0.0f, 1.0f) }, { "volume", decibels ((float) level / 100.0f) },
+        { "mode", v[n3Mono] == 0 ? 0.0f : v[n3Legato] != 0 ? 2.0f : 1.0f }, { "unison", v[n3Unison] != 0 ? 1.0f : 0.0f },
+        { "unisonDetune", part (v[n3UnisonAmount]) },
+        { "glide", v[n3GlideMode] != 0 && v[n3GlideRate] > 0 ? msOf (v[n3GlideRate], 3.0f, 13.1f) : 2.0f },
+        { "transpose", within (12.0f * (float) (juce::jlimit (0, 4, v[n3OctaveShift]) - 2) + (float) juce::jlimit (-12, 12, v[n3Transpose] - 64), -24.0f, 24.0f) } };
+
+    // The mod envelope: to oscillator 2's pitch, the FM or the pulse width, as ours can
+    {
+        const auto to = juce::jlimit (0, 11, v[n3ModTo]);
+        const auto sign = v[n3ModInvert] != 0 ? -1.0f : 1.0f;
+        const auto amount = part (v[n3ModAmount]) * sign;
+        const float target = to <= 2 ? 0.0f : to >= 6 && to <= 8 ? 2.0f : to == 9 ? 1.0f : -1.0f;
+        if (target >= 0.0f)
+            s.insert (s.end(), { { "modAttack", within (attackMs (v[n3ModAttack]), 0.5f, 5000.0f) }, { "modDecay", within (envMs (v[n3ModDecay]), 5.0f, 8000.0f) },
+                                 { "modTo", target }, { "modAmount", percent (target == 0.0f ? 2.5f * amount : amount) } });
+        else s.push_back ({ "modAmount", 0 });
+    }
+
+    // One LFO: the first, or the second if only it does anything
+    const auto useSecond = v[n3Lfo1Amount] == 0 && v[n3Lfo2Amount] > 0 && v[n3Lfo2To] <= 9;
+    const auto lfoTo = juce::jlimit (0, 11, useSecond ? v[n3Lfo2To] : v[n3Lfo1To]);
+    static constexpr float targets[] { 0, 1, 0, 2, 2, 2, 3, 3, 3, 4, -1, 5 };
+    const auto target = useSecond && lfoTo >= 10 ? -1.0f : targets[lfoTo];
+    if (target >= 0.0f)
+    {
+        static constexpr float shapes[] { 0, 1, 2, 3, 4, 0 };
+        static constexpr double periods[] { 128, 64, 32, 16, 8, 4, 2, 4.0 / 3.0, 1, 2.0 / 3.0, 0.5, 1.0 / 3.0, 0.25, 1.0 / 6.0, 0.125 }; // 32/1 to 1/32, in beats
+        const auto amountKnob = useSecond ? v[n3Lfo2Amount] : v[n3Lfo1Amount];
+        const auto clocked = (useSecond ? v[n3Lfo2Clock] : v[n3Lfo1Clock]) != 0;
+        const auto beats = periods[juce::jlimit (0, 14, (useSecond ? v[n3Lfo2Divisor] : v[n3Lfo1Divisor]) * 15 / 128)];
+        s.insert (s.end(), { { "lfoTo", target }, { "lfoShape", shapes[juce::jlimit (0, 5, useSecond ? v[n3Lfo2Wave] : v[n3Lfo1Wave])] },
+                             { "lfoRate", lfoHz (useSecond ? v[n3Lfo2Rate] : v[n3Lfo1Rate]) },
+                             { "lfoFollow", clocked && beats >= 0.15 && beats <= 5.0 ? followFor (beats) : 0.0f },
+                             { "lfoAmount", target <= 1.0f ? squared (amountKnob) : part (amountKnob) } });
+    }
+    else s.push_back ({ "lfoAmount", 0 });
+
+    // The morph group that moves most: the wheel, aftertouch or velocity
+    if (group >= 0)
+    {
+        static constexpr float from[] { 0, 2, 1 }; // our wheel, pressure and touch
+        s.push_back ({ "morphFrom", from[group] });
+        const auto steps = [&] (int param) { return (float) v.morph (group, param); };
+        const MorphTo morph { s };
+        morph ("morphCutoff", steps (22) / 12.7f / 5.0f);
+        morph ("morphResonance", steps (24) / 127.0f);
+        morph ("morphEnv", filterSign * steps (21) / 127.0f);
+        if (w1 == 1 || w2 == 1) morph ("morphWidth", steps (w1 == 1 ? 11 : 12) / 127.0f);
+        if (isFm) morph ("morphFm", steps (9) / 127.0f);
+        morph ("morphPitch2", steps (8) / 24.0f);
+        morph ("morphMix", steps (10) / 127.0f);
+        morph ("morphAttack", steps (13) / 7.72f / 4.0f);
+        morph ("morphDecay", steps (14) / 7.72f / 4.0f);
+        if (! useSecond) morph ("morphLfoRate", steps (0) / 11.3f / 3.0f);
+        if (! useSecond) morph ("morphLfoAmount", steps (1) / 127.0f);
+    }
+    return s;
+}
+
 /** Keeps the routes that matter most, as there are more in the Virus than in ours. */
 struct Routes
 {
@@ -516,13 +719,27 @@ void put (Module::Settings& s, const char* id, float value)
     s.push_back ({ id, value });
 }
 
-/** What only a Virus TI has: its kinds of oscillator, a third one, unison, ladders, saturation, slopes, more envelopes, distortion, EQ and reverb. */
+/** The third oscillator of a Virus C or TI, on page B. Off in a sound that has none. */
+void thirdOscillator (Module::Settings& s, Bytes a, float transpose)
+{
+    const auto* b = a + 128;
+    const auto main = within ((float) a[36] / 64.0f, 0.0f, 1.0f);
+    const auto semi2 = (float) (a[25] - 64);
+    const auto third = juce::jlimit (0, 67, (int) b[41]);
+    if (third == 0) return;
+    static constexpr float waves[] { 0, 1, 1, 2, 3, 4 }; // off, following 2 (a saw), saw, pulse, sine, triangle; the spectral waves become triangles
+    put (s, "osc3Wave", third < 6 ? waves[third] : 4.0f);
+    put (s, "osc3Semi", inReach ((third == 1 ? semi2 : (float) (b[43] - 64)) + transpose, -24.0f, 24.0f));
+    put (s, "osc3Fine", -0.39f * (float) b[44]);
+    put (s, "osc3Level", 0.8f * part (b[42]) * main);
+}
+
+/** What a Virus TI has: its kinds of oscillator, a third one, unison, ladders, saturation, slopes, more envelopes, distortion, EQ and reverb. */
 void tiSettings (Module::Settings& s, Bytes a, Bytes ti, float transpose)
 {
     const auto* b = a + 128;
     const auto* more = ti + 128; // page 6F
     enum { classic, hyperSaw, wavetable, grain, wavePulse, grains, vowels };
-    const auto main = within ((float) a[36] / 64.0f, 0.0f, 1.0f);
 
     // Oscillators 1 and 2: their kind, on page 6E, says what their shape, width and wave knobs mean
     for (int n = 0; n < 2; ++n)
@@ -566,16 +783,7 @@ void tiSettings (Module::Settings& s, Bytes a, Bytes ti, float transpose)
     if (a[28] != 0) put (s, "sync", 1.0f);
     if (a[27] > 0 && b[34] != 3 && b[34] < 4 && ti[35] != 1) put (s, "fm", 0.75f * part (a[27]));
 
-    // The third oscillator
-    const auto third = juce::jlimit (0, 67, (int) b[41]);
-    if (third > 0)
-    {
-        static constexpr float waves[] { 0, 1, 1, 2, 3, 4 }; // off, following 2 (a saw), saw, pulse, sine, triangle; the spectral waves become triangles
-        put (s, "osc3Wave", third < 6 ? waves[third] : 4.0f);
-        put (s, "osc3Semi", inReach ((third == 1 ? semi2 : (float) (b[43] - 64)) + transpose, -24.0f, 24.0f));
-        put (s, "osc3Fine", -0.39f * (float) b[44]);
-        put (s, "osc3Level", 0.8f * part (b[42]) * main);
-    }
+    thirdOscillator (s, a, transpose);
 
     // Unison, which moved to page 6F
     const auto unison = juce::jlimit (0, 15, (int) more[120]);
@@ -817,6 +1025,14 @@ Module::Settings virusSettings (Bytes a, Bytes ti = nullptr)
         if (ti != nullptr) s.push_back ({ "pingPong", space >= 2 && space <= 5 ? 1.0f : 0.0f });
     }
     if (ti != nullptr) tiSettings (s, a, ti, transpose);
+    else
+    {
+        // A Virus C's third oscillator, and the slope of its sustains. A sound from before them has
+        // none: no third oscillator, and nothing (0) where the slopes are, which is taken as level.
+        thirdOscillator (s, a, transpose);
+        if (a[57] != 0) put (s, "filterSlope", 60.0f * about64 (a[57]));
+        if (a[62] != 0) put (s, "loudSlope", 60.0f * about64 (a[62]));
+    }
     return s;
 }
 
@@ -869,6 +1085,7 @@ const std::vector<Format>& formats()
 {
     static const std::vector<Format> all {
         { Kind::nordLead, "nordlead", PatchLibrary::morphName,   "Nord Lead 2, 2X",            "*.syx;*.mid" },
+        { Kind::nordLead3, "nordlead3", PatchLibrary::morphName,  "Nord Lead 3",                "*.syx;*.mid" },
         { Kind::synth1,   "synth1",   PatchLibrary::morphName,   "Synth1",                     "*.sy1" },
         { Kind::virus,    "virus",    PatchLibrary::hyperName,   "Access Virus A, B, C, TI",   "*.syx;*.mid" },
         { Kind::prophet5, "prophet5", PatchLibrary::polyName,    "Prophet-5 and 10, Rev4",     "*.syx;*.mid" },
@@ -897,6 +1114,7 @@ std::vector<Bank> read (Kind kind, const juce::String& fileName, const juce::Mem
     {
         case Kind::prophet5: sounds = readProphet (data); break;
         case Kind::nordLead: sounds = readNord (data); break;
+        case Kind::nordLead3: sounds = readNord3 (data); break;
         case Kind::virus:    sounds = readVirus (data); break;
         case Kind::synth1:   sounds = readSynth1 (data); break;
         case Kind::obxf:     sounds = readObxf (name, data); break;
@@ -927,6 +1145,7 @@ Module::Settings settingsOf (Kind kind, const juce::MemoryBlock& data)
     {
         case Kind::prophet5: return data.getSize() == prophetSize ? prophetSettings (b) : Module::Settings();
         case Kind::nordLead: return data.getSize() == nordSize ? nordSettings (b) : Module::Settings();
+        case Kind::nordLead3: return data.getSize() == nord3Size ? nord3Settings (b) : Module::Settings();
         case Kind::virus:    return data.getSize() == virusSize ? virusSettings (b) : data.getSize() == virusTiSize ? virusSettings (b, b + virusSize) : Module::Settings();
         case Kind::synth1:   return data.getSize() == synth1Size ? synth1Settings (b) : Module::Settings();
         case Kind::dx7: case Kind::obxf: break;
