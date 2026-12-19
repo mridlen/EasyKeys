@@ -10,6 +10,12 @@ class GraphView final : public juce::Component, private juce::Timer
 {
 public:
     GraphView (Module&, Graph, juce::Colour accent);
+    ~GraphView() override;
+
+    /** What dragging moves, each as a strip along an edge that can be connected to a controller
+        (its bottom for left and right, its right for up and down). Empty if dragging moves nothing. */
+    std::vector<juce::Component*> learnable() const;
+    void resized() override;
     void paint (juce::Graphics&) override;
     void mouseMove (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override { if (! isMouseButtonDown()) { handle = -1; repaint(); } }
@@ -31,6 +37,9 @@ private:
     juce::Rectangle<float> cellArea (int cell) const;
     int cellAt (juce::Point<float>) const; // -1 for none
     std::vector<Param*> dragged() const;
+
+    class Axis;
+    std::vector<std::unique_ptr<Axis>> axes;
 
     Module& module;
     Graph graph;

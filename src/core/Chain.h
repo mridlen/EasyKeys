@@ -91,6 +91,8 @@ public:
     bool isBusy() const noexcept;
     bool isSettled() const noexcept; // nothing is being swapped, and it makes sound only for keys
     juce::uint64 stamp() const noexcept; // another number after any setting has changed
+    /** The same for the message thread: another number after anything has been changed there. */
+    juce::uint64 edits() const noexcept;
 
     std::unique_ptr<juce::XmlElement> saveState() const;
     void loadState (const juce::XmlElement&, bool keepsLearned = false); // as for a module

@@ -30,6 +30,14 @@ public:
             g.fillRoundedRectangle (r.toFloat(), theme::corner);
             g.setColour (theme::part (i).withAlpha (chosen ? 1.0f : 0.6f));
             g.fillRoundedRectangle (r.removeFromLeft (5).toFloat(), 2.0f);
+            if (parts[(size_t) i]->isLinked())
+            {
+                // Two links of a chain: it shares its sound with another tab
+                auto mark = r.removeFromRight (26).toFloat().withSizeKeepingCentre (18.0f, 10.0f);
+                g.setColour (theme::dim);
+                g.drawRoundedRectangle (mark.withWidth (11.0f), 4.0f, 1.6f);
+                g.drawRoundedRectangle (mark.withTrimmedLeft (7.0f), 4.0f, 1.6f);
+            }
             g.setColour (chosen ? theme::text : theme::dim);
             g.setFont (theme::body (15.0f, chosen));
             g.drawText (parts[(size_t) i]->soundName, r.reduced (8, 0), juce::Justification::centredLeft);
@@ -52,11 +60,14 @@ PartTabs::PartTabs (Song& k) : song (k), row (std::make_unique<Row> (*this))
 
     add.onClick = [this]
     {
+        constexpr int linkItem = 50, unlinkItem = 51;
         const auto canSplit = selected != nullptr && selected->lowKey() < selected->highKey();
         juce::PopupMenu m;
         m.addItem (1, "Layer on the same keys");
         m.addItem (2, "Split, new sound on the left", canSplit);
         m.addItem (3, "Split, new sound on the right", canSplit);
+        m.addItem (linkItem, "Linked copy on the right (one sound in two places)", canSplit);
+        if (selected != nullptr && selected->isLinked()) m.addItem (unlinkItem, "Unlink this one from its linked copies");
         // Copies of the selected sound, to be swapped for others one by one
         const auto keys = selected == nullptr ? 0 : selected->highKey() - selected->lowKey() + 1;
         const auto most = 1 + juce::jmin (song.room(), Keysplit::maxParts - (int) song.current().keysplit.parts().size());
@@ -69,7 +80,9 @@ PartTabs::PartTabs (Song& k) : song (k), row (std::make_unique<Row> (*this))
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [self] (int r)
         {
             if (self == nullptr || r <= 0) return;
-            if (r > 100) { if (self->onDivide) self->onDivide (r - 100); }
+            if (r == linkItem) { if (self->onLink) self->onLink(); }
+            else if (r == unlinkItem) { if (self->onUnlink) self->onUnlink(); }
+            else if (r > 100) { if (self->onDivide) self->onDivide (r - 100); }
             else if (self->onAdd) self->onAdd ((NewPart) (r - 1));
         });
     };

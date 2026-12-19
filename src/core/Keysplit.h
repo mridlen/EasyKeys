@@ -19,6 +19,11 @@ public:
 
     // Which library sound is in here. Message thread only.
     juce::String soundName, soundCategory, cleanState;
+
+    /** Parts with the same link play one sound: a change to one is made to the others too, while
+        each keeps its own keys, transposition, level and pan. Empty for none. Message thread only. */
+    juce::String link;
+    bool isLinked() const { return link.isNotEmpty(); }
     void markClean()      { cleanState = chain.saveState()->toString(); }
     bool isEdited() const { return chain.saveState()->toString() != cleanState; }
 
@@ -55,6 +60,7 @@ private:
     enum class State { free, live, retiring };
     std::atomic<State> state { State::free };
     std::atomic<bool> silenceFirst { false };
+    juce::uint64 syncedEdits = 0; // chain.edits() when it was last the same as its linked parts
 
     /** Makes the sound, but doesn't mix it. Different parts may do so on different threads at
         the same time. Returns false if the part has gone, and may not be touched any more. */
@@ -129,6 +135,16 @@ public:
     /** Shares out a part's keys among this many copies of it, itself included. False if it has
         too few keys or there is no room. */
     bool divide (Part&, int pieces);
+
+    /** A copy of the part on the keys to the right of it, linked to it (see Part::link): both
+        then play one sound. Null if there is no room or it has only one key. */
+    Part* addLinked (Part&);
+    void unlink (Part&);
+    std::vector<Part*> linkedTo (const Part&) const; // the others, not itself
+
+    /** Makes the change made to one linked part to the others. Message thread, often. Returns
+        true if more than settings changed: a sound, or what is in a chain. */
+    bool syncLinks();
 
     /** The most sounds that any one key plays. */
     int deepestLayer() const;

@@ -1,5 +1,6 @@
 #include "Chain.h"
 #include "../effects/Effects.h"
+#include "../effects/Convolution.h"
 #include "../effects/InputModule.h"
 #include "../effects/Rotary.h"
 #include "../instruments/ClavModule.h"
@@ -71,7 +72,8 @@ Chain::Chain (Source source)
 }
 
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createEq, createPhaser,
-                                                         createChorus, createRotary, createTremolo, createDelay, createReverb };
+                                                         createChorus, createRotary, createTremolo, createDelay, createReverb,
+                                                         createConvolution };
 
 Chain::~Chain() = default;
 
@@ -330,6 +332,19 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     }
 
     duck.applyGain (buffer, buffer.getNumSamples());
+}
+
+juce::uint64 Chain::edits() const noexcept
+{
+    juce::uint64 h = (juce::uint64) current.load() * 0x9e3779b97f4a7c15ull ^ order.load();
+    const auto add = [&] (const Module& m)
+    {
+        h = (h ^ ((juce::uint64) m.changeCount() * 2 + (m.enabled.load() ? 1 : 0))) * 0x100000001b3ull;
+    };
+    add (instrument());
+    if (arp != nullptr) add (*arp);
+    for (int i = 0; i < numEffects(); ++i) add (effectAt (i));
+    return h;
 }
 
 std::unique_ptr<juce::XmlElement> Chain::saveState() const

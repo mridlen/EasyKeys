@@ -438,6 +438,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
         switch (format->kind)
         {
             case preset::Kind::nordLead:
+            case preset::Kind::nordLead3:
             case preset::Kind::synth1:   m = &chain.morphLead(); break;
             case preset::Kind::virus:    m = &chain.hyperSynth(); break;
             case preset::Kind::prophet5: m = &chain.vintagePoly(); break;

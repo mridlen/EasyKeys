@@ -10,9 +10,50 @@ static std::vector<Param*> lookUp (Module& m, const juce::StringArray& ids)
     return v;
 }
 
+/** One direction of dragging, as something MIDI learn can see. Draws nothing and lets the mouse
+    through to the graph, so the graph is dragged as before. */
+class GraphView::Axis final : public juce::Component, public ParamControl
+{
+public:
+    explicit Axis (Param& p) : param (p) { setInterceptsMouseClicks (false, false); }
+    Param& controlled() override { return param; }
+
+private:
+    Param& param;
+};
+
+GraphView::~GraphView() = default;
+
+std::vector<juce::Component*> GraphView::learnable() const
+{
+    std::vector<juce::Component*> all;
+    for (auto& a : axes) all.push_back (a.get());
+    return all;
+}
+
+void GraphView::resized()
+{
+    constexpr int edge = 20;
+    auto r = getLocalBounds();
+    for (auto& a : axes)
+    {
+        const auto isX = &a->controlled() == module.findParam (graph.dragX);
+        if (axes.size() == 1) a->setBounds (r);
+        else if (isX)         a->setBounds (r.withTrimmedRight (edge).removeFromBottom (edge));
+        else                  a->setBounds (r.removeFromRight (edge));
+    }
+}
+
 GraphView::GraphView (Module& m, Graph g, juce::Colour c)
     : module (m), graph (std::move (g)), accent (c), watcher (lookUp (m, graph.watched), [this] { repaint(); })
 {
+    if (graph.type == Graph::Type::curve || graph.type == Graph::Type::picture)
+        for (const auto& id : { graph.dragX, graph.dragY })
+            if (auto* p = id.isNotEmpty() ? m.findParam (id) : nullptr)
+            {
+                axes.push_back (std::make_unique<Axis> (*p));
+                addAndMakeVisible (*axes.back());
+            }
     const auto draggable = graph.type == Graph::Type::envelope || graph.type == Graph::Type::drawbars || graph.type == Graph::Type::matrix
                         || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
     if (graph.live) startTimerHz (30);
@@ -241,6 +282,7 @@ std::vector<Param*> GraphView::dragged() const
 
 void GraphView::mouseDown (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu() && ! axes.empty()) return; // the menu for MIDI learn
     mouseMove (e); // a touch arrives without hovering first
     for (auto* p : dragged()) p->beginChangeGesture();
     if (graph.type == Graph::Type::matrix)
@@ -267,6 +309,7 @@ void GraphView::mouseDown (const juce::MouseEvent& e)
 
 void GraphView::mouseDrag (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu() && ! axes.empty()) return; // the menu for MIDI learn
     const auto r = plot();
     const auto dx = (float) e.getDistanceFromDragStartX(), dy = (float) -e.getDistanceFromDragStartY() / r.getHeight();
     if (graph.type == Graph::Type::matrix)
@@ -293,6 +336,7 @@ void GraphView::mouseDrag (const juce::MouseEvent& e)
 
 void GraphView::mouseUp (const juce::MouseEvent& e)
 {
+    if (e.mods.isPopupMenu() && ! axes.empty()) return; // the menu for MIDI learn
     // A tap switches a cell on, to a little, or off again
     if (graph.type == Graph::Type::matrix && handle >= 0 && e.getDistanceFromDragStart() <= 4)
     {

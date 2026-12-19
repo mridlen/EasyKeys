@@ -49,6 +49,11 @@ is in a Virus TI's sound, when one is imported, is from the parameter descriptio
 **Morph Lead** and its sounds were made for EasyKeys, after the virtual analog stage synths of the late 1990s
 and their morph. What the numbers in Synth1 presets stand for, when they are imported, is from the tables of Oxo Synth2, copyright
 2026 Francois Chabloz, sl23 and Eufex. Licence: MIT. https://github.com/chab/oxo_synth2
+Where each setting is in a Nord Lead 3 program is from the system exclusive tables in Clavia's Nord Lead 3 manual,
+https://www.nordkeyboards.com/legacy-products/nord-lead-3/downloads
+
+**Convolution Reverb** and its spaces were made for EasyKeys: the rooms, chamber, hall, cathedral, plate and spring
+are made by the program itself, not recorded, so none is downloaded. It plays them with JUCE's convolution.
 
 **Grand Poly** and its sounds were made for EasyKeys, after the big two-layer polyphonic synths of the late 1970s
 that answered every touch of the keys.

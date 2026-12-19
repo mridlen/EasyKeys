@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../effects/Convolution.h"
 #include "../library/SongPack.h"
 #include "ChainStrip.h"
 #include "CreditsView.h"
@@ -61,6 +62,8 @@ public:
     void removeInput (AudioInput&);
     Part* addPart (PartTabs::NewPart);
     void dividePart (int pieces);
+    void linkPart();
+    void chooseImpulse (ConvolutionReverb&); // a linked copy of the part on its right
     void setTrack (const juce::File&); // none to remove it
     void selectLayout (int index);
     Layout* addLayout (bool copyCurrent);
@@ -150,7 +153,7 @@ private:
     void songSwitched(); // by the set
     void showSetPosition();
     void followControllers();
-    void offerToLearn (juce::Component&);
+    void offerToLearn (const std::vector<juce::Component*>&, juce::Component& near);
     struct RightClicks final : juce::MouseListener
     {
         explicit RightClicks (MainView& v) : view (v) {}
