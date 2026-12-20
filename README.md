@@ -211,6 +211,10 @@ needed afterwards. To take a bank away, delete its file there.
 
 A zip with any of these in it works too.
 
+Nord Lead 3 programs bring their knobs, oscillator and LFO 1 settings, transpose and morphs across. The switches after
+those (filter type, mono, unison, glide, octave, LFO 2, the mod envelope's destination) don't sit in real programs where
+Clavia's manual puts them, so they come across as plain defaults: a 24 dB low-pass, poly, no unison and no glide.
+
 The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
 the originals had no memories that could be sent to a computer.
 

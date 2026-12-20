@@ -353,6 +353,7 @@ namespace madeUp
         const auto put = [&] (int value, int width) { for (int k = width - 1; k >= 0; --k) bits.push_back ((value >> k) & 1); };
         put (130, 16); // the version, 1.30
         for (int i = 0; i < count; ++i) put (values[(size_t) i], widths[i]);
+        put (0, 4); // as real programs have, though the manual's table leaves them out
         std::vector<int> morph (4 * 26, 0);
         for (auto [group, param, steps] : morphs) morph[(size_t) (group * 26 + param)] = steps;
         for (auto m : morph) put (m & 255, 8);
@@ -502,7 +503,7 @@ static void testPresetImport (const juce::File& where)
                osc1Wave = 50, osc2Wave = 52, osc2Sync = 53, oscModType = 56, filt1Type = 71, filt1Slope = 72, filtInvert = 75, mono = 89, unison = 92, octave = 93, transpose = 47 };
         const std::vector<std::pair<int, int>> sound { { osc2Coarse, 76 }, { oscMix, 64 }, { oscMod, 90 }, { ampSustain, 127 }, { level, 100 }, { filtAmount, 80 },
                                                        { freq1, 70 }, { resonance, 50 }, { osc1Wave, 1 }, { osc2Wave, 0 }, { osc2Sync, 1 }, { oscModType, 3 },
-                                                       { filt1Type, 0 }, { filt1Slope, 0 }, { filtInvert, 1 }, { mono, 1 }, { unison, 1 }, { octave, 2 }, { transpose, 64 } };
+                                                       { filt1Type, 0 }, { filt1Slope, 0 }, { filtInvert, 1 }, { mono, 1 }, { unison, 1 }, { octave, 2 }, { transpose, 48 } };
         const std::vector<std::array<int, 3>> wheel { { 0, 22, 40 }, { 0, 24, -20 } }; // the wheel: cutoff up, resonance down
         auto all = nord3 (sound, wheel, "Sync Lead 3", false);
         const auto other = nord3 (sound, wheel, "Grouped Lead", true);
@@ -516,8 +517,9 @@ static void testPresetImport (const juce::File& where)
             check (lib.load (lib.indexOf (name, "NL3 Leads"), c) && &c.instrument() == &m, juce::String ("loads ") + name);
             check (m.param ("wave1").choiceIndex() == 1 && m.param ("wave2").choiceIndex() == 0 && m.param ("sync").isOn() && std::round (m.param ("semi2").natural()) == 12.0f,
                    "its oscillators come across");
-            check (m.param ("fm").get() > 0.6f && m.param ("filterType").choiceIndex() == 1 && m.param ("filterEnv").natural() < -50.0f && m.param ("mode").choiceIndex() == 1
-                       && m.param ("unison").isOn() && m.param ("transpose").natural() == 0.0f, "and its FM, filter and voices");
+            // The switches from LFO 2 on can't be trusted in real programs, so they come across as the plain defaults
+            check (m.param ("fm").get() > 0.6f && m.param ("filterType").choiceIndex() == 1 && m.param ("filterEnv").natural() > 50.0f && m.param ("mode").choiceIndex() == 0
+                       && ! m.param ("unison").isOn() && m.param ("transpose").natural() == 0.0f, "and its FM, filter and voices");
             check (m.param ("morphFrom").choiceIndex() == 0 && m.param ("morphCutoff").natural() > 5.0f && m.param ("morphResonance").natural() < -5.0f, "and what the wheel does");
             const auto r = render (c, 0.5, 1.0);
             check (r.finite && r.rms > 0.01f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
@@ -6523,6 +6525,81 @@ int main (int argc, char** argv)
             const auto r = impulse (*rv, 1.0).first;
             check (std::all_of (r.begin(), r.end(), [] (float x) { return std::isfinite (x) && std::abs (x) < 4.0f; }), p.name + " plays");
         }
+    }
+
+    if (section ("the dry sound gets through the effects"))
+    {
+        // With the last effect's mix at 0%, or that effect off, a sound is as loud as with no effects at all
+        const auto place = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("easykeys-dry-sounds");
+        place.deleteRecursively();
+        PatchLibrary lib (place);
+        int tried = 0;
+        for (int i = 0; i < (int) lib.entries().size() && tried < 12; i += 37)
+        {
+            Chain c;
+            if (! lib.load (i, c) || c.numEffects() == 0) continue;
+            ++tried;
+            const auto name = lib.entries()[(size_t) i].name;
+            auto& last = c.effectAt (c.numEffects() - 1);
+            const auto level = [&] { return render (c, 0.5, 0.6).rms; };
+            std::vector<bool> was;
+            for (int k = 0; k < c.numEffects(); ++k) was.push_back (c.effectAt (k).enabled.load());
+            effectsOff (c);
+            const auto none = level();
+            for (int k = 0; k < c.numEffects(); ++k) c.effectAt (k).enabled = was[(size_t) k];
+            for (int k = 0; k + 1 < c.numEffects(); ++k) c.effectAt (k).enabled = false;
+            last.enabled = false;
+            const auto off = level();
+            check (off > 0.5f * none, name + ": the last effect (" + last.info.id + ") switched off: " + juce::String (off) + " against " + juce::String (none));
+            if (auto* mix = last.findParam ("mix"))
+            {
+                last.enabled = true;
+                mix->set (0.0f);
+                const auto dry = level();
+                check (dry > 0.5f * none, name + ": the last effect (" + last.info.id + ") at mix 0%: " + juce::String (dry) + " against " + juce::String (none));
+            }
+        }
+        check (tried > 3, "sounds with effects were tried: " + juce::String (tried));
+
+        // And through a whole song, as it is played, with the last effect switched and turned as the screen does
+        for (int i = 0; i < (int) lib.entries().size(); i += 97)
+        {
+            Song song;
+            song.prepare (48000, 256);
+            auto& part = *song.current().keysplit.parts()[0];
+            if (! lib.load (i, part.chain) || part.chain.numEffects() == 0) continue;
+            const auto name = lib.entries()[(size_t) i].name;
+            juce::AudioBuffer<float> out (2, 256);
+            const auto level = [&]
+            {
+                juce::MidiBuffer m;
+                for (int n : { 48, 60, 64, 67 }) m.addEvent (juce::MidiMessage::noteOn (1, n, 0.8f), 0);
+                double sum = 0;
+                for (int b = 0; b < 120; ++b)
+                {
+                    song.render (out, m); m.clear();
+                    if (b > 40) sum += out.getRMSLevel (0, 0, 256);
+                }
+                for (int n : { 48, 60, 64, 67 }) m.addEvent (juce::MidiMessage::noteOff (1, n), 0);
+                for (int b = 0; b < 400; ++b) { song.render (out, m); m.clear(); }
+                song.sync();
+                return (float) (sum / 79.0);
+            };
+            auto& last = part.chain.effectAt (part.chain.numEffects() - 1);
+            last.enabled = true;
+            const auto on = level();
+            last.enabled = false;
+            const auto off = level();
+            check (off > 0.1f * on, name + " in a song: the last effect (" + last.info.id + ") off: " + juce::String (off) + " against " + juce::String (on));
+            if (auto* mix = last.findParam ("mix"))
+            {
+                last.enabled = true;
+                mix->set (0.0f);
+                const auto dry = level();
+                check (dry > 0.1f * on, name + " in a song: the last effect (" + last.info.id + ") at mix 0%: " + juce::String (dry) + " against " + juce::String (on));
+            }
+        }
+        place.deleteRecursively();
     }
 
     if (section ("convolution reverb"))
