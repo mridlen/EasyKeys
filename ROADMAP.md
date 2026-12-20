@@ -78,7 +78,12 @@ matrix, modulation to any amount). Same rules as the other imports: FM Matrix ma
 existing FM Matrix sounds and saved songs sound the same. Where FM8 has something FM Matrix can't match, take the
 nearest fit and say so in the README, as the Nord Lead 3 import does.
 Still to find: FM8's own `.fm8` file format is not published, so it must be worked out from real patch files
-(compare patches whose settings are known; ask the user whether they have FM8 banks). DX7 banks that FM8 also loads
+(compare patches whose settings are known; ask the user whether they have FM8 banks).
+A first one to test with: `~/Downloads/SS047/SS047_Fm8_Skrillex_Growl.nfm8` (1.9 KB, from a "SS047" sound pack,
+with `SS047_Fm8_Growl.als`, an Ableton Live set that may hold the same patch as the plugin's saved state). It is
+Native Instruments' chunked container (`hsin`/`DSIN` chunks, version string "1.2.0.1010"), mostly uncompressed, so the
+settings are likely plain numbers inside. Check the pack's licence before any of its files go into the repo as test
+data. DX7 banks that FM8 also loads
 already import into FM Digital, and could be offered for FM Matrix too.
 
 ## Ideas mentioned, not scheduled
