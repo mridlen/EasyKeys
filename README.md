@@ -118,7 +118,8 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   to add, swap, copy or remove. The distortion has six models (tube, overdrive, fuzz, soft and hard clipping and
   foldback); the reverb is a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width,
   modulation, early reflections, ducking and a pre-delay that can follow the tempo. The convolution reverb plays
-  spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a spring), or a recording of
+  spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a spring), three recordings
+  of a desert canyon that come with it (from Canyon Soundings, CC0), or a recording of
   a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among
   your recordings and goes with a song exported to another computer. The effects' *Presets* buttons offer
   ready-made settings beside your own

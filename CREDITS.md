@@ -59,6 +59,10 @@ programs. No code of it is used.
 
 **Convolution Reverb** and its spaces were made for EasyKeys: the rooms, chamber, hall, cathedral, plate and spring
 are made by the program itself, not recorded, so none is downloaded. It plays them with JUCE's convolution.
+Its **Desert Canyon** spaces are recordings from **Canyon Soundings** by Nathan Snider (Cthonophonic), made in a small
+rocky canyon near Joshua Tree, California, and given away under CC0 (no rights reserved):
+https://www.kvraudio.com/product/canyon-soundings-by-cthonophonic. Three of its sites are used, cut where they have
+died away (see resources/impulses).
 
 **Grand Poly** and its sounds were made for EasyKeys, after the big two-layer polyphonic synths of the late 1970s
 that answered every touch of the keys.

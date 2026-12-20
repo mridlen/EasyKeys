@@ -1,6 +1,7 @@
 #include "Convolution.h"
 #include "EffectTools.h"
 #include "../instruments/Samples.h"
+#include "Resources.h"
 
 #include <juce_dsp/juce_dsp.h>
 
@@ -11,7 +12,8 @@ using namespace tools;
 const juce::StringArray& ConvolutionReverb::spaces()
 {
     // Only ever added to at the end: songs keep which one by its place
-    static const juce::StringArray all { "Small Room", "Studio", "Chamber", "Concert Hall", "Cathedral", "Plate", "Spring", "Your own file" };
+    static const juce::StringArray all { "Small Room", "Studio", "Chamber", "Concert Hall", "Cathedral", "Plate", "Spring", "Your own file",
+                                         "Desert Canyon, short", "Desert Canyon", "Desert Canyon, long" };
     return all;
 }
 
@@ -118,6 +120,29 @@ juce::AudioBuffer<float> ConvolutionReverb::makeSpace (int space, double sr, flo
     return b;
 }
 
+juce::AudioBuffer<float> ConvolutionReverb::recordedSpace (int space, double& sr, float length)
+{
+    // Canyon Soundings by Nathan Snider, CC0: see resources/impulses
+    struct Recording { const char* data; int size; };
+    const Recording recordings[] { { Resources::CanyonShort_flac, Resources::CanyonShort_flacSize },
+                                   { Resources::Canyon_flac, Resources::Canyon_flacSize },
+                                   { Resources::CanyonLong_flac, Resources::CanyonLong_flacSize } };
+    juce::AudioBuffer<float> b;
+    if (! isRecorded (space)) return b;
+    const auto& r = recordings[(size_t) juce::jlimit (0, (int) std::size (recordings) - 1, space - ownSpace() - 1)];
+    juce::FlacAudioFormat flac;
+    const std::unique_ptr<juce::AudioFormatReader> reader (flac.createReaderFor (new juce::MemoryInputStream (r.data, (size_t) r.size, false), true));
+    if (reader == nullptr || reader->sampleRate <= 0 || reader->lengthInSamples < 8) return b;
+    sr = reader->sampleRate;
+    length = juce::jlimit (0.1f, 1.0f, length);
+    const auto kept = juce::jmax (8, (int) ((double) reader->lengthInSamples * length));
+    b.setSize (2, kept);
+    reader->read (&b, 0, kept, 0, true, true);
+    if (reader->numChannels == 1) b.copyFrom (1, 0, b, 0, 0, kept);
+    fadeOut (b, sr, length);
+    return b;
+}
+
 namespace
 {
 class Space final : public ConvolutionReverb, private juce::Timer
@@ -172,10 +197,12 @@ public:
                  { "Short Hall", { { "space", 3 }, { "length", 0.5f }, { "mix", 0.25f } } },
                  { "Cathedral", { { "space", 4 }, { "mix", 0.35f }, { "lowcut", 60.0f } } },
                  { "Bright Plate", { { "space", 5 }, { "mix", 0.25f }, { "lowcut", 150.0f } } },
-                 { "Spring Tank", { { "space", 6 }, { "mix", 0.3f }, { "width", 60.0f } } } };
+                 { "Spring Tank", { { "space", 6 }, { "mix", 0.3f }, { "width", 60.0f } } },
+                 { "Desert Canyon", { { "space", 9 }, { "mix", 0.25f }, { "lowcut", 100.0f } } },
+                 { "Canyon Echoes", { { "space", 10 }, { "mix", 0.35f }, { "predelay", 20.0f } } } };
     }
 
-    juce::String madeBy() const override { return "Its spaces are made by EasyKeys itself"; }
+    juce::String madeBy() const override { return "Its spaces are made by EasyKeys itself; the Desert Canyon is from Canyon Soundings by Nathan Snider (CC0)"; }
 
     juce::String status() const override
     {
@@ -297,7 +324,8 @@ private:
 
         juce::AudioBuffer<float> b;
         double from = rate;
-        if (s != ownSpace()) b = makeSpace (s, rate, want.length);
+        if (isRecorded (s)) b = recordedSpace (s, from, want.length);
+        else if (s != ownSpace()) b = makeSpace (s, rate, want.length);
         else if (file.isNotEmpty() && ! read (b, from)) problem = "\"" + SampleStore::nameOfOwn (file) + "\" is missing from your recordings";
         if (b.getNumSamples() == 0)
         {

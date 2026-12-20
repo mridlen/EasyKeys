@@ -6844,6 +6844,35 @@ int main (int argc, char** argv)
             check (a.getMagnitude (0, n - 32, 32) < 0.01f * a.getMagnitude (0, 0, n), name + " ends quietly, not with a click");
         }
 
+        // The recordings that come with it
+        check (CR::spaces().size() > CR::ownSpace() + 1 && ! CR::isRecorded (CR::ownSpace()) && ! CR::isRecorded (0), "it comes with recorded spaces, after your own file");
+        for (int space = CR::ownSpace() + 1; space < CR::spaces().size(); ++space)
+        {
+            const auto name = CR::spaces()[space];
+            double rate = 0.0;
+            const auto a = CR::recordedSpace (space, rate);
+            const auto n = a.getNumSamples();
+            check (a.getNumChannels() == 2 && n > (int) rate && rate >= 44100.0 && n < 6 * (int) rate, name + " is read, in stereo, a few seconds long");
+            if (n == 0) continue;
+            bool finite = true; double left = 0, apart = 0, early = 0, late = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const auto l = a.getSample (0, i), r = a.getSample (1, i);
+                finite = finite && std::isfinite (l) && std::isfinite (r);
+                left += l * l; apart += (l - r) * (l - r);
+                (i < n / 4 ? early : late) += l * l;
+            }
+            check (finite && left > 0.0 && apart > 0.05 * left, name + " is heard, and differs from side to side");
+            check (late < early, name + " dies away");
+            check (a.getMagnitude (0, n - 32, 32) < 0.01f * a.getMagnitude (0, 0, n), name + " ends quietly, not with a click");
+            double again = 0.0;
+            check (CR::recordedSpace (space, again, 0.5f).getNumSamples() < n * 0.6 && again == rate, name + " is shortened by Length");
+        }
+        {
+            double rate = 0.0;
+            check (CR::recordedSpace (0, rate).getNumSamples() == 0 && CR::recordedSpace (CR::ownSpace(), rate).getNumSamples() == 0, "no other space is a recording");
+        }
+
         // Played
         const auto play = [] (Module& m, double seconds, bool click = true)
         {

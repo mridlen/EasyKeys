@@ -40,7 +40,8 @@ add_custom_command(OUTPUT ${PATCH_ZIP}
 juce_add_binary_data(easykeys_resources NAMESPACE Resources HEADER_NAME Resources.h SOURCES
     resources/fonts/Barlow-Medium.ttf resources/fonts/Barlow-SemiBold.ttf
     resources/fonts/BarlowCondensed-Medium.ttf resources/fonts/BarlowCondensed-SemiBold.ttf
-    ${PATCH_ZIP} CREDITS.md resources/sample-packs.txt)
+    ${PATCH_ZIP} CREDITS.md resources/sample-packs.txt
+    resources/impulses/CanyonShort.flac resources/impulses/Canyon.flac resources/impulses/CanyonLong.flac)
 set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---- Everything except main() ----------------------------------------------

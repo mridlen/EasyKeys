@@ -6,16 +6,17 @@ namespace ek
 {
 
 /** A reverb that plays a recording of a space: an impulse response. EasyKeys makes its own (rooms, halls,
-    a plate and a spring), so none has to be downloaded, and the player can choose a file of their own,
+    a plate and a spring), comes with a few recorded ones, and the player can choose a file of their own,
     which is copied among their recordings like a sample. */
 class ConvolutionReverb : public Module
 {
 public:
     using Module::Module;
 
-    /** The spaces it makes, and then the player's own. */
+    /** The spaces it makes, the player's own, and then recordings of real spaces that come with it. */
     static const juce::StringArray& spaces();
-    static int ownSpace() { return spaces().size() - 1; }
+    static int ownSpace() { return 7; }
+    static bool isRecorded (int space) { return space > ownSpace() && space < spaces().size(); }
 
     /** A file in SampleStore::ownFolder(), as SampleStore::import() named it, or none. Message thread. */
     virtual void setOwn (const juce::String& file) = 0;
@@ -26,6 +27,10 @@ public:
 
     /** One of its own spaces, as it makes it: left and right. For the tests. */
     static juce::AudioBuffer<float> makeSpace (int space, double sampleRate, float length = 1.0f);
+
+    /** One of the recordings that come with it, read when it is wanted, at the rate it was recorded at. Empty
+        for any other space. */
+    static juce::AudioBuffer<float> recordedSpace (int space, double& sampleRate, float length = 1.0f);
 };
 
 std::unique_ptr<Module> createConvolution();

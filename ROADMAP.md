@@ -64,13 +64,10 @@ re-adding the effect fixed it. Most likely the NaN above (a reverb passes NaN on
 If it happens again, keep a copy of the song or sound file before touching it.
 
 ### Impulse responses to ship with the Convolution Reverb
-**Blocked**: Canyon Soundings (CC0, by Nathan Snider, who asks for credit) downloads from KVR only in a browser (it
-answers scripts with a challenge page), OpenAIR's certificate has expired, and the MIT IR Survey states no
-licence. Next: the user downloads `canyon-soundings-1-0-2.zip` from
-https://www.kvraudio.com/product/canyon-soundings-by-cthonophonic into Downloads, and a few are chosen from it.
-Today it has only spaces EasyKeys makes itself, plus the user's own files. Open choice: bundle third-party IRs, in
-the app or as a download pack. Candidates: Canyon Soundings (CC0, 51 IRs) and OpenAIR (many CC BY 4.0: check each).
-Voxengo's forbid redistribution.
+**In PR #17**: three Desert Canyon spaces (short, middle, long) from Canyon Soundings by Nathan Snider (CC0,
+credited), sites F, I and K, cut where they have fallen 60 dB and kept as 16-bit FLAC (450 KB in all, in the app;
+read only when chosen). Two sounds use them. Appended after "Your own file", so saved songs keep their spaces.
+More could follow from OpenAIR (many CC BY 4.0: check each); Voxengo's forbid redistribution.
 
 ### Nord Lead 3 switches
 **In PR #17**: the switches' places, and spare bits between them, are as in jstefani's go-nordlead3, and fit all
