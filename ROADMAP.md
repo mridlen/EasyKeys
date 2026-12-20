@@ -57,6 +57,20 @@ real programs). From LFO 2's switches to the end of the switches, real programs 
 come in as defaults. Fix if a reference turns up: someone with a Nord Lead 3, a documented format, or programs whose
 settings are known.
 
+### Minimoog Voyager patches in the 3-Osc Analog
+Load Voyager patches into the 3-Osc Analog, as Nord Lead patches load into Morph Lead and Virus patches into
+Hyper Synth. The 3-Osc Analog grows toward a Voyager for this, the way Hyper Synth grew for the Virus TI: append to
+choice lists, add new settings at the end with neutral defaults, and keep existing sounds and saved songs sounding
+the same. What the Voyager has that the Model D-style instrument lacks:
+- hard sync, oscillator 2 to oscillator 1 (left out at first because the Model D has none; wanted now as part of this)
+- linear FM, oscillator 3 to oscillator 1
+- a waveform knob that sweeps smoothly through the shapes, rather than a switch
+- two filters: dual low-pass (stereo) or high-pass and low-pass
+- two modulation buses with more sources and destinations, and a dedicated LFO
+
+Still to find: the Voyager's SysEx patch and bank format (from its manual or another reference) and real patch files
+to test against (ask the user whether they have banks). Presets that show off the new features, as for every synth.
+
 ## Ideas mentioned, not scheduled
 - Bass Line: accent and slide steps in the arpeggiator's pattern builder.
 - Presets buttons for plugins and the Sample Player.
