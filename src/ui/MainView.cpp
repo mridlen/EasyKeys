@@ -133,7 +133,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     {
         if (song.sync()) layoutsChanged();
         layouts.showBeat (song.beatNow());
-        if (song.current().keysplit.syncLinks()) refreshNames(); // a linked part was changed, and the others with it
+        if (song.current().keysplit.syncLinks()) refreshNames(); // another range of a linked sound takes its name
 
         // Recording along with the backing track: what it started, it stops
         const auto plays = song.track.isPlaying();
@@ -246,13 +246,13 @@ void MainView::select (Part& p)
     part = &p;
     if (changed || strip == nullptr || ! strip->isCurrent())
     {
-        strip = std::make_unique<ChainStrip> (p.chain);
+        strip = std::make_unique<ChainStrip> (p.sound());
         strip->onLearn = [this] (juce::Component& c) { learnView.open (&c); topBar.showLearning (true); };
         strip->onSelect = [this] (Module& m) { show (m); };
         strip->onPickPlugin = [this] (ChainStrip::PluginChosen c) { pickPlugin (false, std::move (c)); };
         surface.addChildComponent (*strip);
         strip->setVisible (screen == Screen::sound);
-        show (p.chain.instrument());
+        show (p.sound().instrument());
     }
     refreshNames();
 }
@@ -939,10 +939,10 @@ void MainView::loadSound (int entry)
 {
     if (! juce::isPositiveAndBelow (entry, (int) library.entries().size())) return;
     const auto e = library.entries()[(size_t) entry];
-    auto* arp = e.isKeysplit ? nullptr : part->chain.arpeggiator();
+    auto* arp = e.isKeysplit ? nullptr : part->sound().arpeggiator();
     const auto arpBefore = arp != nullptr ? arp->saveState() : nullptr;
 
-    if (e.isKeysplit ? library.load (entry, keysplit()) : library.load (entry, part->chain))
+    if (e.isKeysplit ? library.load (entry, keysplit()) : library.load (entry, part->sound()))
     {
         // A sound without an arpeggiator of its own is played with the one there was, so that
         // sounds can be tried out with it
@@ -953,10 +953,10 @@ void MainView::loadSound (int entry)
             if (song.room() < 0) topBar.setProblem ("This song has " + juce::String (song.maxSounds - song.room()) + " sounds, which may be too many for this computer");
             return partsChanged (*keysplit().parts().front());
         }
-        part->soundName = e.name;
-        part->soundCategory = e.category;
+        part->soundPart().soundName = e.name;
+        part->soundPart().soundCategory = e.category;
         lastSounds[e.instrument] = { e.name, e.category };
-        part->markClean();
+        part->soundPart().markClean();
         select (*part); // the sound may have brought another instrument
     }
     else
@@ -1117,18 +1117,18 @@ void MainView::chooseWhatToSave()
 
 bool MainView::isInPart (const Module& m) const
 {
-    const auto& chain = part->chain;
+    const auto& chain = part->sound();
     return &m == &chain.instrument() || chain.positionOf (m) >= 0 || static_cast<const Module*> (chain.arpeggiator()) == &m;
 }
 
 bool MainView::loadPreset (Module& m, const juce::String& name)
 {
     if (! isInPart (m)) return false;
-    if (&m == &part->chain.instrument())
+    if (&m == &part->sound().instrument())
     {
         // As if it were chosen in the list, which it is in too
         const auto i = library.indexOf (name, PatchLibrary::presetCategory (PatchLibrary::instrumentOf (*m.saveState())));
-        if (i >= 0 && library.entries()[(size_t) i].isPreset) { loadSound (i); return &part->chain.instrument() == &m; }
+        if (i >= 0 && library.entries()[(size_t) i].isPreset) { loadSound (i); return &part->sound().instrument() == &m; }
     }
     if (! library.loadPreset (name, m)) { topBar.setProblem ("\"" + name + "\" could not be read"); return false; }
     topBar.setProblem ({});
@@ -1144,13 +1144,13 @@ juce::Result MainView::savePreset (Module& m, const juce::String& name)
     const auto r = library.savePreset (name, m);
     if (r.failed()) { topBar.setProblem (r.getErrorMessage()); return r; }
     topBar.setProblem ({});
-    if (&m == &part->chain.instrument())
+    if (&m == &part->sound().instrument())
     {
         const auto instrument = PatchLibrary::instrumentOf (*m.saveState());
-        part->soundName = name;
-        part->soundCategory = PatchLibrary::presetCategory (instrument);
+        part->soundPart().soundName = name;
+        part->soundPart().soundCategory = PatchLibrary::presetCategory (instrument);
         lastSounds[instrument] = { part->soundName, part->soundCategory };
-        part->markClean();
+        part->soundPart().markClean();
     }
     browser.refresh();
     refreshNames();
@@ -1214,7 +1214,7 @@ void MainView::showPresets (Module& m, juce::Component& button)
 
 void MainView::askPresetName (Module& m)
 {
-    const auto isInstrument = &m == &part->chain.instrument();
+    const auto isInstrument = &m == &part->sound().instrument();
     dialog = std::make_unique<juce::AlertWindow> ("Save a preset of " + m.displayName(),
                                                   "Only its settings are saved, so that it can be used with any sound. "
                                                   + juce::String (isInstrument ? "It is in the list of sounds too." : "Its Presets button brings it back."),
@@ -1278,7 +1278,7 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
             auto& view = *self;
             const auto r = what == Saving::song       ? view.songs.save (name, view.song)
                            : what == Saving::keysplit ? view.library.save (name, layout->keysplit)
-                                                      : view.library.save (name, target->chain);
+                                                      : view.library.save (name, target->sound());
             if (r.failed()) return view.topBar.setProblem (r.getErrorMessage());
             view.topBar.setProblem ({});
             if (what == Saving::song)
@@ -1293,9 +1293,9 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
             }
             else
             {
-                target->soundName = name;
-                target->soundCategory = PatchLibrary::userCategory;
-                target->markClean();
+                target->soundPart().soundName = name;
+                target->soundPart().soundCategory = PatchLibrary::userCategory;
+                target->soundPart().markClean();
             }
             if (what != Saving::song) view.browser.refresh();
             view.refreshNames();
@@ -1305,7 +1305,7 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
         // Saving over what is open is what Save means. Anything else needs asking.
         const auto isOpen = what == Saving::song       ? v.song.name == name
                             : what == Saving::keysplit ? layout->keysplit.name == name
-                                                       : target->soundCategory == PatchLibrary::userCategory && target->soundName == name;
+                                                       : target->soundPart().soundCategory == PatchLibrary::userCategory && target->soundPart().soundName == name;
         const auto taken = what == Saving::song ? v.songs.exists (name) : v.library.exists (name, what == Saving::keysplit);
         if (isOpen || ! taken) return write();
 
@@ -1660,8 +1660,8 @@ void MainView::restoreSession()
             layoutsChanged();
             if (juce::String (key) == "chain")
             {
-                part->soundName = settings->getValue ("soundName");
-                part->soundCategory = settings->getValue ("soundCategory");
+                part->soundPart().soundName = settings->getValue ("soundName");
+                part->soundPart().soundCategory = settings->getValue ("soundCategory");
                 refreshNames();
             }
             if (song.name.isNotEmpty())

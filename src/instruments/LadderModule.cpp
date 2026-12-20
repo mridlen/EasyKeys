@@ -11,7 +11,7 @@ LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s 
     {
         const auto n = juce::String (i + 1);
         range[i] = &add (Param::choice ("range" + n, "Oscillator " + n + " range", { "Slow", "32'", "16'", "8'", "4'", "2'" }, 3));
-        wave[i] = &add (Param::choice ("wave" + n, "Oscillator " + n + " wave", { "Triangle", "Shark", "Saw", "Square", "Wide pulse", "Narrow pulse" }, 2));
+        wave[i] = &add (Param::choice ("wave" + n, "Oscillator " + n + " wave", { "Triangle", "Shark", "Saw", "Square", "Wide pulse", "Narrow pulse", "Variable" }, 2));
         if (i > 0) tune[i] = &add (Param::linear ("tune" + n, "Oscillator " + n + " tune", -7.0f, 7.0f, i == 1 ? 0.06f : -0.05f, "st", 2));
         level[i] = &add (Param::percent ("level" + n, "Oscillator " + n + " level", i == 0 ? 0.8f : 0.6f));
     }
@@ -42,7 +42,7 @@ LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s 
     priority = &add (Param::choice ("priority", "When more keys are down", { "Newest key", "Lowest key", "Highest key" }, 0));
     retrigger = &add (Param::toggle ("retrigger", "Restart envelopes with every key", false));
 
-    modSource = &add (Param::choice ("modSource", "Movement from", { "LFO", "Oscillator 3", "Noise" }, 0));
+    modSource = &add (Param::choice ("modSource", "Movement from", { "LFO", "Oscillator 3", "Noise", "Sample and hold" }, 0));
     lfoRate = &add (Param::logarithmic ("lfoRate", "LFO speed", 0.1f, 30.0f, 5.5f, "Hz"));
     lfoShape = &add (Param::choice ("lfoShape", "LFO shape", { "Smooth", "Square" }, 0));
     modPitch = &add (Param::percent ("modPitch", "To pitch", 0.2f));
@@ -51,6 +51,17 @@ LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s 
     touch = &add (Param::percent ("touch", "Touch", 0.3f));
     drift = &add (Param::percent ("drift", "Drift", 0.3f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
+
+    sync = &add (Param::toggle ("sync", "Oscillator 2 synced to 1", false));
+    fm = &add (Param::percent ("fm", "Oscillator 3 to 1 FM", 0.0f));
+    for (int i = 0; i < 3; ++i)
+        sweep[i] = &add (Param::percent ("sweep" + juce::String (i + 1), "Oscillator " + juce::String (i + 1) + " variable wave", 0.33f));
+    filterMode = &add (Param::choice ("filterMode", "Filters", { "One low-pass", "Two low-pass, in stereo", "High-pass into low-pass" }, 0));
+    spacing = &add (Param::linear ("spacing", "Filter spacing", -3.0f, 3.0f, 0.0f, "oct", 2));
+    slope = &add (Param::choice ("slope", "Filter slope", { "24 dB", "18 dB", "12 dB", "6 dB" }, 0));
+    bus2Source = &add (Param::choice ("bus2Source", "Second bus from", { "Off", "LFO", "Oscillator 3", "Noise", "Sample and hold", "Filter envelope" }, 0));
+    bus2To = &add (Param::choice ("bus2To", "Second bus to", { "Pitch", "Oscillator 2", "Oscillator 3", "Filter", "Variable wave", "LFO speed" }, 0));
+    bus2Amount = &add (Param::percent ("bus2Amount", "Second bus amount", 0.5f));
 
     // Keeps the lower half of what there is at double rate
     for (int i = 0; i < taps; ++i)
@@ -107,7 +118,12 @@ std::vector<Page> LadderModule::panel()
               { "One note and unison: which key wins", 1.0f, { { { "priority", "" } }, { { "retrigger", "Restart envelopes with every key" } } } },
               { "Character", 0.6f, { {}, {}, { { "drift", "Drift" }, { "volume", "Volume" } } } } },
             { { "Movement: the mod wheel brings it in", 1.0f, { { { "modSource", "" }, { "lfoShape", "" } },
-                                                              { { "lfoRate", "LFO speed" }, { "modPitch", "To pitch" }, { "modFilter", "To filter" }, { "modBase", "Without wheel" } } } } } } }
+                                                              { { "lfoRate", "LFO speed" }, { "modPitch", "To pitch" }, { "modFilter", "To filter" }, { "modBase", "Without wheel" } } } } } } },
+        { "More", {
+            { { "Oscillators: sync, FM and the variable wave", 1.0f, { { { "sync", "Sync 2 to 1" } },
+                                                                       { { "fm", "3 to 1 FM" }, { "sweep1", "Wave 1" }, { "sweep2", "Wave 2" }, { "sweep3", "Wave 3" } } } },
+              { "Filters: side by side, or a band", 1.0f, { { { "filterMode", "" } }, { { "slope", "" } }, { { "spacing", "Spacing" } } } } },
+            { { "Second bus, always on", 1.0f, { { { "bus2Source", "" } }, { { "bus2To", "" } }, { { "bus2Amount", "Amount" } } } } } } }
     };
 }
 
@@ -138,7 +154,16 @@ static float pulse (float phase, float step, float width)
     return saw (phase, step) - saw (other, step);
 }
 
-static float shape (int wave, float phase, float step)
+/** Triangle at 0, saw at a third, square at two thirds and a narrow pulse at the end, each giving way to the next. */
+static float variable (float phase, float step, float at)
+{
+    at = juce::jlimit (0.0f, 1.0f, at) * 3.0f;
+    if (at < 1.0f) return triangle (phase, step) * (1.0f - at) + saw (phase, step) * at;
+    if (at < 2.0f) return saw (phase, step) * (2.0f - at) + 0.8f * pulse (phase, step, 0.5f) * (at - 1.0f);
+    return 0.85f * pulse (phase, step, 0.5f - 0.44f * (at - 2.0f));
+}
+
+static float shape (int wave, float phase, float step, float sweep)
 {
     switch (wave)
     {
@@ -147,6 +172,7 @@ static float shape (int wave, float phase, float step)
         case 2:  return saw (phase, step);
         case 3:  return 0.8f * pulse (phase, step, 0.5f);
         case 4:  return 0.8f * pulse (phase, step, 0.3f);
+        case 6:  return variable (phase, step, sweep);
         default: return 0.9f * pulse (phase, step, 0.12f);
     }
 }
@@ -158,10 +184,10 @@ float LadderModule::Oscillator::next (float step, float fadeStep)
     if (! std::isfinite (phase)) phase = 0.0f; // seen once, on Linux with gcc 13; it would silence the voice for good
     phase += step;
     if (phase >= 1.0f) phase -= 1.0f;
-    last = shape (wave, phase, step);
+    last = shape (wave, phase, step, sweep);
     if (changed < 1.0f)
     {
-        last = shape (before, phase, step) * (1.0f - changed) + last * changed;
+        last = shape (before, phase, step, sweep) * (1.0f - changed) + last * changed;
         changed = juce::jmin (1.0f, changed + fadeStep);
     }
     return last;
@@ -179,21 +205,35 @@ float LadderModule::Contour::next (bool gate)
     return level;
 }
 
-float LadderModule::Ladder::next (float in, float g, float k)
+float LadderModule::Ladder::next (float in, float g, float k, int poles)
 {
     // What the last stage will give depends on what goes in, which depends on that. Solved as
     // if nothing were bent, and then the input is bent, as it is by the first transistors.
     const auto h = 1.0f / (1.0f + g), G = g * h;
     const auto rest = h * (s[3] + G * (s[2] + G * (s[1] + G * s[0])));
     const auto u = (in - k * rest) / (1.0f + k * G * G * G * G);
-    auto x = std::tanh (u);
-    for (auto& z : s)
+    auto x = std::tanh (u), heard = 0.0f;
+    for (size_t i = 0; i < s.size(); ++i)
     {
+        auto& z = s[i];
         const auto v = (x - z) * G;
         x = v + z;
         z = x + v;
+        if ((int) i == poles - 1) heard = x;
     }
-    return x;
+    return heard;
+}
+
+float LadderModule::HighPass::next (float in, float g)
+{
+    // Two one-pole high-passes in a row, as the Voyager's high-pass has them
+    const auto G = g / (1.0f + g);
+    auto low = (in - a) * G + a;
+    a = low + (in - a) * G;
+    const auto first = in - low;
+    low = (first - b) * G + b;
+    b = low + (first - b) * G;
+    return first - low;
 }
 
 //==============================================================================
@@ -232,7 +272,8 @@ void LadderModule::rest (Voice& v)
 {
     v.gate = v.sounding = false;
     v.filterContour.level = v.loudContour.level = 0.0f;
-    v.ladder = {};
+    v.ladder = v.second = {};
+    v.highPass = {};
     v.fedBack = 0.0f;
     for (auto& o : v.oscillators)
         if (! std::isfinite (o.phase) || ! std::isfinite (o.last) || ! std::isfinite (o.drift)) o.phase = o.last = o.drift = 0.0f;
@@ -362,10 +403,13 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
 
     updateContours();
-    const std::array<float, 14> set { level[0]->get(), level[1]->get(), level[2]->get(), noise->get(), feedback->get(),
+    const auto b2 = bus2Amount->get();
+    const std::array<float, 20> set { level[0]->get(), level[1]->get(), level[2]->get(), noise->get(), feedback->get(),
                                       std::log2 (cutoff->natural()), resonance->get(), contour->get(), track->get(),
                                       modPitch->get() * modPitch->get() * 12.0f, modFilter->get() * 3.0f, modBase->get(),
-                                      tune[1]->natural(), tune[2]->natural() };
+                                      tune[1]->natural(), tune[2]->natural(),
+                                      fm->get() * fm->get() * 4.0f, spacing->natural(), b2,
+                                      sweep[0]->get(), sweep[1]->get(), sweep[2]->get() };
     if (std::exchange (fresh, false)) now = set;
     static constexpr float octaves[] { -72.0f, -24.0f, -12.0f, 0.0f, 12.0f, 24.0f };
     float shift[3];
@@ -384,6 +428,8 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     const auto fade = 1.0f / (0.006f * rate), knob = 1.0f - std::exp (-2.0f / (0.012f * rate));
     const auto slide = glide->get() <= 0.0f ? 1.0f : 1.0f - std::exp (-4.0f / (glide->natural() * 0.001f * 0.5f * rate));
     const auto source = modSource->choiceIndex();
+    const auto filters = filterMode->choiceIndex(), poles = 4 - slope->choiceIndex(), syncs = sync->isOn() ? 1 : 0;
+    const auto from2 = bus2Source->choiceIndex(), to2 = bus2To->choiceIndex();
     const auto square = lfoShape->choiceIndex() == 1, isPink = noiseColour->choiceIndex() == 1, follows = follow3->isOn();
     const auto lfoStep = lfoRate->natural() / (0.5f * rate), touchNow = touch->get(), driftNow = drift->get() * 0.09f;
     const auto loud = 0.42f * juce::Decibels::decibelsToGain (volume->natural());
@@ -395,7 +441,15 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         for (; event != midi.end() && (*event).samplePosition <= i; ++event) handle ((*event).getMessage());
 
         for (size_t k = 0; k < now.size(); ++k) now[k] += (set[k] - now[k]) * knob;
-        lfo += lfoStep; lfo -= std::floor (lfo);
+        // The second bus may speed the LFO up or slow it down, from what all voices share
+        const auto shared2 = from2 == 1 ? std::sin (2.0f * pi * lfo) : from2 == 3 || from2 == 4 ? held3 : 0.0f;
+        lfo += lfoStep * (to2 == 5 && from2 > 0 ? std::exp2 (3.0f * now[16] * shared2) : 1.0f);
+        if (lfo >= 1.0f)
+        {
+            lfo -= std::floor (lfo);
+            seed = seed * 1664525u + 1013904223u;
+            held3 = (float) (juce::int32) seed * 4.6566129e-10f;
+        }
 
         auto any = false;
         for (auto& v : voices)
@@ -433,8 +487,11 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             if (! v.sounding) continue;
             v.note += (v.goal - v.note) * slide;
             v.struck += (v.velocity - v.struck) * knob * 4.0f;
-            const auto moving = amount * (source == 0 ? lfoNow : source == 1 ? v.oscillators[2].last : slow);
-            const auto base = v.note + v.detune + bend - 69.0f;
+            const auto moving = amount * (source == 0 ? lfoNow : source == 1 ? v.oscillators[2].last : source == 2 ? slow : held3);
+            // The second bus, always on
+            const auto bus = from2 == 0 ? 0.0f
+                           : now[16] * (from2 == 1 ? lfoNow : from2 == 2 ? v.oscillators[2].last : from2 == 3 ? slow : from2 == 4 ? held3 : v.filterContour.level);
+            const auto base = v.note + v.detune + bend - 69.0f + (to2 == 0 ? bus * now[16] * 12.0f : 0.0f);
 
             float step[3];
             for (size_t o = 0; o < 3; ++o)
@@ -444,27 +501,51 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 osc.drift += (float) (juce::int32) seed * 4.6566129e-10f * wander - osc.drift * forget;
                 auto pitch = (o == 2 && ! follows ? 60.0f - 69.0f : base) + shift[o] + osc.drift * driftNow;
                 if (o > 0) pitch += now[11 + o];
+                if ((to2 == 1 && o == 1) || (to2 == 2 && o == 2)) pitch += bus * now[16] * 12.0f;
+                v.oscillators[o].sweep = juce::jlimit (0.0f, 1.0f, now[17 + o] + (to2 == 4 ? bus : 0.0f));
                 if (o < 2 || source != 1) pitch += moving * now[9]; // a source doesn't move itself
                 step[o] = 440.0f * std::exp2 (pitch / 12.0f) / rate;
             }
             const auto octave = now[5] + v.filterContour.level * (1.0f - touchNow * 0.6f * (1.0f - v.struck)) * now[7] * 8.0f
-                              + now[8] * (v.note + bend - 60.0f) / 12.0f + moving * now[10];
-            const auto g = std::tan (pi * juce::jlimit (10.0f, 0.22f * rate, std::exp2 (octave)) / rate);
+                              + now[8] * (v.note + bend - 60.0f) / 12.0f + moving * now[10] + (to2 == 3 ? bus * 3.0f : 0.0f);
+            const auto cut = [&] (float o) { return std::tan (pi * juce::jlimit (10.0f, 0.22f * rate, std::exp2 (o)) / rate); };
+            // Side by side, the two are spaced either way of the cutoff; a high-pass sits two octaves below the low-pass, moved by spacing
+            const auto g = cut (filters == twoLowPass ? octave - 0.5f * now[15] : octave);
+            const auto g2 = filters == twoLowPass ? cut (octave + 0.5f * now[15]) : filters == highAndLow ? cut (octave - 2.0f + now[15]) : 0.0f;
             const auto k = 4.6f * now[6], strength = 1.0f - touchNow * (1.0f - v.struck);
 
             for (int half = 0; half < 2; ++half)
             {
                 auto mix = 0.0f;
-                for (size_t o = 0; o < 3; ++o) mix += v.oscillators[o].next (step[o], fade) * now[o];
+                {
+                    // Linear FM from oscillator 3, and oscillator 2 starting over with each cycle of oscillator 1
+                    auto& o1 = v.oscillators[0];
+                    auto& o2 = v.oscillators[1];
+                    const auto step1 = now[14] > 0.0f ? juce::jmax (1.0e-7f, step[0] * (1.0f + now[14] * v.oscillators[2].last)) : step[0];
+                    mix += o1.next (step1, fade) * now[0];
+                    if (syncs != 0 && o1.phase < step1) o2.phase = juce::jlimit (0.0f, 0.999f, o1.phase / step1 * step[1]) - step[1];
+                    mix += o2.next (step[1], fade) * now[1];
+                    mix += v.oscillators[2].next (step[2], fade) * now[2];
+                }
                 mix += hiss[half] * now[3] * 0.8f;
                 mix = 0.55f * mix + v.fedBack * now[4] * 2.2f; // the output into the mixer, as with a cable from the headphones
 
                 v.filterContour.next (v.gate);
-                const auto y = v.ladder.next (mix * (1.0f + 0.5f * k) + white[half] * 1.0e-5f, g, k); // most of the bass stays when it resonates
-                const auto heard = y * v.loudContour.next (v.gate) * strength;
-                v.fedBack = std::tanh (1.5f * heard);
-                sums[0][half] += heard * v.left;
-                sums[1][half] += heard * v.right;
+                const auto in = mix * (1.0f + 0.5f * k) + white[half] * 1.0e-5f; // most of the bass stays when it resonates
+                float y = 0.0f, y2 = 0.0f;
+                if (filters == twoLowPass)
+                {
+                    y = v.ladder.next (in, g, k, poles);
+                    y2 = v.second.next (in, g2, k, poles);
+                }
+                else
+                {
+                    y = y2 = v.ladder.next (filters == highAndLow ? v.highPass.next (in, g2) : in, g, k, poles);
+                }
+                const auto gain = v.loudContour.next (v.gate) * strength;
+                v.fedBack = std::tanh (0.75f * (y + y2) * gain);
+                sums[0][half] += y * gain * v.left;
+                sums[1][half] += y2 * gain * v.right;
             }
         }
 
@@ -487,7 +568,9 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 const std::vector<LadderSound>& ladderSounds()
 {
     enum { slow, ft32, ft16, ft8, ft4, ft2 };
-    enum { tri, shark, sawtooth, square, wide, narrow };
+    enum { tri, shark, sawtooth, square, wide, narrow, variableWave };
+    enum { busOff, busLfo, busOsc3, busNoise, busHold, busEnvelope };
+    enum { toPitch, toOsc2, toOsc3, toFilter, toWave, toLfo };
     static const std::vector<LadderSound> sounds {
         { "Fat Bass", "3-Osc basses", { { "range1", ft16 }, { "range2", ft16 }, { "range3", ft32 }, { "cutoff", 220 }, { "resonance", 0.25f }, { "contour", 0.38f },
             { "filterDecay", 450 }, { "filterSustain", 0.15f }, { "loudSustain", 0.85f }, { "loudRelease", 80 } } },
@@ -583,6 +666,20 @@ const std::vector<LadderSound>& ladderSounds()
             { "cutoff", 1100 }, { "resonance", 0.6f }, { "contour", 0.1f }, { "loudSustain", 1 }, { "loudRelease", 400 } } },
         { "Surf", "3-Osc effects", { { "level1", 0 }, { "level2", 0 }, { "level3", 0 }, { "noise", 1 }, { "cutoff", 1600 }, { "resonance", 0.1f }, { "contour", 0.1f }, { "track", 0.6f }, { "lfoRate", 0.15f }, { "modBase", 0.6f }, { "modPitch", 0 },
             { "modFilter", 0.6f }, { "loudAttack", 1200 }, { "loudSustain", 1 }, { "loudRelease", 2500 }, { "volume", 12 } } },
+        // Sync, FM, the variable wave, the two filters and the second bus
+        { "Sync Sweep Lead", "3-Osc leads", { { "sync", 1 }, { "range2", ft4 }, { "level1", 0 }, { "level2", 0.8f }, { "level3", 0 }, { "bus2Source", busEnvelope },
+            { "bus2To", toOsc2 }, { "bus2Amount", 0.75f }, { "cutoff", 2400 }, { "resonance", 0.2f }, { "contour", 0.3f }, { "filterDecay", 900 }, { "filterSustain", 0.2f } } },
+        { "Twin Filter Chords", "3-Osc chords", { { "voices", 2 }, { "spread", 0.5f }, { "filterMode", 1 }, { "spacing", 1.2f }, { "resonance", 0.55f }, { "cutoff", 700 },
+            { "contour", 0.35f }, { "bus2Source", busLfo }, { "bus2To", toFilter }, { "bus2Amount", 0.3f }, { "lfoRate", 0.3f }, { "loudRelease", 500 } } },
+        { "Variable Wave Pad", "3-Osc chords", { { "voices", 2 }, { "spread", 0.8f }, { "wave1", variableWave }, { "wave2", variableWave }, { "sweep1", 0.2f }, { "sweep2", 0.7f },
+            { "level3", 0 }, { "bus2Source", busLfo }, { "bus2To", toWave }, { "bus2Amount", 0.45f }, { "lfoRate", 0.4f }, { "cutoff", 1500 }, { "contour", 0.15f },
+            { "filterAttack", 600 }, { "filterSustain", 0.6f }, { "loudAttack", 400 }, { "loudSustain", 1 }, { "loudRelease", 900 } } },
+        { "FM Clang", "3-Osc effects", { { "fm", 0.6f }, { "wave1", tri }, { "range3", ft4 }, { "wave3", tri }, { "tune3", 0.4f }, { "level2", 0 }, { "level3", 0 },
+            { "cutoff", 4000 }, { "contour", 0.2f }, { "filterSustain", 0 }, { "loudDecay", 900 }, { "loudSustain", 0 }, { "loudRelease", 700 }, { "volume", 3 } } },
+        { "Band Pluck", "3-Osc leads", { { "filterMode", 2 }, { "slope", 2 }, { "cutoff", 900 }, { "resonance", 0.5f }, { "contour", 0.5f }, { "filterDecay", 250 },
+            { "filterSustain", 0 }, { "loudDecay", 600 }, { "loudSustain", 0.1f }, { "loudRelease", 200 }, { "volume", 4 } } },
+        { "Random Bleeps", "3-Osc effects", { { "modSource", 3 }, { "modBase", 1 }, { "modFilter", 0.6f }, { "modPitch", 0 }, { "lfoRate", 8 }, { "cutoff", 600 },
+            { "resonance", 0.7f }, { "contour", 0.1f }, { "loudSustain", 1 } } },
     };
     return sounds;
 }

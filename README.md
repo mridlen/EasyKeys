@@ -165,8 +165,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
 - Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
-  Clavia Nord Lead 2, 2X and 3 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Sequential Prophet-5 and
-  Prophet-10 Rev4 (Vintage Poly), Yamaha DX7 (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.fxp`
+  Clavia Nord Lead 2, 2X and 3 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager
+  (3-Osc Analog), Sequential Prophet-5 and Prophet-10 Rev4 (Vintage Poly), Native Instruments FM8 (FM Matrix), Yamaha DX7
+  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
   instrument here doesn't have is left out. See *Importing presets* below
@@ -205,15 +206,28 @@ needed afterwards. To take a bank away, delete its file there.
 | Clavia Nord Lead 3 | Morph Lead | `.syx`, `.mid` |
 | Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
 | Access Virus A, B, C, TI, TI2, Snow | Hyper Synth | `.syx`, `.mid` |
+| Minimoog Voyager | 3-Osc Analog | `.syx`, `.mid`: a bank of 128 or single presets |
+| Native Instruments FM8 | FM Matrix | `.nfm8` |
 | Sequential Prophet-5 and Prophet-10 (Rev4) | Vintage Poly | `.syx`, `.mid` |
 | Yamaha DX7 | FM Digital | `.syx`, `.mid` |
 | OB-Xf | OB Analog | `.fxp` |
 
 A zip with any of these in it works too.
 
-Nord Lead 3 programs bring their knobs, oscillator and LFO 1 settings, transpose and morphs across. The switches after
-those (filter type, mono, unison, glide, octave, LFO 2, the mod envelope's destination) don't sit in real programs where
-Clavia's manual puts them, so they come across as plain defaults: a 24 dB low-pass, poly, no unison and no glide.
+Nord Lead 3 programs bring their knobs, switches (filter type, mono, legato, unison, glide, octave, both LFOs and the
+mod envelope) and morphs across. Clavia's manual leaves some spare bits out of its table of the switches, so the
+places used are the ones that fit 1280 real programs, as jstefani's go-nordlead3 has them too.
+
+Voyager presets bring their oscillators (with sync, FM and the waveform knob), both filters, both envelopes, glide,
+release and which key wins. The mod wheel's bus moves pitch and the filter, as the 3-Osc Analog's wheel does; the
+pedal's bus becomes its second bus, which is always on. Moog's document doesn't give the order of the buses' sources and
+destinations; the order used is the best fit to real banks, and may be wrong for some. A Voyager sings from its filter alone at full
+resonance; the 3-Osc Analog's filter hardly does, so the few presets made that way come out quiet.
+
+FM8 presets bring operators A to F: their ratios (with the patch's transpose), levels, the matrix and what is heard,
+and each operator's envelope folded into attack, decay, sustain and release. X and Z have no place of their own here,
+so what goes through them goes straight on, and Z's filter becomes the FM Matrix filter. Waveforms other than the sine,
+the LFOs, the effects, morphing and the arpeggiator are left out.
 
 The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
 the originals had no memories that could be sent to a computer.

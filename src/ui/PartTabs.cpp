@@ -28,7 +28,7 @@ public:
             const auto chosen = parts[(size_t) i] == tabs.selected;
             g.setColour (chosen ? theme::raised : theme::panel);
             g.fillRoundedRectangle (r.toFloat(), theme::corner);
-            g.setColour (theme::part (i).withAlpha (chosen ? 1.0f : 0.6f));
+            g.setColour (theme::part (Keysplit::colourOf (parts, *parts[(size_t) i])).withAlpha (chosen ? 1.0f : 0.6f));
             g.fillRoundedRectangle (r.removeFromLeft (5).toFloat(), 2.0f);
             if (parts[(size_t) i]->isLinked())
             {
@@ -66,8 +66,8 @@ PartTabs::PartTabs (Song& k) : song (k), row (std::make_unique<Row> (*this))
         m.addItem (1, "Layer on the same keys");
         m.addItem (2, "Split, new sound on the left", canSplit);
         m.addItem (3, "Split, new sound on the right", canSplit);
-        m.addItem (linkItem, "Linked copy on the right (one sound in two places)", canSplit);
-        if (selected != nullptr && selected->isLinked()) m.addItem (unlinkItem, "Unlink this one from its linked copies");
+        m.addItem (linkItem, "Add another range for this sound, on the right", canSplit);
+        if (selected != nullptr && selected->isLinked()) m.addItem (unlinkItem, "Make this range a sound of its own");
         // Copies of the selected sound, to be swapped for others one by one
         const auto keys = selected == nullptr ? 0 : selected->highKey() - selected->lowKey() + 1;
         const auto most = 1 + juce::jmin (song.room(), Keysplit::maxParts - (int) song.current().keysplit.parts().size());

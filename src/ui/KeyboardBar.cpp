@@ -28,7 +28,7 @@ public:
     {
         const auto& parts = song.current().keysplit.parts();
         for (size_t i = 0; i < parts.size(); ++i)
-            if (parts[i]->covers (note)) return theme::part ((int) i);
+            if (parts[i]->covers (note)) return theme::part (Keysplit::colourOf (parts, *parts[i]));
         return {};
     }
 
@@ -197,7 +197,7 @@ void KeyboardBar::paint (juce::Graphics& g)
         if (rows[i] >= numRows) continue;
         const auto h = (float) (zones.getHeight() - 2) / (float) numRows;
         const auto s = keySpan (parts[i]->lowKey(), parts[i]->highKey());
-        g.setColour (theme::part ((int) i));
+        g.setColour (theme::part (Keysplit::colourOf (parts, *parts[i])));
         g.fillRoundedRectangle (s.getStart() + 1.0f, (float) zones.getY() + h * (float) (numRows - 1 - rows[i]), s.getLength() - 2.0f, h - 1.5f, 1.5f);
     }
 

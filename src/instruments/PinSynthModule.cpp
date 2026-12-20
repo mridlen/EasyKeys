@@ -494,7 +494,9 @@ void PinSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 v.dark += (white - v.dark) * darkStep;
                 s[noise] = colour < 0.0f ? white * (1.0f + colour) - 3.0f * colour * v.dark : white + 0.8f * colour * (white - v.dark);
 
-                s[ring] = juce::jlimit (-2.0f, 2.0f, d[ringA] * d[ringB]); // bounded, as it can be fed back into itself
+                // Bounded, as it can be fed back into itself; jlimit would let a NaN through, and it would stay
+                const auto product = d[ringA] * d[ringB];
+                s[ring] = std::isfinite (product) ? juce::jlimit (-2.0f, 2.0f, product) : 0.0f;
 
                 // The filter: four poles solved together, which ring and then sing as Response comes up
                 const auto octaves = now[cutoffAt] + track * (v.note - 60.0f) / 12.0f + d[cutoffIn];

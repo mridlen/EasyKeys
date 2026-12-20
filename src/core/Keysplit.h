@@ -20,12 +20,23 @@ public:
     // Which library sound is in here. Message thread only.
     juce::String soundName, soundCategory, cleanState;
 
-    /** Parts with the same link play one sound: a change to one is made to the others too, while
-        each keeps its own keys, transposition, level and pan. Empty for none. Message thread only. */
+    /** Parts with the same link are one sound in several places on the keyboard. The first of them
+        (see Keysplit::relink) holds the instrument and plays it; each of the others is another range
+        of keys for it, with its own keys, octave and semitones, whose notes go to that one
+        instrument, so glide, legato and the arpeggiator carry on across ranges. Level, pan, mute and
+        solo are the first one's. Empty for none. Message thread only. */
     juce::String link;
     bool isLinked() const { return link.isNotEmpty(); }
+    /** For another range of a linked sound, the part that plays it. Null for any other. */
+    Part* host() const noexcept { return into.load(); }
+    bool isRange() const noexcept { return host() != nullptr; }
+    /** The part whose chain makes this one's sound: itself, or its host. */
+    Part& soundPart() noexcept { return isRange() ? *host() : *this; }
+    const Part& soundPart() const noexcept { return isRange() ? *host() : *this; }
+    /** The chain that makes this part's sound, to be shown and edited. */
+    Chain& sound() noexcept { return soundPart().chain; }
     void markClean()      { cleanState = chain.saveState()->toString(); }
-    bool isEdited() const { return chain.saveState()->toString() != cleanState; }
+    bool isEdited() const { return isRange() ? host()->isEdited() : chain.saveState()->toString() != cleanState; }
 
     int lowKey() const      { return (int) low->natural(); }
     int highKey() const     { return (int) high->natural(); }
@@ -60,13 +71,15 @@ private:
     enum class State { free, live, retiring };
     std::atomic<State> state { State::free };
     std::atomic<bool> silenceFirst { false };
-    juce::uint64 syncedEdits = 0; // chain.edits() when it was last the same as its linked parts
+    std::atomic<Part*> into { nullptr }; // see host()
+    juce::MidiBuffer fromRanges; // what its other ranges sent it in this block, for a host. Audio thread.
+    int heldInRanges = 0;        // keys held down in its other ranges, for a host. Audio thread.
 
     /** Makes the sound, but doesn't mix it. Different parts may do so on different threads at
         the same time. Returns false if the part has gone, and may not be touched any more. */
     bool make (int samples, const juce::MidiBuffer&, const VoiceFeed&, bool soloElsewhere);
     float mixInto (juce::AudioBuffer<float>& out) const; // what it made. Returns the peak.
-    bool isKeyHeld() const { return numHeld > 0 || (! asleep && chain.isBusy()); } // or as good as
+    bool isKeyHeld() const { return numHeld + heldInRanges > 0 || (! asleep && chain.isBusy()); } // or as good as
     void route (const juce::MidiBuffer&);
     void forgetKeys();
     bool staysAsleep (juce::uint64 stamp);
@@ -136,15 +149,20 @@ public:
         too few keys or there is no room. */
     bool divide (Part&, int pieces);
 
-    /** A copy of the part on the keys to the right of it, linked to it (see Part::link): both
-        then play one sound. Null if there is no room or it has only one key. */
+    /** Another range of keys for the part's sound, on the keys to the right of it (see Part::link).
+        Null if there is no room or it has only one key. */
     Part* addLinked (Part&);
+    /** Makes it an ordinary part again, with a sound of its own: a copy of the one it played. */
     void unlink (Part&);
     std::vector<Part*> linkedTo (const Part&) const; // the others, not itself
 
-    /** Makes the change made to one linked part to the others. Message thread, often. Returns
-        true if more than settings changed: a sound, or what is in a chain. */
+    /** Gives the other ranges of each linked sound its name. Message thread, often. Returns true if
+        a name changed. */
     bool syncLinks();
+
+    /** The place among the parts whose colour a part is drawn in: its host's for another range of a
+        linked sound, so that they look alike. */
+    static int colourOf (const std::vector<Part*>& parts, const Part&);
 
     /** The most sounds that any one key plays. */
     int deepestLayer() const;
@@ -180,6 +198,8 @@ private:
     std::array<std::unique_ptr<Part>, poolSize> pool;
     std::array<std::atomic<Part*>, poolSize> visible {}; // what the audio thread looks at
     std::vector<Part*> playing;
+    void relink(); // sets each part's host from the links, after they or the order of parts change
+    void detach (Part&, bool keepsSound); // takes it out of its link, if it is in one
 
     double rate = 0.0;
     int block = 0;
