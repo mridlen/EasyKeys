@@ -153,7 +153,9 @@ static float shape (int wave, float phase, float step)
 
 float LadderModule::Oscillator::next (float step, float fadeStep)
 {
-    step = juce::jlimit (1.0e-7f, 0.25f, step);
+    // jlimit lets NaN through, and a phase that isn't a number would stay that way and silence the voice for good
+    step = std::isfinite (step) ? juce::jlimit (1.0e-7f, 0.25f, step) : 1.0e-7f;
+    if (! std::isfinite (phase)) phase = 0.0f; // seen once, on Linux with gcc 13; it would silence the voice for good
     phase += step;
     if (phase >= 1.0f) phase -= 1.0f;
     last = shape (wave, phase, step);
@@ -232,6 +234,8 @@ void LadderModule::rest (Voice& v)
     v.filterContour.level = v.loudContour.level = 0.0f;
     v.ladder = {};
     v.fedBack = 0.0f;
+    for (auto& o : v.oscillators)
+        if (! std::isfinite (o.phase) || ! std::isfinite (o.last) || ! std::isfinite (o.drift)) o.phase = o.last = o.drift = 0.0f;
 }
 
 void LadderModule::start (Voice& v, int key, int strength)

@@ -134,6 +134,10 @@ struct Nord3Bits
     int read (size_t from, int width) const { int v = 0; for (int k = 0; k < width; ++k) v = v * 2 + bit (from + (size_t) k); return v; }
     int operator[] (int which) const
     {
+        // From LFO 2's switches to the end of the switches, real programs don't match the manual's table (filter
+        // types that don't exist, an octave that is always even) and there is nothing to check a better guess
+        // against. So those read as off, and the two destinations as none, rather than as something at random.
+        if (which >= n3Lfo2Wave && which < n3Morphs) return which == n3Lfo2To || which == n3ModTo ? 10 : 0;
         size_t at = 0;
         for (int i = 0; i < which; ++i) at += (size_t) nord3Widths[i];
         return read (at, nord3Widths[which]);
@@ -143,6 +147,7 @@ struct Nord3Bits
     {
         size_t at = 0;
         for (int i = 0; i < n3Morphs; ++i) at += (size_t) nord3Widths[i];
+        at += 4; // real programs have four bits more before the morphs than the manual's table: then all 1520 add up
         return (juce::int8) read (at + (size_t) (group * nord3MorphParams + param) * 8, 8);
     }
 };
@@ -607,7 +612,9 @@ Module::Settings nord3Settings (Bytes data)
         { "mode", v[n3Mono] == 0 ? 0.0f : v[n3Legato] != 0 ? 2.0f : 1.0f }, { "unison", v[n3Unison] != 0 ? 1.0f : 0.0f },
         { "unisonDetune", part (v[n3UnisonAmount]) },
         { "glide", v[n3GlideMode] != 0 && v[n3GlideRate] > 0 ? msOf (v[n3GlideRate], 3.0f, 13.1f) : 2.0f },
-        { "transpose", within (12.0f * (float) (juce::jlimit (0, 4, v[n3OctaveShift]) - 2) + (float) juce::jlimit (-12, 12, v[n3Transpose] - 64), -24.0f, 24.0f) } };
+        // Transpose is 48 in every program of real banks, so that is its middle. The octave switch is left out: in
+        // real banks it doesn't sit where the manual's table puts it, and read from there it shifts sounds at random.
+        { "transpose", (float) juce::jlimit (-12, 12, v[n3Transpose] - 48) } };
 
     // The mod envelope: to oscillator 2's pitch, the FM or the pulse width, as ours can
     {

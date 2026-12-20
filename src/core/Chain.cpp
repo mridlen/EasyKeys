@@ -283,6 +283,19 @@ juce::uint64 Chain::stamp() const noexcept
     return (sum << 12) + switches;
 }
 
+/** One bad sample would stay in a reverb's or a delay's tail for good, and silence everything after it, even
+    at a mix of 0%: nothing times NaN is still NaN. So a block that has one is dropped, and what made it starts over. */
+static bool isFinite (const juce::AudioBuffer<float>& buffer)
+{
+    auto sum = 0.0f;
+    for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+    {
+        const auto* x = buffer.getReadPointer (ch);
+        for (int i = 0; i < buffer.getNumSamples(); ++i) sum += x[i] * 0.0f; // NaN or infinity times 0 is NaN
+    }
+    return sum == 0.0f;
+}
+
 void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) { render (buffer, midi, {}); }
 
 void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, const VoiceFeed& voices, float* dry)
@@ -314,6 +327,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
         source.clock.beat.store (voices.beat, std::memory_order_relaxed);
     }
     source.process (buffer, midi);
+    if (! isFinite (buffer)) { buffer.clear(); source.reset(); }
     if (dry != nullptr)
         for (int i = 0; i < buffer.getNumSamples(); ++i) dry[i] = 0.5f * (buffer.getSample (0, i) + buffer.getSample (1, i));
     const auto isDucking = duck.isSmoothing() || duck.getCurrentValue() < 1.0f;
@@ -329,6 +343,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
             e.clock.beat.store (voices.beat, std::memory_order_relaxed);
         }
         e.process (buffer, midi);
+        if (! isFinite (buffer)) { buffer.clear(); e.reset(); }
     }
 
     duck.applyGain (buffer, buffer.getNumSamples());
