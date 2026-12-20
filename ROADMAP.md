@@ -1,0 +1,82 @@
+# EasyKeys roadmap
+
+What's planned, what's open, and what's done. Anyone working on EasyKeys, people or Claude sessions, keeps this file
+up to date: add an item when it's asked for, and move it to **Done** when its pull request is merged.
+
+How work goes in:
+- Each batch of changes goes up as one pull request from its own branch, never straight to `main`.
+- Before a pull request: the release tests, then the full memory (ASAN) and thread (TSAN) checks from clean builds.
+- Builds use two jobs at most (`-j2`).
+- CI must stay green on Linux, macOS and Windows. Tests wait for conditions, never for fixed times.
+- Every instrument, sample set, impulse response or library added is credited in `CREDITS.md` and in the app.
+
+## Next
+
+### Linked parts: one instrument in several key ranges
+PR #14 made linked parts as separate instruments with their settings mirrored. That is wrong: a mono synth can't glide
+between the two ranges. Wanted instead:
+- one part, one chain, several key ranges; notes from every range go into the same instrument, so glide, mono
+  priority, legato and the arpeggiator work across ranges, and memory is used once
+- level and pan are shared; each range may have its own octave and transpose
+- on the keysplit page the part shows as several blocks with the same name and colour; the menu item becomes "add
+  another range for this sound", and unlinking turns a range into an ordinary part
+- replace the mirroring code (`Keysplit::syncLinks` and friends), convert songs saved with PR #14's `link`
+  attribute, and keep the control API's `add-part where=linked` and `unlink-part` working
+
+### Effect knobs shrunk to a dot
+Since PR #14 some effect panels show a dot where a knob used to be (likely the Reverb, Distortion and maybe the
+Convolution Reverb). Every knob must be whole again: there is room, so make the effect's graph smaller or move it
+rather than squeezing knobs. Check every effect panel at the usual window sizes.
+
+### Backing track echoes
+The user hears the backing track repeat, like an echo (not late). `Song::render` adds the track straight to the output
+with no effects, so look for it coming back in through a live audio input (a microphone or loopback) whose effects
+echo it, or the track playing twice. Compare with a build from before PR #14 (`828c150`) to see if it is new.
+If it comes back, keep a copy of that song's file before changing anything, so a test can load it.
+
+### Where the 3-osc instrument's first NaN comes from
+On Ubuntu 24.04 with gcc 13 (CI's Linux), the first 3-osc instrument made in a process had oscillator 2's phase
+already NaN at its first note. It doesn't happen with gcc 16, and valgrind finds no uninitialised reads. PR #15 made it
+harmless (the oscillator repairs itself, and `Chain::render` drops a non-finite block and resets the module that made
+it), but the source is unknown: maybe a stray write. It reproduces in an `ubuntu:24.04` podman container built like
+CI. Also check other modules for `juce::jlimit` on values that could be NaN, since it lets NaN through.
+
+### The muting bug, if it returns
+Reported: switching off the last effect in a chain, or a reverb's Mix at 0%, made a sound silent; removing and
+re-adding the effect fixed it. Most likely the NaN above (a reverb passes NaN on even at Mix 0%), fixed by PR #15.
+If it happens again, keep a copy of the song or sound file before touching it.
+
+### Impulse responses to ship with the Convolution Reverb
+Today it has only spaces EasyKeys makes itself, plus the user's own files. Open choice: bundle third-party IRs, in
+the app or as a download pack. Candidates: Canyon Soundings (CC0, 51 IRs) and OpenAIR (many CC BY 4.0: check each).
+Voxengo's forbid redistribution.
+
+### Nord Lead 3 switches
+The import reads names, knobs, oscillator and LFO 1 settings, transpose and morphs correctly (checked against 1280
+real programs). From LFO 2's switches to the end of the switches, real programs don't match Clavia's manual, so those
+come in as defaults. Fix if a reference turns up: someone with a Nord Lead 3, a documented format, or programs whose
+settings are known.
+
+## Ideas mentioned, not scheduled
+- Bass Line: accent and slide steps in the arpeggiator's pattern builder.
+- Presets buttons for plugins and the Sample Player.
+- The VST3 plugin: maybe AU and CLAP too, and a hand test in Reaper or Bitwig.
+
+## Done
+
+- **PR #15**: Nord Lead 3 import fixes (transpose, morph position, untrusted switches as defaults); a NaN can no
+  longer silence a sound; a test that the dry sound gets through the effects.
+- **PR #14**: Distortion with six models; a fuller Reverb (types, high and low cut, colour, bell EQ, width,
+  modulation, early/late, ducking, tempo pre-delay); the Convolution Reverb; linked parts (to be redone, above);
+  Nord Lead 3 import; Virus C's third oscillator and sustain slopes; MIDI learn for draggable graphs (the Pin Synth's
+  stick); a review of the tests for flakiness.
+- **PR #13**: delete an imported bank from the app; bank names stop before the count; right-click a layout tab; the
+  control API; the Pin Synth (in the style of the EMS Synthi).
+- **PR #12**: Hyper Synth grown toward the Virus TI, with TI, TI2 and Snow import.
+- **Preset import**: Nord Lead 2/2X, Synth1, Virus A/B/C, Prophet-5 Rev4, DX7 and OB-Xf banks, and 214 more factory sounds.
+- **PR #10**: several keyboards, each playing its own part.
+- **PR #7**: the VST3 plugin.
+- **PRs #1 to #4**: FM Matrix, Grand Poly, Morph Lead, Hyper Synth, Patch Synth and the Pipe Organ (Aeolus).
+- Earlier: grouped instrument menu, Bass Line, Mono Synth, Vintage Poly, presets for every built-in instrument and
+  effect, plugins (VST3, LV2, CLAP), set lists, arpeggiator, tempo and Tap, synced effects, recording, song export,
+  MIDI clock, song notes and footswitch control.
