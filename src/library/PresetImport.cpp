@@ -1240,7 +1240,8 @@ static std::optional<std::vector<float>> fm8Record (Bytes d, size_t size)
         const auto plain = (size_t) juce::ByteOrder::littleEndianInt (d + i), packed = (size_t) juce::ByteOrder::littleEndianInt (d + i + 4);
         if (plain < 2000 || plain > (1u << 20) || packed < 16 || packed > size - i - 8 || (d[i + 8] >> 5) != 0) continue;
         if (! unFastLz (d + i + 8, packed, b, plain)) continue;
-        const auto at = std::search (b.begin(), b.end(), std::begin ("E8MF"), std::begin ("E8MF") + 4);
+        static constexpr juce::uint8 tag[] { 'E', '8', 'M', 'F' }; // one array: two equal literals need not be one
+        const auto at = std::search (b.begin(), b.end(), std::begin (tag), std::end (tag));
         if (at == b.end()) continue;
         pay = (size_t) (at - b.begin());
         found = true;
