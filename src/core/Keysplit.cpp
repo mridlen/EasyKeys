@@ -74,6 +74,7 @@ void Part::prepareToPlay (double sampleRate, int maxBlock)
     chain.prepare (sampleRate, maxBlock);
     buffer.setSize (2, maxBlock);
     routed.ensureSize (4096);
+    fromRanges.ensureSize (4096);
     caughtUp.ensureSize (4096);
     asleep = wasHeard = pedalDown = false;
     quietFor = 0;
@@ -214,6 +215,12 @@ bool Part::make (int n, const juce::MidiBuffer& midi, const VoiceFeed& voices, b
 {
     const auto now = state.load();
     if (now == State::free) return false;
+    if (into.load() != nullptr) // another range of a linked sound: gather() has sent its notes to the part that plays it
+    {
+        if (now == State::retiring) { state = State::free; return false; }
+        made = 0.0f;
+        return true;
+    }
 
     const auto audible = now == State::live && ! mute->isOn() && ! soloElsewhere;
     const auto gain = audible ? level->natural() : 0.0f;
@@ -228,6 +235,11 @@ bool Part::make (int n, const juce::MidiBuffer& midi, const VoiceFeed& voices, b
     }
 
     route (midi);
+    if (! fromRanges.isEmpty()) // its other ranges' notes, after this range's own, into the one instrument
+    {
+        routed.addEvents (fromRanges, 0, -1, 0);
+        fromRanges.clear();
+    }
     const auto stamp = chain.stamp(); // before making any sound, so that a change during that isn't missed
     if (asleep && staysAsleep (stamp))
     {
@@ -270,7 +282,7 @@ void Part::saveExtra (juce::XmlElement& xml) const
     xml.setAttribute ("soundName", soundName);
     xml.setAttribute ("soundCategory", soundCategory);
     if (isLinked()) xml.setAttribute ("link", link); // only then, so that files from before compare the same
-    xml.addChildElement (chain.saveState().release());
+    if (! isRange()) xml.addChildElement (chain.saveState().release()); // its host's is the sound
 }
 
 void Part::loadExtra (const juce::XmlElement& xml)
@@ -288,7 +300,6 @@ void Part::loadExtra (const juce::XmlElement& xml)
     if (lowKey() > highKey())
         setRange (lowKey(), highKey());
     markClean();
-    syncedEdits = chain.edits();
 }
 
 //==============================================================================
@@ -313,6 +324,7 @@ Part* Keysplit::addPart()
         }
 
         auto& p = *pool[i];
+        p.into = nullptr;
         p.silenceFirst = true;
         if (rate > 0.0) p.prepare (rate, block);
         p.markClean();
@@ -328,8 +340,10 @@ void Keysplit::removePart (Part& p)
 {
     const auto it = std::find (playing.begin(), playing.end(), &p);
     if (it == playing.end() || playing.size() == 1) return;
-    unlink (p); // so that one left by itself is no longer marked as linked
+    detach (p, false); // a sound it played for others goes on in the next of them
     playing.erase (it);
+    p.into = nullptr;
+    relink();
     p.chain.suspendPlugins(); // their memory is wanted for others
     p.state = Part::State::retiring;
     if (! running) p.state = Part::State::free;
@@ -358,7 +372,9 @@ Part* Keysplit::split (Part& old, bool newPartOnLeft)
 Part* Keysplit::addLinked (Part& old)
 {
     if (old.lowKey() == old.highKey()) return nullptr;
+    // Its keys, octave and keyboard to start from, but not a sound: the host's is the one heard
     const auto state = old.saveState();
+    if (auto* c = state->getChildByName ("Chain")) state->removeChildElement (c, true);
     auto* p = split (old, false);
     if (p == nullptr) return nullptr;
     const auto lo = p->lowKey(), hi = p->highKey();
@@ -366,11 +382,10 @@ Part* Keysplit::addLinked (Part& old)
     p->setRange (lo, hi);
     if (! old.isLinked()) old.link = juce::Uuid().toString();
     p->link = old.link;
-    p->syncedEdits = p->chain.edits();
-    old.syncedEdits = old.chain.edits();
-    // Next to the one it came from
+    // Next to the one it came from, which keeps the host first
     const auto from = std::find (playing.begin(), playing.end(), &old);
     std::rotate (from + 1, playing.end() - 1, playing.end());
+    relink();
     return p;
 }
 
@@ -385,99 +400,72 @@ std::vector<Part*> Keysplit::linkedTo (const Part& part) const
 
 void Keysplit::unlink (Part& part)
 {
+    detach (part, true);
+    relink();
+}
+
+/** Makes `to` play what `from` plays, with the settings that the parts of a linked sound share. */
+static void takeSound (Part& to, const Part& from)
+{
+    to.chain.loadState (*from.chain.saveState());
+    to.soundName = from.soundName;
+    to.soundCategory = from.soundCategory;
+    to.cleanState = from.cleanState;
+    for (auto* id : { "level", "pan", "mute", "solo" }) to.param (id).set (from.param (id).get());
+}
+
+void Keysplit::detach (Part& part, bool keepsSound)
+{
+    if (! part.isLinked()) return;
     const auto others = linkedTo (part);
+    if (part.isRange())
+    {
+        if (keepsSound) takeSound (part, *part.host());
+        part.host()->silenceFirst = true; // or a key held in this range would never be let go there
+    }
+    else if (! others.empty())
+    {
+        takeSound (*others.front(), part); // the next of them plays it now
+    }
     part.link = {};
     if (others.size() == 1) others.front()->link = {}; // a link of one is none
 }
 
-namespace
+void Keysplit::relink()
 {
-/** Without what the player's keyboard controls, which each part learns for itself. */
-juce::String withoutLearned (juce::XmlElement xml)
-{
-    std::function<void (juce::XmlElement&)> strip = [&] (juce::XmlElement& e)
+    for (auto* p : playing)
     {
-        for (auto* name : { "cc", "onCc" }) e.removeAttribute (name);
-        for (auto* c : e.getChildIterator()) strip (*c);
-    };
-    strip (xml);
-    return xml.toString (juce::XmlElement::TextFormat().singleLine().withoutHeader());
-}
-
-/** Makes `to` the same as `from`, gently where it can: settings are moved one by one, so that
-    sound playing in it carries on. */
-void copyModule (const Module& from, Module& to)
-{
-    to.enabled = from.enabled.load();
-    if (dynamic_cast<const PluginModule*> (&from) != nullptr)
-    {
-        // A hosted plugin keeps its own state, which differs from copy to copy; only its settings are shared
-        for (auto* a : from.extraParams())
-            for (auto* b : to.extraParams())
-                if (a->spec.id == b->spec.id && a->get() != b->get()) b->set (a->get());
-        return;
+        Part* first = nullptr;
+        if (p->isLinked())
+            for (auto* q : playing)
+                if (q->link == p->link) { first = q; break; }
+        auto* const host = first == p ? nullptr : first;
+        if (host == p->into.load()) continue;
+        if (host != nullptr) p->chain.suspendPlugins(); // its own chain isn't heard while it is a range
+        p->silenceFirst = true;                       // with nothing left from before
+        p->into = host;
     }
-    for (auto* p : from.params())
-        if (auto* q = to.findParam (p->spec.id); q != nullptr && q->get() != p->get()) q->set (p->get());
-    const auto wanted = from.saveState();
-    if (withoutLearned (*wanted) != withoutLearned (*to.saveState()))
-        to.loadState (*wanted, true); // something that isn't a setting, such as a modulation matrix
+    syncLinks();
 }
-
-bool sameShape (const Chain& a, const Chain& b)
-{
-    // By what is shown, so that one hosted plugin isn't taken for another
-    const auto same = [] (const Module& x, const Module& y) { return x.info.id == y.info.id && x.displayName() == y.displayName(); };
-    if (! same (a.instrument(), b.instrument()) || a.numEffects() != b.numEffects()) return false;
-    if ((a.arpeggiator() == nullptr) != (b.arpeggiator() == nullptr)) return false;
-    for (int i = 0; i < a.numEffects(); ++i)
-        if (! same (a.effectAt (i), b.effectAt (i))) return false;
-    return true;
-}
-} // namespace
 
 bool Keysplit::syncLinks()
 {
-    auto changedAny = false;
-    std::vector<juce::String> done;
+    auto changed = false;
     for (auto* p : playing)
-    {
-        if (! p->isLinked() || std::find (done.begin(), done.end(), p->link) != done.end()) continue;
-        done.push_back (p->link);
-        const auto others = linkedTo (*p);
-        if (others.empty()) continue;
-
-        // The one that has been changed since they were last the same
-        Part* source = nullptr;
-        for (auto* q : others) if (source == nullptr && q->chain.edits() != q->syncedEdits) source = q;
-        if (source == nullptr && p->chain.edits() != p->syncedEdits) source = p;
-        if (source == nullptr) continue;
-
-        std::vector<Part*> group (others);
-        group.push_back (p);
-        for (auto* q : group)
+        if (auto* h = p->host(); h != nullptr && (p->soundName != h->soundName || p->soundCategory != h->soundCategory))
         {
-            if (q == source) continue;
-            const auto renamed = q->soundName != source->soundName || q->soundCategory != source->soundCategory;
-            changedAny = changedAny || renamed || ! sameShape (source->chain, q->chain);
-            if (sameShape (source->chain, q->chain))
-            {
-                copyModule (source->chain.instrument(), q->chain.instrument());
-                if (auto* a = source->chain.arpeggiator()) copyModule (*a, *q->chain.arpeggiator());
-                for (int i = 0; i < source->chain.numEffects(); ++i) copyModule (source->chain.effectAt (i), q->chain.effectAt (i));
-            }
-            else
-            {
-                q->chain.loadState (*source->chain.saveState(), true);
-            }
-            q->soundName = source->soundName;
-            q->soundCategory = source->soundCategory;
-            if (source->isEdited()) q->cleanState = source->cleanState;
-            else                    q->markClean();
+            p->soundName = h->soundName;
+            p->soundCategory = h->soundCategory;
+            changed = true;
         }
-        for (auto* q : group) q->syncedEdits = q->chain.edits();
-    }
-    return changedAny;
+    return changed;
+}
+
+int Keysplit::colourOf (const std::vector<Part*>& parts, const Part& part)
+{
+    for (const auto* p : { &part.soundPart(), &part })
+        if (const auto it = std::find (parts.begin(), parts.end(), p); it != parts.end()) return (int) (it - parts.begin());
+    return 0;
 }
 
 std::vector<int> Keysplit::rowsFor (const std::vector<juce::Range<int>>& keys)
@@ -524,6 +512,7 @@ bool Keysplit::divide (Part& old, int pieces)
         std::rotate (playing.begin() + ++place, playing.end() - 1, playing.end()); // next to the one before it
     }
     old.setRange (lo, firstOf (1) - 1);
+    relink();
     return true;
 }
 
@@ -569,7 +558,23 @@ int Keysplit::gather (PartJob* to, int samples, const juce::MidiBuffer& midi, co
     int count = 0;
     bool anySolo = false;
     for (auto& v : visible)
-        if (auto* p = v.load(); p != nullptr && p->state == Part::State::live) anySolo |= p->solo->isOn();
+        if (auto* p = v.load(); p != nullptr)
+        {
+            p->fromRanges.clear();
+            p->heldInRanges = 0;
+            if (p->state == Part::State::live && p->into.load() == nullptr) anySolo |= p->solo->isOn();
+        }
+
+    // The other ranges of a linked sound send their notes to the part that plays it, before it does
+    for (auto& v : visible)
+        if (auto* p = v.load(); p != nullptr && p->state == Part::State::live)
+            if (auto* h = p->into.load(); h != nullptr && h->state == Part::State::live)
+            {
+                if (p->silenceFirst.exchange (false)) p->forgetKeys(); // its own sound isn't the one to silence
+                p->route (midi);
+                h->fromRanges.addEvents (p->routed, 0, -1, 0);
+                h->heldInRanges += p->numHeld;
+            }
 
     for (auto& v : visible)
         if (auto* p = v.load(); p != nullptr && p->state != Part::State::free)
@@ -616,6 +621,8 @@ bool Keysplit::loadState (const juce::XmlElement& xml)
     if (xml.hasTagName ("Chain"))
     {
         while (playing.size() > 1) removePart (*playing.back());
+        playing.front()->link = {};
+        relink();
         playing.front()->setRange (0, 127);
         playing.front()->chain.loadState (xml);
         playing.front()->markClean();
@@ -629,9 +636,23 @@ bool Keysplit::loadState (const juce::XmlElement& xml)
     if (! xml.hasTagName ("Keysplit") || saved.empty()) return false;
 
     while (playing.size() > saved.size()) removePart (*playing.back());
+    juce::StringArray links;
     for (size_t i = 0; i < saved.size(); ++i)
         if (auto* p = i < playing.size() ? playing[i] : addPart())
-            p->loadState (*saved[i]);
+        {
+            // Only the first of a linked sound plays it. Songs saved with the first linked parts gave
+            // each a copy of it, which isn't read, so that it doesn't use memory for nothing.
+            const auto link = saved[i]->getStringAttribute ("link");
+            if (link.isNotEmpty() && links.contains (link) && saved[i]->getChildByName ("Chain") != nullptr)
+            {
+                juce::XmlElement withoutSound (*saved[i]);
+                withoutSound.removeChildElement (withoutSound.getChildByName ("Chain"), true);
+                p->loadState (withoutSound);
+            }
+            else p->loadState (*saved[i]);
+            if (link.isNotEmpty()) links.add (link);
+        }
+    relink();
     name = xml.getStringAttribute ("name");
     return true;
 }

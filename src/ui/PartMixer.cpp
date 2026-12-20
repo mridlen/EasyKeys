@@ -90,7 +90,9 @@ PartMixer::~PartMixer() = default;
 
 void PartMixer::update (Part* s)
 {
-    const auto& parts = song.current().keysplit.parts();
+    const auto& all = song.current().keysplit.parts();
+    std::vector<Part*> parts; // a channel for each sound: the other ranges of a linked sound share its level and pan
+    for (auto* p : all) if (! p->isRange()) parts.push_back (p);
     const auto isOther = selected != s;
     selected = s;
     if (! std::equal (strips.begin(), strips.end(), parts.begin(), parts.end(), [] (auto& strip, auto* p) { return &strip->part == p; }))
@@ -98,7 +100,7 @@ void PartMixer::update (Part* s)
         strips.clear();
         for (size_t i = 0; i < parts.size(); ++i)
         {
-            strips.push_back (std::make_unique<Strip> (*this, *parts[i], theme::part ((int) i)));
+            strips.push_back (std::make_unique<Strip> (*this, *parts[i], theme::part (Keysplit::colourOf (all, *parts[i]))));
             row.addAndMakeVisible (*strips.back());
         }
         resized();

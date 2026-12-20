@@ -441,6 +441,8 @@ bool PatchLibrary::load (int index, Chain& chain) const
             case preset::Kind::nordLead3:
             case preset::Kind::synth1:   m = &chain.morphLead(); break;
             case preset::Kind::virus:    m = &chain.hyperSynth(); break;
+            case preset::Kind::voyager:  m = &chain.ladder(); break;
+            case preset::Kind::fm8:      m = &chain.fmMatrix(); break;
             case preset::Kind::prophet5: m = &chain.vintagePoly(); break;
             case preset::Kind::obxf:
                 if (! chain.synth().loadFxp (sound.data.getData(), sound.data.getSize())) return false;

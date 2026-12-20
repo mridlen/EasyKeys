@@ -61,23 +61,18 @@ public:
             r.removeFromTop (lineGap);
             if (l.empty()) continue;
 
-            if (isKnobs (l))
-            {
-                const auto w = juce::jmin (92, row.getWidth() / (int) l.size());
-                row = row.withSizeKeepingCentre (w * (int) l.size(), row.getHeight());
-                for (auto& c : l) c->setBounds (row.removeFromLeft (w));
-                continue;
-            }
-
-            // Switches and selectors take the width of their text, squeezed if need be
+            // Knobs keep their width, switches and selectors the width of their text; all squeezed alike if need be.
+            // A line with a knob in it is a knob's height, whatever comes first in it.
+            const auto tall = hasKnob (l);
             int wanted = ((int) l.size() - 1) * 5;
             for (auto& c : l) wanted += ideal (*c);
             const auto scale = juce::jmin (1.0f, (float) row.getWidth() / (float) wanted);
             row = row.withSizeKeepingCentre (juce::jmin (wanted, row.getWidth()), row.getHeight());
             for (auto& c : l)
             {
-                c->setBounds (row.removeFromLeft ((int) ((float) ideal (*c) * scale)));
+                auto slot = row.removeFromLeft ((int) ((float) ideal (*c) * scale));
                 row.removeFromLeft (5);
+                c->setBounds (tall && dynamic_cast<Knob*> (c.get()) == nullptr ? slot.withSizeKeepingCentre (slot.getWidth(), 30) : slot);
             }
         }
     }
@@ -89,13 +84,13 @@ public:
 
 private:
     using Line = std::vector<std::unique_ptr<juce::Component>>;
-    static bool isKnobs (const Line& l) { return ! l.empty() && dynamic_cast<Knob*> (l.front().get()) != nullptr; }
-    static int lineHeight (const Line& l) { return isKnobs (l) ? Knob::height : 30; }
+    static bool hasKnob (const Line& l) { return std::any_of (l.begin(), l.end(), [] (auto& c) { return dynamic_cast<Knob*> (c.get()) != nullptr; }); }
+    static int lineHeight (const Line& l) { return hasKnob (l) ? Knob::height : 30; }
     static int ideal (juce::Component& c)
     {
         if (auto* s = dynamic_cast<Switch*> (&c)) return s->idealWidth();
         if (auto* s = dynamic_cast<Selector*> (&c)) return s->idealWidth();
-        return 60;
+        return dynamic_cast<Knob*> (&c) != nullptr ? 92 : 60;
     }
 
     static constexpr int padding = 9, titleHeight = 24, lineGap = 6;

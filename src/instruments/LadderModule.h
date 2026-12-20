@@ -27,6 +27,7 @@ private:
     struct Oscillator
     {
         float phase = 0.0f, last = 0.0f, drift = 0.0f;
+        float sweep = 0.5f; // where the variable wave is, from triangle to a narrow pulse
         int wave = 2, before = 2;
         float changed = 1.0f; // from 0 to 1 while one wave gives way to another
         float next (float step, float fadeStep);
@@ -41,11 +42,18 @@ private:
         float next (bool gate);
     };
 
-    /** Four stages in a row, with the end fed back to the start. */
+    /** Four stages in a row, with the end fed back to the start. Heard after as many stages as there are poles. */
     struct Ladder
     {
         std::array<float, 4> s {};
-        float next (float in, float g, float resonance);
+        float next (float in, float g, float resonance, int poles = 4);
+    };
+
+    /** Two poles of high-pass, ahead of the ladder when they are a pair. */
+    struct HighPass
+    {
+        float a = 0.0f, b = 0.0f;
+        float next (float in, float g);
     };
 
     /** Everything that one note needs. */
@@ -53,7 +61,8 @@ private:
     {
         std::array<Oscillator, 3> oscillators;
         Contour filterContour, loudContour;
-        Ladder ladder;
+        Ladder ladder, second; // the second is heard on the right when the two are side by side
+        HighPass highPass;
         int key = -1;
         juce::uint32 age = 0;
         bool gate = false, sounding = false;
@@ -79,6 +88,9 @@ private:
     Param *voiceMode, *spread, *glide, *priority, *retrigger;
     Param *modSource, *lfoRate, *lfoShape, *modPitch, *modFilter, *modBase;
     Param *touch, *drift, *volume;
+    // Grown toward the Voyager, at the end so that sounds from before stay as they were
+    Param *sync, *fm, *sweep[3], *filterMode, *spacing, *slope, *bus2Source, *bus2To, *bus2Amount;
+    enum FilterMode { oneLowPass, twoLowPass, highAndLow };
 
     // Audio thread
     float rate = 96000.0f; // twice the sound card's
@@ -92,7 +104,8 @@ private:
     float bend = 0.0f, wheel = 0.0f, lfo = 0.0f;
     std::array<float, 3> pink {};
     juce::uint32 seed = 1;
-    std::array<float, 14> now {}; // knobs, gliding to where they are set
+    float held3 = 0.0f; // sample and hold: noise, caught each time the LFO comes round
+    std::array<float, 20> now {}; // knobs, gliding to where they are set
     bool fresh = true;
     static constexpr int taps = 31;
     std::array<float, taps> kernel {};   // halves the rate again

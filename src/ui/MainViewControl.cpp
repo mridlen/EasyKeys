@@ -140,7 +140,7 @@ juce::var MainView::control (const juce::var& r)
     {
         Target t;
         if (t.error = choosePart(); t.error.isNotEmpty()) return t;
-        auto& chain = part->chain;
+        auto& chain = part->sound();
         const auto which = r["module"];
         const auto name = which.toString().trim();
         if (which.isVoid() || name.equalsIgnoreCase ("instrument")) t.module = &chain.instrument();
@@ -221,7 +221,7 @@ juce::var MainView::control (const juce::var& r)
             o2->setProperty ("part", i + 1);
             o2->setProperty ("sound", p->soundName);
             o2->setProperty ("category", p->soundCategory);
-            o2->setProperty ("instrument", p->chain.instrument().displayName());
+            o2->setProperty ("instrument", p->sound().instrument().displayName());
             o2->setProperty ("lowKey", p->lowKey());
             o2->setProperty ("highKey", p->highKey());
             o2->setProperty ("keyboard", p->keyboard());
@@ -312,7 +312,7 @@ juce::var MainView::control (const juce::var& r)
     if (what == "modules")
     {
         if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
-        auto& chain = part->chain;
+        auto& chain = part->sound();
         const auto entry = [] (const Module& m, const juce::String& as)
         {
             auto o = object();
@@ -359,7 +359,7 @@ juce::var MainView::control (const juce::var& r)
     {
         const auto t = target();
         if (t.error.isNotEmpty()) return failed (t.error);
-        if (t.module == nullptr || t.module == part || t.module == &part->chain.instrument()) return failed ("Only an effect or the arpeggiator switches on and off");
+        if (t.module == nullptr || t.module == part || t.module == &part->sound().instrument()) return failed ("Only an effect or the arpeggiator switches on and off");
         t.module->enabled = flag (r, "on");
         changed (true);
         return done();
@@ -383,7 +383,7 @@ juce::var MainView::control (const juce::var& r)
     if (what == "add-effect" || what == "remove-effect" || what == "move-effect")
     {
         if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
-        auto& chain = part->chain;
+        auto& chain = part->sound();
         const auto n = chain.numEffects();
         if (what == "add-effect")
         {
@@ -453,16 +453,16 @@ juce::var MainView::control (const juce::var& r)
         if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
         const auto name = text (r, "name");
         const auto isKeysplit = what == "save-keysplit";
-        const auto isOpen = isKeysplit ? keysplit().name == name : part->soundCategory == PatchLibrary::userCategory && part->soundName == name;
+        const auto isOpen = isKeysplit ? keysplit().name == name : part->soundPart().soundCategory == PatchLibrary::userCategory && part->soundPart().soundName == name;
         if (const auto e = mayReplace (! isOpen && library.exists (name, isKeysplit)); e.isNotEmpty()) return failed (e);
-        const auto saved = isKeysplit ? library.save (name, keysplit()) : library.save (name, part->chain);
+        const auto saved = isKeysplit ? library.save (name, keysplit()) : library.save (name, part->sound());
         if (saved.failed()) return failed (saved.getErrorMessage());
         if (isKeysplit) keysplit().name = name;
         else
         {
-            part->soundName = name;
-            part->soundCategory = PatchLibrary::userCategory;
-            part->markClean();
+            part->soundPart().soundName = name;
+            part->soundPart().soundCategory = PatchLibrary::userCategory;
+            part->soundPart().markClean();
         }
         browser.refresh();
         changed();

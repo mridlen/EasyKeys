@@ -168,7 +168,7 @@ public:
         parts = p;
         const auto& all = view.song.current().keysplit.parts();
         colours.clear();
-        for (auto* x : parts) colours.push_back ((int) (std::find (all.begin(), all.end(), x) - all.begin()));
+        for (auto* x : parts) colours.push_back (Keysplit::colourOf (all, *x));
         held = nullptr;
         std::vector<Param*> watched;
         for (auto* x : parts) for (auto* id : { "low", "high", "mute" }) watched.push_back (&x->param (id));
@@ -441,7 +441,7 @@ void SplitView::update (Part* s)
         details.reset();
         const auto inView = std::find (shown.begin(), shown.end(), s) != shown.end();
         for (size_t i = 0; i < parts.size(); ++i)
-            if (parts[i] == s && inView) details = std::make_unique<Details> (*this, *s, theme::part ((int) i));
+            if (parts[i] == s && inView) details = std::make_unique<Details> (*this, *s, theme::part (Keysplit::colourOf (parts, *s)));
         if (details != nullptr) addAndMakeVisible (*details);
         learn (false);
         resized();

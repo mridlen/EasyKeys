@@ -338,14 +338,14 @@ namespace madeUp
         d.push_back (0xf7);
         return d;
     }
-    /** A Nord Lead 3 program: the settings, as wide as the manual says each is, packed into a stream of
+    /** A Nord Lead 3 program: the settings, as wide as real programs have them, packed into a stream of
         bits; then that stream in 7-bit groups, or in eights with their top bits first. */
     static Data nord3 (const std::vector<std::pair<int, int>>& settings, const std::vector<std::array<int, 3>>& morphs, const char* name, bool grouped)
     {
         static constexpr int widths[] { 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,   7, 7, 7, 7, 7, 7, 7, 7, 7,   7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
                                         7, 7, 7, 7, 7, 7, 7, 7, 8, 8,   7, 7, 7, 7, 7, 7, 7, 7, 8, 8,
-                                        3, 1, 3, 1, 1, 1, 3,   3, 4, 2, 1, 1, 3, 4, 2, 1, 1,   1, 4, 1, 1, 3, 2, 1, 1, 1,
-                                        1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1,   2, 2, 1, 1, 8, 1, 3, 1, 3, 3, 1,   8, 1, 1, 2 };
+                                        3, 1, 3, 1, 1, 1, 3,   3, 4, 2, 1, 1, 1, 1,   3, 4, 2, 1, 1, 1, 1,   1, 1, 4, 1, 1, 3, 2, 1, 1, 1,
+                                        1, 1, 1, 1, 1, 3, 1, 1, 1, 1, 1,   2, 2, 1, 1, 1, 1, 3, 1, 3, 3, 1,   2, 16, 1, 2 };
         constexpr int count = (int) std::size (widths);
         std::vector<int> values (count, 0);
         for (auto [which, value] : settings) values[(size_t) which] = value;
@@ -353,7 +353,6 @@ namespace madeUp
         const auto put = [&] (int value, int width) { for (int k = width - 1; k >= 0; --k) bits.push_back ((value >> k) & 1); };
         put (130, 16); // the version, 1.30
         for (int i = 0; i < count; ++i) put (values[(size_t) i], widths[i]);
-        put (0, 4); // as real programs have, though the manual's table leaves them out
         std::vector<int> morph (4 * 26, 0);
         for (auto [group, param, steps] : morphs) morph[(size_t) (group * 26 + param)] = steps;
         for (auto m : morph) put (m & 255, 8);
@@ -377,6 +376,68 @@ namespace madeUp
                 d.push_back (top);
                 for (size_t k = 0; k < 7; ++k) d.push_back (g + k < bytes.size() ? bytes[g + k] & 0x7f : 0);
             }
+        }
+        d.push_back (0xf7);
+        return d;
+    }
+    /** Minimoog Voyager presets: 128 bytes each, packed from the lowest bit up into 7-bit bytes, as one preset
+        after its number, or as a bank of 128 after a 24-bit header. */
+    /** An FM8 preset as FM8 saves it, in the layout nfm8-format describes: B changes A, which goes through Z, the
+        filter operator, to be heard; everything an octave down. Packed as FastLZ literals only. */
+    static Data fm8()
+    {
+        std::vector<juce::uint8> inner (64, 0);
+        const auto pay = inner.size();
+        for (int k : std::initializer_list<int> { 'E', '8', 'M', 'F', 0xcf, 0, 0, 0, 0xbc, 0x23, 0, 0 }) inner.push_back ((juce::uint8) k);
+        inner.resize (pay + 12 + 16, 0);                    // four empty names
+        const auto he = inner.size();
+        inner.resize (he + 1505, 0);
+        const auto putFloat = [&inner] (size_t at, float f) { if (inner.size() < at + 4) inner.resize (at + 4, 0); std::memcpy (inner.data() + at, &f, 4); };
+        const auto record = [&] (std::initializer_list<float> values)
+        {
+            inner.push_back ((juce::uint8) (values.size() - 1));
+            for (auto f : values) putFloat (inner.size(), f);
+        };
+        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 10, 200, 300 }); else record ({ 1, 500, 1 });
+        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 1, 0.5f, 0 }); else record ({ 1, 1, 0 });
+        for (int e = 0; e < 9; ++e) record ({ 0.5f, 0.5f, 0.5f });
+        for (int e = 0; e < 9 + 9 + 6; ++e) record ({ 0 });
+        const auto envelopeEnd = (long) (inner.size() - (he + 1505));
+        const auto place = [&] (long offset) { return (size_t) ((long) pay + offset - 28 + (offset >= 1561 ? envelopeEnd - 651 : 0)); };
+        inner.resize (place (2600), 0);
+        inner[place (1201)] = 1; inner[place (1202)] = 1; inner[place (1208)] = 1; // A, B and Z on
+        putFloat (place (1219), 1.0f); putFloat (place (1223), 2.0f); putFloat (place (1227), 1.0f);
+        inner[place (2212 + 44 * 1 + 4 * 0)] = 50;          // B changes A
+        inner[place (2212 + 44 * 0 + 4 * 7)] = 100;         // A into Z
+        inner[place (2244 + 44 * 7)] = 100;                 // Z heard
+        putFloat (place (620), 50.0f); putFloat (place (612), 0.0f); putFloat (place (632), 50.0f);
+        putFloat (place (92), -12.0f);
+        Data file { 'h', 's', 'i', 'n', 0, 0, 0, 0 };
+        const auto u32 = [&file] (size_t v) { for (int k = 0; k < 4; ++k) file.push_back ((juce::uint8) (v >> (8 * k))); };
+        Data packed;
+        for (size_t i = 0; i < inner.size(); i += 32)
+        {
+            const auto n = std::min ((size_t) 32, inner.size() - i);
+            packed.push_back ((juce::uint8) (n - 1));
+            packed.insert (packed.end(), inner.begin() + (long) i, inner.begin() + (long) (i + n));
+        }
+        u32 (inner.size()); u32 (packed.size());
+        file.insert (file.end(), packed.begin(), packed.end());
+        file.insert (file.end(), 13, 0);
+        return file;
+    }
+    static Data voyager (const std::vector<std::array<juce::uint8, 128>>& presets, bool bank)
+    {
+        std::vector<int> bits;
+        if (bank) bits.resize (24, 0);
+        for (auto& p : presets) for (auto b : p) for (int k = 0; k < 8; ++k) bits.push_back ((b >> k) & 1);
+        Data d { 0xf0, 0x04, 0x01, 0x00, (juce::uint8) (bank ? 0x01 : 0x03) };
+        if (! bank) d.push_back (7);
+        for (size_t i = 0; i < bits.size(); i += 7)
+        {
+            int b = 0;
+            for (size_t k = 0; k < 7 && i + k < bits.size(); ++k) b |= bits[i + k] << k;
+            d.push_back ((juce::uint8) b);
         }
         d.push_back (0xf7);
         return d;
@@ -433,7 +494,8 @@ static bool fits (Module& m, const Module::Settings& settings)
 static Module* playerOf (Chain& c, preset::Kind kind)
 {
     using K = preset::Kind;
-    return kind == K::nordLead || kind == K::nordLead3 || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly() : nullptr;
+    return kind == K::nordLead || kind == K::nordLead3 || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly()
+         : kind == K::voyager ? (Module*) &c.ladder() : kind == K::fm8 ? (Module*) &c.fmMatrix() : nullptr;
 }
 
 static void testPresetImport (const juce::File& where)
@@ -500,10 +562,10 @@ static void testPresetImport (const juce::File& where)
     // Nord Lead 3: a synced pulse an octave up, a 24 dB low-pass with its envelope turned down, the wheel opening it
     {
         enum { osc2Coarse = 1, oscMix = 4, oscMod = 5, ampSustain = 12, level = 14, filtAmount = 22, freq1 = 23, resonance = 24,
-               osc1Wave = 50, osc2Wave = 52, osc2Sync = 53, oscModType = 56, filt1Type = 71, filt1Slope = 72, filtInvert = 75, mono = 89, unison = 92, octave = 93, transpose = 47 };
+               osc1Wave = 50, osc2Wave = 52, osc2Sync = 53, oscModType = 56, filt1Type = 76, filt1Slope = 77, filtInvert = 80, mono = 94, unison = 97, octave = 98, transpose = 47 };
         const std::vector<std::pair<int, int>> sound { { osc2Coarse, 76 }, { oscMix, 64 }, { oscMod, 90 }, { ampSustain, 127 }, { level, 100 }, { filtAmount, 80 },
                                                        { freq1, 70 }, { resonance, 50 }, { osc1Wave, 1 }, { osc2Wave, 0 }, { osc2Sync, 1 }, { oscModType, 3 },
-                                                       { filt1Type, 0 }, { filt1Slope, 0 }, { filtInvert, 1 }, { mono, 1 }, { unison, 1 }, { octave, 2 }, { transpose, 48 } };
+                                                       { filt1Type, 0 }, { filt1Slope, 0 }, { filtInvert, 1 }, { mono, 1 }, { unison, 1 }, { octave, 3 }, { transpose, 48 } };
         const std::vector<std::array<int, 3>> wheel { { 0, 22, 40 }, { 0, 24, -20 } }; // the wheel: cutoff up, resonance down
         auto all = nord3 (sound, wheel, "Sync Lead 3", false);
         const auto other = nord3 (sound, wheel, "Grouped Lead", true);
@@ -517,13 +579,69 @@ static void testPresetImport (const juce::File& where)
             check (lib.load (lib.indexOf (name, "NL3 Leads"), c) && &c.instrument() == &m, juce::String ("loads ") + name);
             check (m.param ("wave1").choiceIndex() == 1 && m.param ("wave2").choiceIndex() == 0 && m.param ("sync").isOn() && std::round (m.param ("semi2").natural()) == 12.0f,
                    "its oscillators come across");
-            // The switches from LFO 2 on can't be trusted in real programs, so they come across as the plain defaults
-            check (m.param ("fm").get() > 0.6f && m.param ("filterType").choiceIndex() == 1 && m.param ("filterEnv").natural() > 50.0f && m.param ("mode").choiceIndex() == 0
-                       && ! m.param ("unison").isOn() && m.param ("transpose").natural() == 0.0f, "and its FM, filter and voices");
+            check (m.param ("fm").get() > 0.6f && m.param ("filterType").choiceIndex() == 1 && m.param ("filterEnv").natural() < -50.0f && m.param ("mode").choiceIndex() == 1
+                       && m.param ("unison").isOn() && m.param ("transpose").natural() == 12.0f, "and its FM, filter (turned down), voices and octave"); 
             check (m.param ("morphFrom").choiceIndex() == 0 && m.param ("morphCutoff").natural() > 5.0f && m.param ("morphResonance").natural() < -5.0f, "and what the wheel does");
             const auto r = render (c, 0.5, 1.0);
             check (r.finite && r.rms > 0.01f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
         }
+    }
+
+    // Minimoog Voyager: two oscillators an octave apart, synced, two low-pass filters, vibrato on the wheel
+    {
+        std::array<juce::uint8, 128> u {};
+        const auto word = [&u] (int at, int value) { u[(size_t) at] = (juce::uint8) (value & 255); u[(size_t) at + 1] = (juce::uint8) (value >> 8); };
+        for (int at = 18; at < 76; at += 2) word (at, 32768);
+        word (30, 65520); word (40, 65520); word (42, 32768); word (48, 32768); word (50, 16384); word (22, 16384); word (24, 65520);
+        word (70, 65520); word (66, 0);
+        u[76] = 0xff;                   // the wheel: triangle to pitch
+        u[77] = (2 << 2) | (4 << 5);    // the pedal: noise to the filter
+        u[78] = (5 << 2) | (6 << 5);    // oscillator 1 at 8', 2 at 16'
+        u[79] = 5 | 0x10 | 0x20 | 0x40 | 0x80; // 3 at 8', sync on, FM off, following the keys, not slow
+        u[80] = 1 | 8 | 16 | 32 | 64;   // oscillators 1 and 2 on, 3 and noise off, two low-pass filters
+        u[81] = 2;                      // glide on, release off
+        u[83] = 0x30;                   // 24 dB
+        u[108] = 2;                     // the last key played wins
+        const juce::String name ("Test  Lead");
+        for (int i = 0; i < 24; ++i) u[(size_t) (84 + i)] = (juce::uint8) (i < name.length() ? name[i] : ' ');
+        auto other = u;
+        other[84] = 'B';
+        std::vector<std::array<juce::uint8, 128>> bank (128, u);
+        bank[5] = other;
+        const auto first = lib.importPresets (K::voyager, { save ("Voyager.syx", block (voyager ({ u }, false))) });
+        check (first >= 0 && lib.entries()[(size_t) first].name == "Test Lead" && lib.entries()[(size_t) first].instrument == PatchLibrary::ladderName,
+               "imports a Minimoog Voyager preset into the 3-Osc Analog");
+        const auto banked = lib.importPresets (K::voyager, { save ("Voyager Bank.syx", block (voyager (bank, true))) });
+        check (banked >= 0 && lib.indexOf ("Best Lead", "Voyager Bank") >= 0, "and a bank of 128, each in its place");
+        auto& m = c.ladder();
+        check (lib.load (first, c) && &c.instrument() == &m, "loads it");
+        check (m.param ("range1").choiceIndex() == 3 && m.param ("range2").choiceIndex() == 2 && m.param ("range3").choiceIndex() == 3
+                   && m.param ("wave1").choiceIndex() == 6 && m.param ("sweep1").get() > 0.99f && m.param ("level3").get() == 0.0f, "its oscillators come across");
+        check (m.param ("sync").isOn() && m.param ("fm").get() == 0.0f && m.param ("filterMode").choiceIndex() == 1 && m.param ("slope").choiceIndex() == 0
+                   && std::abs (m.param ("cutoff").natural() - 632.0f) < 20.0f, "with sync and two filters");
+        check (m.param ("glide").natural() > 2.0f && m.param ("loudRelease").natural() < 10.5f && m.param ("priority").choiceIndex() == 0, "glide on, release off, the last key wins");
+        check (m.param ("modSource").choiceIndex() == 0 && std::abs (m.param ("modPitch").get() - 0.25f) < 0.01f && m.param ("bus2Source").choiceIndex() == 3
+                   && m.param ("bus2To").choiceIndex() == 3, "and both buses");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.01f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
+    }
+
+    // FM8: B changes A, which is heard; a filter on Z; everything an octave down
+    {
+        const auto file = fm8();
+        const auto at = lib.importPresets (K::fm8, { save ("Test Bell.nfm8", block (file)) });
+        check (at >= 0 && lib.entries()[(size_t) at].name == "Test Bell" && lib.entries()[(size_t) at].instrument == PatchLibrary::fmMatrixName,
+               "imports an FM8 sound into the FM Matrix");
+        auto& m = c.fmMatrix();
+        check (lib.load (at, c) && &c.instrument() == &m, "loads it");
+        check (m.param ("op1coarse").choiceIndex() == 1 && m.param ("op2coarse").choiceIndex() == 2 && std::abs (m.param ("mod12").get() - 0.5f) < 0.01f
+                   && m.param ("out1").get() > 0.99f && m.param ("out2").get() == 0.0f, "its operators, an octave down, through the filter operator to be heard");
+        check (std::abs (m.param ("op1attack").natural() - 10.0f) < 1.0f && std::abs (m.param ("op1decay").natural() - 200.0f) < 5.0f
+                   && std::abs (m.param ("op1sustain").get() - 0.5f) < 0.01f && std::abs (m.param ("op1release").natural() - 300.0f) < 5.0f, "its envelope");
+        check (m.param ("filterType").choiceIndex() == 1, "and its filter");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.005f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
+        check (lib.importPresets (K::fm8, { save ("Not FM8.nfm8", block (Data (3000, 7))) }) < 0, "a file that is not one is turned away");
     }
 
     // Virus
@@ -623,7 +741,7 @@ static void testPresetImport (const juce::File& where)
         const auto other = save ("Test Brass.syx", block ([&] { auto q = p5; q[17] = 20; return prophet (q, 0); }()));
         const auto i = lib.importPresets (K::prophet5, { other });
         check (i >= 0 && lib.entries()[(size_t) i].category == "Test Brass 2", "another file of the same name is kept apart");
-        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::synth1, K::virus, K::obxf })
+        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::synth1, K::virus, K::obxf, K::voyager, K::fm8 })
             check (lib.importPresets (kind, { save ("nothing.bin", text ("nothing at all")) }) == -1, juce::String ("says when there is nothing for ") + preset::formatOf (kind).madeFor);
         check (lib.importPresets (K::virus, { other }) == -1 && lib.importPresets (K::nordLead, { other }) == -1, "one synth's file is not taken for another's");
         PatchLibrary again (where);
@@ -639,6 +757,8 @@ static void testPresetImport (const juce::File& where)
         for (int i = 0; i < 99; ++i) lines << i << "," << (i >= 86 && i <= 89 ? std::array { 45057, 44, 19, 43, 45 }[(size_t) rnd.nextInt (5)] : rnd.nextInt (160) - 24) << "\n";
         const std::pair<K, juce::MemoryBlock> made[] { { K::prophet5, block (prophet (noise (152, t % 2 == 0 ? 128 : 256), 0)) }, { K::nordLead, block (nord (noise (66, t % 2 == 0 ? 128 : 256), 1, 0)) },
                                                        { K::virus, block (virus (noise (256, 128), 0)) }, { K::synth1, text (lines) },
+                                                       { K::voyager, block (voyager ({ [&] { std::array<juce::uint8, 128> v {}; const auto r = noise (128, 256); std::copy (r.begin(), r.end(), v.begin()); return v; }() }, false)) },
+                                                       { K::fm8, [&] { auto f = fm8(); for (int i = 0; i < 2; ++i) f[(size_t) (16 + 33 * (4 + rnd.nextInt (30)) + 1 + rnd.nextInt (32))] = (juce::uint8) rnd.nextInt (256); return block (f); }() },
                                                        { K::nordLead3, block ([&] { Data d { 0xf0, 0x33, 0x00, 0x09, 0x20, 0x00, 0x00 }; const auto r = noise (252, 128); d.insert (d.end(), r.begin(), r.end()); d.push_back (0xf7); return d; }()) } };
         for (const auto& [kind, data] : made)
         {
@@ -679,7 +799,7 @@ static int importFrom (const juce::ArgumentList& args)
 {
     const auto id = args.getValueForOption ("--import");
     const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
-    if (format == preset::formats().end()) { std::cout << "nordlead, synth1, virus, prophet5, dx7 or obxf?" << std::endl; return 1; }
+    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
     juce::Array<juce::File> files;
     for (int i = 1; i < args.size(); ++i)
         if (! args[i].isOption())
@@ -707,7 +827,12 @@ static int importFrom (const juce::ArgumentList& args)
                 if (quick) continue;
                 m->enabled = true;
                 c.use (*m);
-                const auto isMono = format->kind != preset::Kind::prophet5 && m->param ("mode").choiceIndex() != 0;
+                // One key for those that play one note; the 3-Osc Analog and FM Matrix call it Voices
+                const auto* mode = m->findParam ("mode");
+                const auto* voices = m->findParam ("voices");
+                const auto isMono = format->kind != preset::Kind::prophet5
+                                 && (mode != nullptr ? mode->choiceIndex() != 0
+                                     : voices != nullptr && (format->kind == preset::Kind::voyager ? voices->choiceIndex() != 2 : voices->choiceIndex() != 0));
                 const auto r = render (c, 1.0, 1.5, 48000, 256, isMono ? std::vector<int> { 45 } : std::vector<int> { 48, 60, 64, 67 });
                 levels.push_back (r.rms);
                 silent += r.rms < 0.01f; loud += r.peak > 1.3f;
@@ -2160,7 +2285,8 @@ int main (int argc, char** argv)
             const auto rms = std::sqrt (early / 24000.0);
             std::cout << e.name << ": rms " << rms << " peak " << r.peak << std::endl;
             const auto dies = m.param ("loudSustain").get() == 0.0f; // then its start counts for more
-            check (r.finite && rms > (dies ? 0.015 : 0.03) && r.peak > (dies ? 0.15f : 0.05f) && rms < 0.3 && r.peak < 1.0f && r.tail < 1.0e-4f, "level of " + e.name);
+            const auto swells = m.param ("loudAttack").natural() > 1000.0f; // still coming in, where it is measured
+            check (r.finite && rms > (dies || swells ? 0.015 : 0.03) && r.peak > (dies ? 0.15f : 0.05f) && rms < 0.3 && r.peak < 1.0f && r.tail < 1.0e-4f, "level of " + e.name);
         }
 
         for (float v : { 0.0f, 1.0f })
@@ -4575,6 +4701,44 @@ int main (int argc, char** argv)
         view.setTrack (folder.getChildFile ("moved.wav")); check (t.exists(), "and added");
         check (TrackBar::clock (65.9) == "1:05" && TrackBar::clock (0) == "0:00", "time is readable");
         s.stopped();
+
+        // Heard once: a short burst in the track comes out once, with nothing after it, even with echoes and a
+        // reverb on the keys, and from a file at another rate. Kept for the echo once heard with a backing track.
+        {
+            s.current().keysplit.parts()[0]->chain.addEffect ("delay", 0);
+            s.current().keysplit.parts()[0]->chain.addEffect ("reverb", 1);
+            for (double rate : { 48000.0, 44100.0 })
+            {
+                const auto n = (int) (2.0 * rate);
+                juce::AudioBuffer<float> b (2, n);
+                b.clear();
+                for (int i = (int) (0.5 * rate); i < (int) (0.52 * rate); ++i)
+                    for (int ch = 0; ch < 2; ++ch) b.setSample (ch, i, 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 1000.0 * i / rate));
+                const auto f = folder.getChildFile ("burst.wav");
+                f.deleteFile();
+                {
+                    std::unique_ptr<juce::OutputStream> o = f.createOutputStream();
+                    auto writer = juce::WavAudioFormat().createWriterFor (o, juce::AudioFormatWriterOptions{}.withSampleRate (rate).withNumChannels (2).withBitsPerSample (24));
+                    check (writer != nullptr && writer->writeFromAudioSampleBuffer (b, 0, n), "writes a burst");
+                }
+                check (t.open (f).wasOk(), "opens a burst");
+                t.loop = false;
+                t.seek (0.0);
+                play (0.1);
+                t.play();
+                const auto r = play (1.8);
+                float inside = 0.0f, after = 0.0f;
+                for (size_t i = 0; i < r.left.size(); ++i)
+                {
+                    const auto at = (double) i / 48000.0;
+                    if (at > 0.45 && at < 0.6) inside = juce::jmax (inside, std::abs (r.left[i]));
+                    if (at > 0.65) after = juce::jmax (after, std::abs (r.left[i]));
+                }
+                check (inside > 0.05f && after < 1.0e-4f, "a backing track is heard once, without an echo, at " + juce::String (rate) + ": "
+                                                           + juce::String (inside) + " then " + juce::String (after));
+                t.pause();
+            }
+        }
     }
 
     if (section ("sound card inputs"))
@@ -5877,6 +6041,52 @@ int main (int argc, char** argv)
         check (waitFor ([&] { return ! host.pedalIsSwitch; }), "with nothing following it, the pedal sustains again");
     }
 
+    if (section ("every knob is whole on every panel"))
+    {
+        Song song; AudioHost host (song); SongLibrary songs (temp);
+        MainView view (song, host, library, songs, nullptr);
+        view.setSize (1280, 800);
+        auto& c = view.selectedPart().chain;
+        // Each knob is a knob's height, wide enough to be a knob and not a dot, and inside what holds it
+        std::function<void (juce::Component&, const juce::String&)> inspect = [&] (juce::Component& parent, const juce::String& where)
+        {
+            for (auto* child : parent.getChildren())
+            {
+                if (! child->isVisible()) continue;
+                if (dynamic_cast<Knob*> (child) != nullptr)
+                {
+                    const auto b = child->getBounds();
+                    // Its dial is as wide as it can be above the 20 pixels of its name; squeezed to a line, it is a dot of 4
+                    const auto dial = juce::jmin (b.getWidth(), b.getHeight() - 20) - 6;
+                    check (dial >= 24 && parent.getLocalBounds().contains (b),
+                           where + ": " + child->getTitle() + " is a whole knob " + b.toString());
+                }
+                else inspect (*child, where);
+            }
+        };
+        const auto look = [&] (Module& m, int page)
+        {
+            view.show (m, page);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            inspect (view, m.info.id + " page " + juce::String (page + 1));
+        };
+        for (Module* m : std::initializer_list<Module*> { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(),
+                                                         &c.wave(), &c.supersaw(), &c.bassLine(), &c.monoSynth(), &c.vintagePoly(),
+                                                         &c.fmMatrix(), &c.grandPoly(), &c.morphLead(), &c.hyperSynth(), &c.patchSynth(),
+                                                         &c.pinSynth(), &c.pipeOrgan(), &c.player() })
+            for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p);
+        const auto before = c.saveState();
+        while (c.numEffects() > 0) c.removeEffect (0);
+        for (auto& t : Chain::effectTypes())
+        {
+            if (t.id == "plugin-effect") continue;
+            if (c.numEffects() == Chain::maxEffects) c.removeEffect (0);
+            if (auto* e = c.addEffect (t.id, c.numEffects()))
+                for (int p = 0; p < (int) e->panel().size(); ++p) look (*e, p);
+        }
+        c.loadState (*before);
+    }
+
     if (section ("keysplit and mixer on screen"))
     {
         using Keys = juce::Range<int>;
@@ -6578,12 +6788,12 @@ int main (int argc, char** argv)
                 for (int b = 0; b < 120; ++b)
                 {
                     song.render (out, m); m.clear();
-                    if (b > 40) sum += out.getRMSLevel (0, 0, 256);
+                    if (b > 4) sum += out.getRMSLevel (0, 0, 256); // from the start, or a short pluck would be only its reverb
                 }
                 for (int n : { 48, 60, 64, 67 }) m.addEvent (juce::MidiMessage::noteOff (1, n), 0);
                 for (int b = 0; b < 400; ++b) { song.render (out, m); m.clear(); }
                 song.sync();
-                return (float) (sum / 79.0);
+                return (float) (sum / 115.0);
             };
             auto& last = part.chain.effectAt (part.chain.numEffects() - 1);
             last.enabled = true;
@@ -6632,6 +6842,35 @@ int main (int argc, char** argv)
             check (apart > 0.2 * left, name + " differs from side to side");
             check (late < early, name + " dies away");
             check (a.getMagnitude (0, n - 32, 32) < 0.01f * a.getMagnitude (0, 0, n), name + " ends quietly, not with a click");
+        }
+
+        // The recordings that come with it
+        check (CR::spaces().size() > CR::ownSpace() + 1 && ! CR::isRecorded (CR::ownSpace()) && ! CR::isRecorded (0), "it comes with recorded spaces, after your own file");
+        for (int space = CR::ownSpace() + 1; space < CR::spaces().size(); ++space)
+        {
+            const auto name = CR::spaces()[space];
+            double rate = 0.0;
+            const auto a = CR::recordedSpace (space, rate);
+            const auto n = a.getNumSamples();
+            check (a.getNumChannels() == 2 && n > (int) rate && rate >= 44100.0 && n < 6 * (int) rate, name + " is read, in stereo, a few seconds long");
+            if (n == 0) continue;
+            bool finite = true; double left = 0, apart = 0, early = 0, late = 0;
+            for (int i = 0; i < n; ++i)
+            {
+                const auto l = a.getSample (0, i), r = a.getSample (1, i);
+                finite = finite && std::isfinite (l) && std::isfinite (r);
+                left += l * l; apart += (l - r) * (l - r);
+                (i < n / 4 ? early : late) += l * l;
+            }
+            check (finite && left > 0.0 && apart > 0.05 * left, name + " is heard, and differs from side to side");
+            check (late < early, name + " dies away");
+            check (a.getMagnitude (0, n - 32, 32) < 0.01f * a.getMagnitude (0, 0, n), name + " ends quietly, not with a click");
+            double again = 0.0;
+            check (CR::recordedSpace (space, again, 0.5f).getNumSamples() < n * 0.6 && again == rate, name + " is shortened by Length");
+        }
+        {
+            double rate = 0.0;
+            check (CR::recordedSpace (0, rate).getNumSamples() == 0 && CR::recordedSpace (CR::ownSpace(), rate).getNumSamples() == 0, "no other space is a recording");
         }
 
         // Played
@@ -7066,73 +7305,114 @@ int main (int argc, char** argv)
     if (section ("linked parts"))
     {
         Keysplit k;
+        k.prepare (48000.0, 256);
         auto& bass = *k.parts()[0];
         bass.chain.use (bass.chain.organ());
         bass.soundName = "Organ"; bass.soundCategory = "Drawbar organs"; bass.markClean();
         bass.setRange (36, 96);
         auto* treble = k.addLinked (bass);
-        check (treble != nullptr && k.parts().size() == 2 && k.parts()[1] == treble, "a linked copy goes next to it");
+        check (treble != nullptr && k.parts().size() == 2 && k.parts()[1] == treble, "another range goes next to it");
         check (bass.isLinked() && treble->link == bass.link && k.linkedTo (bass) == std::vector<Part*> { treble }, "and the two are linked");
         check (bass.highKey() == 59 && treble->lowKey() == 60 && treble->highKey() == 96, "on the keys to its right");
-        check (&treble->chain.instrument() == &treble->chain.organ() && treble->soundName == "Organ", "playing the same sound");
+        check (treble->host() == &bass && ! bass.isRange() && &treble->sound() == &bass.chain && treble->soundName == "Organ",
+               "it plays the first one's instrument, by name too");
+        check (Keysplit::colourOf (k.parts(), *treble) == Keysplit::colourOf (k.parts(), bass), "and looks the same");
 
-        // The gap in the middle: each has its own keys, octave, level and pan
+        // The gap in the middle: each range has its own keys and octave
         bass.setRange (36, 52);
         treble->setRange (72, 96);
         treble->param ("octave").set (0.75f);
-        treble->param ("pan").set (1.0f);
-        check (! k.syncLinks() && bass.lowKey() == 36 && bass.highKey() == 52 && bass.param ("octave").get() != treble->param ("octave").get()
-                   && bass.param ("pan").get() != 1.0f, "their places on the keyboard are their own");
+        check (bass.lowKey() == 36 && bass.highKey() == 52 && bass.param ("octave").get() != treble->param ("octave").get(),
+               "their places on the keyboard are their own");
 
-        // A change to the sound of either is made to the other
-        auto& drawbar = bass.chain.organ().params().front();
-        const auto was = drawbar->get();
-        drawbar->set (was < 0.5f ? 0.9f : 0.1f);
-        k.syncLinks();
-        check (treble->chain.organ().params().front()->get() == drawbar->get(), "a setting changed in one changes in the other");
-        treble->chain.organ().params().front()->set (was);
-        k.syncLinks();
-        check (drawbar->get() == was, "and the other way");
-        treble->chain.addEffect ("delay", 0);
-        check (k.syncLinks() && bass.chain.numEffects() == treble->chain.numEffects() && bass.chain.effectAt (0).info.id == "delay", "so is an added effect");
-        bass.chain.use (bass.chain.clav());
-        bass.soundName = "Clav";
-        check (k.syncLinks() && &treble->chain.instrument() == &treble->chain.clav() && treble->soundName == "Clav", "and another instrument");
-        check (! k.syncLinks(), "after which they are the same, and nothing more is done");
+        // Notes in either range sound in the one instrument, at its level
+        juce::AudioBuffer<float> out (2, 256);
+        const auto play = [&] (int key)
+        {
+            juce::MidiBuffer m;
+            m.addEvent (juce::MidiMessage::noteOn (1, key, (juce::uint8) 100), 0);
+            auto loudest = 0.0f;
+            for (int i = 0; i < 40; ++i) { k.render (out, m); m.clear(); loudest = juce::jmax (loudest, out.getMagnitude (0, 256)); }
+            m.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+            for (int i = 0; i < 200; ++i) { k.render (out, m); m.clear(); }
+            return loudest;
+        };
+        k.settle(); // as it is by the time anyone plays
+        check (play (80) > 1.0e-3f, "a key in the second range sounds");
+        bass.param ("mute").set (1.0f);
+        for (int i = 0; i < 40; ++i) k.render (out, juce::MidiBuffer()); // once it has faded out
+        { const auto x = play (80); check (x < 1.0e-6f, "through the first one's instrument, so muting that one mutes both"); }
+        bass.param ("mute").set (0.0f);
+        { const auto x = play (40), y = play (60); check (x > 1.0e-3f && y < 0.02f * x, // only what is left of the organ
+               "the first range sounds too, and the gap doesn't"); }
 
-        // What the keyboard's knobs control stays each part's own
-        bass.chain.clav().params().front()->learn (Param::codeOf (1, 20));
-        k.syncLinks();
-        check (treble->chain.clav().params().front()->learned.code != Param::codeOf (1, 20), "learned controls aren't copied");
+        // A mono sound glides from one range to the other, as one instrument
+        bass.chain.use (bass.chain.monoSynth());
+        k.settle();
+        {
+            juce::MidiBuffer m;
+            m.addEvent (juce::MidiMessage::noteOn (1, 40, (juce::uint8) 100), 0);
+            m.addEvent (juce::MidiMessage::noteOn (1, 80, (juce::uint8) 100), 10);
+            k.render (out, m);
+            k.render (out, juce::MidiBuffer());
+            check (out.getMagnitude (0, out.getNumSamples()) > 0.001f, "held keys in both ranges keep the one sound playing");
+            m.clear();
+            m.addEvent (juce::MidiMessage::noteOff (1, 40), 0);
+            m.addEvent (juce::MidiMessage::noteOff (1, 80), 0);
+            for (int i = 0; i < 400; ++i) { k.render (out, m); m.clear(); }
+        }
+        bass.chain.use (bass.chain.organ());
 
-        // Saved and read back
+        // Saved and read back: the sound once
+        const auto saved = k.saveState();
+        check (saved->getChildElement (1)->getChildByName ("Chain") == nullptr, "only the first range saves the sound");
         Keysplit again;
-        check (again.loadState (*k.saveState()) && again.parts().size() == 2 && again.parts()[0]->link == bass.link
-                   && again.linkedTo (*again.parts()[0]).size() == 1, "the link is saved");
-        check (! again.syncLinks(), "and nothing needs doing after reading it");
+        check (again.loadState (*saved) && again.parts().size() == 2 && again.parts()[1]->host() == again.parts()[0]
+                   && &again.parts()[1]->sound().instrument() == &again.parts()[0]->chain.organ() && again.parts()[1]->soundName == "Organ",
+               "the link is saved, and read back as one sound");
         {
             // Parts from before links compare the same
             Keysplit plain;
             const auto xml = plain.saveState()->toString();
             check (! xml.contains ("link="), "a part that isn't linked saves as before");
+
+            // A song from the first linked parts gave each its own copy: only the first is kept
+            auto old = k.saveState();
+            auto* second = old->getChildElement (1);
+            Part copy;
+            copy.chain.use (copy.chain.clav());
+            second->addChildElement (copy.chain.saveState().release());
+            Keysplit converted;
+            check (converted.loadState (*old) && converted.parts()[1]->isRange()
+                       && &converted.parts()[1]->sound().instrument() == &converted.parts()[0]->chain.organ(),
+                   "linked parts saved as copies become ranges of the first one's sound");
         }
 
-        // Unlinking: a link of one is none
+        // Unlinking: the range becomes a sound of its own, a copy of the one it played
         k.unlink (*treble);
-        check (! bass.isLinked() && ! treble->isLinked(), "unlinked, both go their own way");
-        bass.chain.clav().params().front()->set (0.123f);
-        k.syncLinks();
-        check (treble->chain.clav().params().front()->get() != bass.chain.clav().params().front()->get(), "and a change stays in one");
+        check (! bass.isLinked() && ! treble->isLinked() && ! treble->isRange() && &treble->sound() == &treble->chain
+                   && &treble->chain.instrument() == &treble->chain.organ() && treble->soundName == "Organ",
+               "unlinked, it keeps the sound as its own");
+        bass.chain.organ().params().front()->set (0.123f);
+        check (treble->chain.organ().params().front()->get() != 0.123f, "and a change stays in one");
+        k.settle();
+        check (play (80) > 1.0e-3f, "and it plays by itself");
 
         // Three in a link
         auto* third = k.addLinked (bass);
         auto* fourth = k.addLinked (*third);
-        check (third != nullptr && fourth != nullptr && k.linkedTo (bass).size() == 2 && ! treble->isLinked(), "more than two can share a sound");
-        fourth->chain.clav().params().front()->set (0.77f);
-        k.syncLinks();
-        check (bass.chain.clav().params().front()->get() == 0.77f && third->chain.clav().params().front()->get() == 0.77f, "all of them follow");
+        check (third != nullptr && fourth != nullptr && k.linkedTo (bass).size() == 2 && ! treble->isLinked()
+                   && third->host() == &bass && fourth->host() == &bass, "more than two ranges can share a sound");
         k.unlink (*third);
-        check (bass.isLinked() && fourth->isLinked() && ! third->isLinked(), "taking one out leaves the others linked");
+        check (bass.isLinked() && fourth->isLinked() && ! third->isLinked() && fourth->host() == &bass, "taking one out leaves the others linked");
+
+        // Removing the one that plays: the next range plays the sound now
+        bass.param ("level").set (0.4f);
+        const auto organ = bass.chain.organ().params().front()->get();
+        k.removePart (bass);
+        check (! fourth->isRange() && ! fourth->isLinked() && &fourth->chain.instrument() == &fourth->chain.organ()
+                   && fourth->chain.organ().params().front()->get() == organ && fourth->param ("level").get() == 0.4f,
+               "when the first one goes, the next takes over its sound");
     }
 
     if (section ("arpeggiator, tempo and click"))

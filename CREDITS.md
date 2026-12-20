@@ -12,7 +12,10 @@ EasyKeys is built on the work of many people. Thank you to all of them.
 
 **Its factory sounds** were made for EasyKeys.
 
-**3-Osc Analog** and its sounds were made for EasyKeys.
+**3-Osc Analog** and its sounds were made for EasyKeys. Its sync, FM, variable wave, second filter and second bus are after
+the Minimoog Voyager, so that its presets can be imported. Where each setting is in a Voyager preset is from Moog
+Music's Minimoog Voyager SysEx document (http://www.moogmusic.de/SysEx.pdf, as kept by the Internet Archive), with the
+order of the switches checked against real banks.
 
 **Tonewheel Organ**, its sounds and the rotary speaker were made for EasyKeys.
 
@@ -50,16 +53,24 @@ is in a Virus TI's sound, when one is imported, is from the parameter descriptio
 and their morph. What the numbers in Synth1 presets stand for, when they are imported, is from the tables of Oxo Synth2, copyright
 2026 Francois Chabloz, sl23 and Eufex. Licence: MIT. https://github.com/chab/oxo_synth2
 Where each setting is in a Nord Lead 3 program is from the system exclusive tables in Clavia's Nord Lead 3 manual,
-https://www.nordkeyboards.com/legacy-products/nord-lead-3/downloads
+https://www.nordkeyboards.com/legacy-products/nord-lead-3/downloads, with the places of the switches and the spare
+bits between them as in jstefani's go-nordlead3 (https://github.com/jstefani/go-nordlead3), checked against real
+programs. No code of it is used.
 
 **Convolution Reverb** and its spaces were made for EasyKeys: the rooms, chamber, hall, cathedral, plate and spring
 are made by the program itself, not recorded, so none is downloaded. It plays them with JUCE's convolution.
+Its **Desert Canyon** spaces are recordings from **Canyon Soundings** by Nathan Snider (Cthonophonic), made in a small
+rocky canyon near Joshua Tree, California, and given away under CC0 (no rights reserved):
+https://www.kvraudio.com/product/canyon-soundings-by-cthonophonic. Three of its sites are used, cut where they have
+died away (see resources/impulses).
 
 **Grand Poly** and its sounds were made for EasyKeys, after the big two-layer polyphonic synths of the late 1970s
 that answered every touch of the keys.
 
 **FM Matrix** and its sounds were made for EasyKeys, after the modern FM synths that let any operator change any
-other, with many waves and free modulation routes. Its engine is our own, not Dexed's.
+other, with many waves and free modulation routes. Its engine is our own, not Dexed's. Where each setting is in an FM8 preset,
+when one is imported, is from Hans Baier's nfm8-format (https://github.com/hansfbaier/nfm8-format), its notes and its
+table of measured places. Licence: MIT. No code of it is used.
 
 **Electric Clav** and its sounds were made for EasyKeys.
 
