@@ -71,6 +71,16 @@ the same. What the Voyager has that the Model D-style instrument lacks:
 Still to find: the Voyager's SysEx patch and bank format (from its manual or another reference) and real patch files
 to test against (ask the user whether they have banks). Presets that show off the new features, as for every synth.
 
+### FM8 patches in FM Matrix
+Load Native Instruments FM8 patches into FM Matrix, the instrument built in FM8's style (operators A-F, a free routing
+matrix, modulation to any amount). Same rules as the other imports: FM Matrix may grow to cover what FM8 patches use
+(more waves, X/Z operators, its effects, morphing), appending to choice lists and adding new settings at the end, so
+existing FM Matrix sounds and saved songs sound the same. Where FM8 has something FM Matrix can't match, take the
+nearest fit and say so in the README, as the Nord Lead 3 import does.
+Still to find: FM8's own `.fm8` file format is not published, so it must be worked out from real patch files
+(compare patches whose settings are known; ask the user whether they have FM8 banks). DX7 banks that FM8 also loads
+already import into FM Digital, and could be offered for FM Matrix too.
+
 ## Ideas mentioned, not scheduled
 - Bass Line: accent and slide steps in the arpeggiator's pattern builder.
 - Presets buttons for plugins and the Sample Player.
