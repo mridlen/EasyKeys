@@ -6587,6 +6587,7 @@ int main (int argc, char** argv)
             };
             auto& last = part.chain.effectAt (part.chain.numEffects() - 1);
             last.enabled = true;
+            { juce::MidiBuffer none; for (int b = 0; b < 100; ++b) song.render (out, none); song.sync(); } // done switching to the sound
             const auto on = level();
             last.enabled = false;
             const auto off = level();
