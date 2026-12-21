@@ -72,6 +72,24 @@ Tests: for each instrument, many random sounds are all finite, heard, and not to
 safe really is (none of them, at any value, makes a sound silent or runaway). An open question for the user: which
 instruments matter most, and whether the effects should get one too.
 
+### A limiter, on by default, last in every chain
+Asked for 2026-12-21, to keep unwanted volume spikes down (a resonant sweep, a hard key, a loud imported preset).
+Today the only guard is the safety limiter on the whole output (`AudioHost`, a ceiling of 0.97 with no look-ahead):
+it stops clipping, but lets through any spike under full scale, and when one part spikes it turns every part down
+with it. The Compressor effect can do the job, but is off unless added.
+- **A Limiter effect**, its own entry among the effects: ceiling (default a little under full scale, say -1 dB),
+  release, and a small look-ahead (about 1 ms) so a fast spike is caught, not clipped; a gain-reduction meter. Stereo
+  linked, so the sound doesn't move side to side.
+- **On by default, and last:** every new part's chain starts with it at the end, and effects added later go before
+  it, so it always sees the finished sound. It can still be switched off or removed.
+- **Saved songs:** decide with the user whether songs saved before it get one when loaded (it could change how they
+  sound) or only new parts and new songs do. The VST3 plugin's chains follow the same rule.
+- **Cost:** look-ahead adds that much latency, which a live player may feel; keep it to about 1 ms, or offer zero.
+  Measure its memory and CPU like the other effects (`--memory`, the "% of one core" figures).
+- The output's safety limiter stays, as the last line.
+Tests: a burst far over the ceiling comes out under it on every part, quiet playing passes through unchanged (no
+pumping), the limiter is last in a new chain and stays last as effects are added, and old songs load as decided.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
