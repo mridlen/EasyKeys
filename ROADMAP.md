@@ -12,106 +12,16 @@ How work goes in:
 
 ## Next
 
-### FM8 sounds in the ballpark
-Asked for after PR #17: imported FM8 presets load and play, but too much of what makes them sound like themselves is
-left out. Not an exact copy: each should be recognisably the same kind of sound, in the same register, at about
-the same loudness and brightness. In order of how much each is likely to help:
-- **Waves.** FM8 has 32 per operator, FM Matrix 8. Read FM8's wave choice and map each to the nearest of ours
-  (triangle, saw, square and the like directly; the rest to the closest in brightness). If a few common FM8 waves
-  have no near fit, FM Matrix may gain them (appended to its wave list).
-- **LFOs and the modulation envelope**, and where they go (pitch for vibrato, operator levels for tremolo and
-  movement): FM Matrix has two LFOs, a mod envelope and mod slots for them.
-- **Envelopes beyond ADSR.** FM8's breakpoints and loops are folded into attack, decay, sustain and release, which
-  loses swells, double decays and repeating movement. Fit better (the shape's loudest point, its longest stage), or
-  let FM Matrix's envelopes have an extra stage or a loop, added at the end with neutral defaults.
-- **Per operator:** touch (velocity), key scaling, pan and fixed pitch, which FM Matrix has already.
-- **Operator F's on/off switch**, still unmeasured; F always counts as on.
-- **Z's filter** as FM8 has it, on only what is sent into Z, if FM Matrix can do that without changing its sounds.
-- **Effects** (FM8's reverb, delay, chorus and the like): an imported sound could bring EasyKeys effects with it.
+### FM8 import: what PR #20 left out
+PR #20 brought FM8 imports nearer the ballpark (operator switches, touch, Hz offsets, both LFOs, the pitch envelope).
+Still left out: operator pan, key scaling, envelope curves and loops, Z's filter, and FM8's effects (an imported
+sound could bring EasyKeys effects with it). FM8's waves are best guesses (the sine stays a sine, the others become
+the richer sine); confirm their place in the file and map them more closely, if presets made for the purpose turn up.
+Same rules: FM Matrix's own sounds and saved songs must sound the same.
 
-How to know it's in the ballpark: a few FM8 presets the user knows the sound of, and for each, notes from FM8
-itself on its waves, LFOs and envelopes (or presets made for the purpose: one change each from a plain sine), so
-each new field's place in the file is confirmed, not guessed. Compare by ear, and in the tests by loudness,
-brightness and length against what FM8's settings say. The user has 11 real presets in
-`~/.cache/easykeys/fm8-presets`; their packs' licences are unknown, so the tests keep building their own files.
-Same rules as before: FM Matrix's own sounds and saved songs must sound the same.
-
-### Nord Lead 4 presets in the Morph Lead
-Load Nord Lead 4 programs into the Morph Lead, where the Nord Lead 2 and 3 imports already go. In the ballpark, as
-for FM8: the same kind of sound, not an exact copy. Same rules as the other imports: the Morph Lead may grow (new
-settings at the end with neutral defaults, choice lists only appended), its own sounds and saved songs unchanged,
-and the nearest fit, said in the README, where it can't match.
-What the user downloaded (`~/Downloads/Nord_Lead_4_Sound_Banks.zip`, 2026-12-20): the factory banks (v1.2 revA) and
-artist banks (ASL, JD73, Federico Solazzo, Kristofer Ulfves, Palle Dahlstedt, Richard Devine, Ulf "Vinyl" Stenberg,
-Åke Danielson, Freemasons, Nick Jarl). Zips inside zips; in them, `.nl4sbundle` program bundles and `.nl4pbundle`
-performance bundles, each itself a zip. 976 programs in all, each a `.nl4s` file of exactly 343 bytes named after
-the sound (`Program/Bank 1/Bell          AD.nl4s`), starting `CBIN` ... `nl4s`: Nord Sound Manager's format, the
-same family as the Nord Lead 3's. Performances (four slots, each a program, with splits and layers) could come
-later, as layered parts.
-Still to find: where each setting sits in the 343 bytes. Nord doesn't publish it, and no reader like go-nordlead3
-is known for the Lead 4; search for one first, then work it out from the banks (programs whose names say what they
-are, such as "4 Osc Sync", and the Nord Lead 4 manual's list of settings). Import from the bundles and zips as they
-come, without unpacking by hand. Check the banks' terms before any file goes into the repo as test data; the
-tests can build their own.
-
-### A safe sound randomizer for every instrument
-Asked for 2026-12-21: a button on each instrument (built-in synths first, plugins never) that makes a new sound by
-changing only the settings that can't spoil it, so whatever comes out is playable. None exists today, and `Param`
-says nothing about which settings are safe, so each instrument says it, once, with the settings themselves.
-- **Changed:** what shapes the sound: waves and their mix, filter type, cutoff and resonance within a musical
-  range, envelope times, modulation amounts within limits, detune, FM amounts and ratios from the usual steps.
-- **Left alone:** volume, tuning and transpose, voices, one note or chords, glide, bend range, the arpeggiator,
-  routing that can silence a sound (an operator heard by nothing, a mixer at zero), and the effects.
-- **Kept playable:** each new sound is played once out of sight and tried again if it is silent, too loud, or
-  not finite, as the preset imports are checked. Resonance and feedback are kept under where they scream.
-- **Two ways:** a new sound from scratch, or *Vary*, which nudges the current sound a little (an amount to choose),
-  for finding a neighbour of a sound one likes.
-- **Undo**, and a way to keep a result among the sounds. It changes nothing until asked, and nothing saved.
-- Same rules as ever: adding the safe list adds no settings, so saved sounds and songs are unchanged.
-Tests: for each instrument, many random sounds are all finite, heard, and not too loud, and every setting marked
-safe really is (none of them, at any value, makes a sound silent or runaway). An open question for the user: which
-instruments matter most, and whether the effects should get one too.
-
-### A limiter, on by default, last in every chain
-Asked for 2026-12-21, to keep unwanted volume spikes down (a resonant sweep, a hard key, a loud imported preset).
-Today the only guard is the safety limiter on the whole output (`AudioHost`, a ceiling of 0.97 with no look-ahead):
-it stops clipping, but lets through any spike under full scale, and when one part spikes it turns every part down
-with it. The Compressor effect can do the job, but is off unless added.
-- **A Limiter effect**, its own entry among the effects: ceiling (default a little under full scale, say -1 dB),
-  release, and a small look-ahead (about 1 ms) so a fast spike is caught, not clipped; a gain-reduction meter. Stereo
-  linked, so the sound doesn't move side to side.
-- **On by default, and last:** every new part's chain starts with it at the end, and effects added later go before
-  it, so it always sees the finished sound. It can still be switched off or removed.
-- **Saved songs:** decide with the user whether songs saved before it get one when loaded (it could change how they
-  sound) or only new parts and new songs do. The VST3 plugin's chains follow the same rule.
-- **Cost:** look-ahead adds that much latency, which a live player may feel; keep it to about 1 ms, or offer zero.
-  Measure its memory and CPU like the other effects (`--memory`, the "% of one core" figures).
-- The output's safety limiter stays, as the last line.
-Tests: a burst far over the ceiling comes out under it on every part, quiet playing passes through unchanged (no
-pumping), the limiter is last in a new chain and stays last as effects are added, and old songs load as decided.
-
-### A performance monitor behind the CPU figure
-Asked for 2026-12-21: click the CPU figure in the top bar ("x ms  y%") for a bigger monitor that shows how many
-processes EasyKeys has started and what each processor core is doing, light enough not to change what it measures.
-Today that figure is JUCE's audio load (the share of each block's time spent making it), not the computer's CPU, and
-EasyKeys shows nothing else. What it runs: the audio thread, its helpers (`Crew`, one thread per core), threads for
-MIDI clock, the backing track, recording, the control API, importing and plugin lists, and a process of its own for
-each plugin (`--plugin-worker`) and each plugin scan (`--plugin-scan`).
-- **The panel:** a window or panel over the main view, closed with the same click or Escape.
-  - **Per core:** use of each core, as bars with a short history, and which cores the audio helpers are on.
-  - **Audio:** the load figure as now, its peak, the block size and latency, and dropouts (blocks that came late),
-    counted since the panel opened, as these are what a player hears.
-  - **Processes and threads:** EasyKeys and its plugin workers, each with CPU and memory, and how many have been
-    started since launch (a count that keeps rising would show a leak); the number of threads.
-  - **Per part, if cheap:** how much of the audio time each part's instrument and effects take.
-- **Light:** sampled a few times a second on the message thread, never the audio thread (it already keeps the
-  numbers needed; per-part timing only while the panel is open). Read what the system already counts (`/proc` on
-  Linux, the Mach and Windows equivalents), no polling tools started. Nothing is measured while it is closed.
-  Measure its own cost with it open and closed, and show that too.
-- **All three systems:** Linux, macOS and Windows, each read its own way, behind one small interface; where a
-  number isn't available, say so rather than guess. In the VST3 plugin, the DAW shows its own, so only the app.
-Tests: the readings are sane (cores between 0 and 100%, the counts of processes match the plugins loaded, a plugin
-worker that is closed is no longer counted), and the panel open costs little (compare the "% of one core" figures).
+### Nord Lead 4: 31 quiet bells and performances
+From PR #20's import: 31 dark bell programs come out very quiet; check whether that is the import or the sound.
+Performances (`.nl4pbundle`, four slots with splits and layers) could come in later as layered parts.
 
 ### A new layer starts as a copy of the sound it's layered on
 Asked for 2026-12-21. Today "Layer on the same keys" (the + menu over the part tabs, `MainView::addPart`) loads the
@@ -180,6 +90,10 @@ sound file before touching it.
 
 ## Done
 
+- **PR #20**: a Limiter, on and last in every new part; a window behind the load figure showing what the computer is
+  doing (cores, dropouts, EasyKeys and its plugin helpers); Surprise, safe new sounds on all 14 built-in synths; FM8
+  imports nearer the ballpark (operator switches, touch, offsets, LFOs, pitch envelope); Nord Lead 4 import into
+  the Morph Lead (976 real programs, credited).
 - **PR #17**: linked parts as one instrument in several key ranges; effect knobs whole again (and a test of every
   panel's knobs); the 3-Osc Analog grown toward the Minimoog Voyager, with Voyager import; FM8 (`.nfm8`) import into
   FM Matrix; Nord Lead 3 switches from go-nordlead3's layout; three Desert Canyon impulse responses from Canyon
