@@ -127,6 +127,24 @@ sound (`Keysplit::divide`), so reuse that.
 Tests: a new layer has the same instrument, settings and effects (order, settings, on/off) as the part it came from, on the same keys;
 changing one leaves the other as it was; and a split still starts from its usual category.
 
+### Rearrange and delete sounds from the sound bar
+Asked for 2026-12-21. The bar of sound tabs with the add button (`PartTabs`) only selects a sound when one is
+clicked; dragging scrolls the row. Deleting a sound is only on the keysplit page and in the mixer.
+- **Drag to rearrange:** press on a tab and drag it sideways to move it among the others; the other tabs make room
+  as it passes, and it drops where it is let go. Dragging must still scroll the bar when there are more tabs than
+  fit (e.g. a tab picked up after a short hold, or after moving it a little sideways, with the bar scrolling by itself
+  near its ends), and it must work by touch. The new order is saved with the layout, with undo as usual.
+  The order sets the tabs' colours (`Keysplit::colourOf`) and the order in the mixer: decide with the user whether a
+  sound keeps its colour when moved, so a moved sound stays recognisable on the keysplit page.
+- **Right-click menu** (long-press on touch) on a tab, with **Delete**, the same as deleting it from the keysplit page:
+  the last sound can't be deleted, and the next one is selected if the deleted one was. The same menu could later
+  hold other things for one sound (rename, duplicate, add a layer).
+- Linked ranges of one sound (one part shown as several tabs) move and delete as the keysplit page already treats them.
+- The control API gets a way to move a part, as it has `remove-part`.
+Tests: moving a part changes the order and nothing else (sounds, ranges and settings stay), a saved and reloaded song
+keeps the new order, delete from the menu removes the right part and never the last one, and the bar still scrolls by
+dragging.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
