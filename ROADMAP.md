@@ -90,6 +90,29 @@ with it. The Compressor effect can do the job, but is off unless added.
 Tests: a burst far over the ceiling comes out under it on every part, quiet playing passes through unchanged (no
 pumping), the limiter is last in a new chain and stays last as effects are added, and old songs load as decided.
 
+### A performance monitor behind the CPU figure
+Asked for 2026-12-21: click the CPU figure in the top bar ("x ms  y%") for a bigger monitor that shows how many
+processes EasyKeys has started and what each processor core is doing, light enough not to change what it measures.
+Today that figure is JUCE's audio load (the share of each block's time spent making it), not the computer's CPU, and
+EasyKeys shows nothing else. What it runs: the audio thread, its helpers (`Crew`, one thread per core), threads for
+MIDI clock, the backing track, recording, the control API, importing and plugin lists, and a process of its own for
+each plugin (`--plugin-worker`) and each plugin scan (`--plugin-scan`).
+- **The panel:** a window or panel over the main view, closed with the same click or Escape.
+  - **Per core:** use of each core, as bars with a short history, and which cores the audio helpers are on.
+  - **Audio:** the load figure as now, its peak, the block size and latency, and dropouts (blocks that came late),
+    counted since the panel opened, as these are what a player hears.
+  - **Processes and threads:** EasyKeys and its plugin workers, each with CPU and memory, and how many have been
+    started since launch (a count that keeps rising would show a leak); the number of threads.
+  - **Per part, if cheap:** how much of the audio time each part's instrument and effects take.
+- **Light:** sampled a few times a second on the message thread, never the audio thread (it already keeps the
+  numbers needed; per-part timing only while the panel is open). Read what the system already counts (`/proc` on
+  Linux, the Mach and Windows equivalents), no polling tools started. Nothing is measured while it is closed.
+  Measure its own cost with it open and closed, and show that too.
+- **All three systems:** Linux, macOS and Windows, each read its own way, behind one small interface; where a
+  number isn't available, say so rather than guess. In the VST3 plugin, the DAW shows its own, so only the app.
+Tests: the readings are sane (cores between 0 and 100%, the counts of processes match the plugins loaded, a plugin
+worker that is closed is no longer counted), and the panel open costs little (compare the "% of one core" figures).
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
