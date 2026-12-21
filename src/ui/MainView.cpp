@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "PerformanceView.h"
 #include "KeyboardNumbers.h"
 #include "../instruments/ObxfModule.h"
 #include "../instruments/PluginModule.h"
@@ -69,6 +70,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     topBar.onRecord = [this] { toggleRecording(); };
     topBar.onRecordMenu = [this] { showRecordMenu(); };
     topBar.onCredits = [this] { showCredits(); };
+    if (! host.isPlugin()) topBar.onLoad = [this] { PerformanceView::toggle (host, this); };
     topBar.onAudioSettings = [this] { showAudioSettings(); };
     if (! host.isPlugin())
         topBar.onKeyboards = [this] { KeyboardNumbers::open (host, this, [this] { saveSession(); splitView.update (part); }); };

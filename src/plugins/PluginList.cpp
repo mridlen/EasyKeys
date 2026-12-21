@@ -1,4 +1,5 @@
 #include "PluginList.h"
+#include "../core/SystemUse.h"
 #include "PluginWorker.h"
 
 namespace ek
@@ -192,6 +193,7 @@ PluginList::File PluginList::look (const juce::String& format, const juce::Strin
     const juce::ScopeGuard tidy { [&] { for (auto* e : { "txt", "xml", "part" }) request.withFileExtension (e).deleteFile(); } };
     if (! request.replaceWithText (format + "\n" + path + "\n")) return f;
     juce::ChildProcess program;
+    SystemUse::processStarted();
     if (! program.start (juce::StringArray { PluginWorker::program().getFullPathName(), "--plugin-scan=" + request.getFullPathName() }, 0)) return f;
     const auto from = juce::Time::getMillisecondCounter();
     while (program.isRunning() && ! threadShouldExit() && juce::Time::getMillisecondCounter() - from < (juce::uint32) patience * 1000) wait (20);

@@ -105,6 +105,8 @@ public:
     juce::StringArray connectedKeyboards() const;
     double latencyMs() const;
     double throughLatencyMs() const; // from an input to the speakers
+    int helperThreads() const noexcept { return crew.size(); } // the audio thread's helpers, one core each
+    int dropouts() const; // blocks the sound card says came late since it started; -1 where it doesn't say
 
 private:
     void audioDeviceIOCallbackWithContext (const float* const*, int, float* const*, int, int,

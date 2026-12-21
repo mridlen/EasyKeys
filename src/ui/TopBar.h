@@ -16,6 +16,7 @@ public:
     std::function<void()> onInputs; // switch them on or off
     std::function<void()> onSave, onAudioSettings, onCredits, onLearn, onRecord, onRecordMenu;
     std::function<void()> onKeyboards; // the keyboards' names, clicked: their list
+    std::function<void()> onLoad; // the latency and load figure, clicked: what the computer is doing
     juce::Component& recordMenuButton() { return recordMenu; }
 
     void setSound (juce::String name, juce::String category, bool edited);
@@ -29,6 +30,7 @@ public:
     void mouseExit (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     juce::Rectangle<int> keyboardsButton() const; // empty when it can't be clicked
+    juce::Rectangle<int> loadButton() const; // likewise
 
 private:
     void timerCallback() override;
@@ -40,7 +42,7 @@ private:
     juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, audio { "Audio" }, panic { "Panic" }, credits { "Credits" }, learn { "MIDI learn" }, inputs;
     LevelSlider volume, songVolume;
     juce::String name, category, problem, keyboards;
-    bool edited = false, activity = false, inputsLive = false, overKeyboards = false;
+    bool edited = false, activity = false, inputsLive = false, overKeyboards = false, overLoad = false;
     float levels[2] {};
     double cpu = 0.0;
     int lastMidi = 0, ticks = 0;

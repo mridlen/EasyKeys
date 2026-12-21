@@ -126,6 +126,11 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   it. It adds no delay unless you switch on *Look ahead*, which turns peaks down more smoothly for 1 ms of delay.
   Songs and sounds saved before it came keep their effects as they were. The effects' *Presets* buttons offer
   ready-made settings beside your own
+- What the computer is doing: click the latency and load figure at the top left (the load is the share of each
+  audio block's time spent making it) for a window with each core's use over the last fifteen seconds, the
+  highest load and the dropouts since it opened, and EasyKeys's own process and the ones it started (plugins and
+  plugin scans), with their use, memory and threads. It measures only while it is open, four times a second, and
+  shows what that costs
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where
   the control is, so that nothing jumps. Saved with the song; right-clicking a control works too

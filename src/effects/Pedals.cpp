@@ -532,16 +532,25 @@ public:
 private:
     void draw (juce::Graphics& g, juce::Rectangle<float> r)
     {
+        // How far it is turning the sound down now, up to 12 dB, as a meter across the middle
         const auto accent = juce::Colour (info.accent);
-        const auto meter = r.reduced (14.0f, 6.0f);
-        g.setColour (accent.withAlpha (0.15f));
-        g.fillRoundedRectangle (meter, 3.0f);
-        g.setColour (accent);
-        const auto cut = enabled ? juce::jlimit (0.0f, 1.0f, shownCut.load() / 12.0f) : 0.0f;
-        g.fillRoundedRectangle (meter.withWidth (meter.getWidth() * cut), 3.0f);
+        auto band = r.reduced (24.0f, 0.0f).withSizeKeepingCentre (r.getWidth() - 48.0f, 64.0f);
+        g.setFont (juce::FontOptions (15.0f));
         g.setColour (accent.withAlpha (0.8f));
-        g.setFont (juce::FontOptions (14.0f));
-        g.drawText (juce::String (shownCut.load(), 1) + " dB", meter.reduced (8.0f, 0.0f), juce::Justification::centredRight);
+        const auto cut = enabled ? shownCut.load() : 0.0f;
+        auto words = band.removeFromTop (24.0f);
+        g.drawText ("Turned down", words, juce::Justification::centredLeft);
+        g.drawText (cut < 0.05f ? juce::String ("not at all") : "by " + juce::String (cut, 1) + " dB", words, juce::Justification::centredRight);
+        const auto meter = band.removeFromTop (24.0f);
+        g.setColour (accent.withAlpha (0.15f));
+        g.fillRoundedRectangle (meter, 4.0f);
+        g.setColour (accent);
+        g.fillRoundedRectangle (meter.withWidth (meter.getWidth() * juce::jlimit (0.0f, 1.0f, cut / 12.0f)), 4.0f);
+        g.setColour (accent.withAlpha (0.5f));
+        g.setFont (juce::FontOptions (12.0f));
+        for (int db = 0; db <= 12; db += 3)
+            g.drawText (juce::String (db), juce::Rectangle<float> (meter.getX() + meter.getWidth() * (float) db / 12.0f - 15.0f, meter.getBottom() + 2.0f, 30.0f, 14.0f),
+                        juce::Justification::centred);
     }
 
     Param *ceiling, *release, *lookahead;

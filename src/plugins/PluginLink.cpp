@@ -1,4 +1,5 @@
 #include "PluginLink.h"
+#include "../core/SystemUse.h"
 #include "PluginWorker.h"
 
 namespace ek
@@ -95,6 +96,7 @@ PluginLink::~PluginLink()
 
 bool PluginLink::launch()
 {
+    SystemUse::processStarted();
     return process.start (juce::StringArray { PluginWorker::program().getFullPathName(), "--plugin-worker=" + file.getFullPathName() }, 0);
 }
 

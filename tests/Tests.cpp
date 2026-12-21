@@ -18,6 +18,8 @@
 #include "core/Keyboards.h"
 #include "ui/KeyboardNumbers.h"
 #include "ui/SplitView.h"
+#include "ui/PerformanceView.h"
+#include "core/SystemUse.h"
 #include "effects/Effects.h"
 #include "effects/Convolution.h"
 #if defined (__GLIBC__)
@@ -863,6 +865,13 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // A process to watch, for the test of what the computer is doing: it waits, then ends
+    if (args.containsOption ("--idle"))
+    {
+        juce::Thread::sleep (juce::jlimit (0, 10000, args.getValueForOption ("--idle").getIntValue()));
+        return 0;
+    }
+
     // Each line as it is written, so that a crash on a build machine still shows how far it got, and where
     std::cout << std::unitbuf;
 
@@ -1248,11 +1257,26 @@ int main (int argc, char** argv)
         view.setSize (1280, 800);
         for (int p = 0; p < (int) c.instrument().panel().size(); ++p) { view.show (c.instrument(), p); save ("synth" + juce::String (p)); }
         {
+            PerformanceView monitor (host);
+            monitor.setSize (600, PerformanceView::heightFor (juce::SystemStats::getNumCpus()));
+            for (int i = 0; i < 3; ++i) { juce::Thread::sleep (250); monitor.sampleNow(); }
+            const auto image = monitor.createComponentSnapshot (monitor.getLocalBounds());
+            juce::FileOutputStream out (folder.getChildFile ("monitor.png"));
+            out.setPosition (0); out.truncate();
+            juce::PNGImageFormat().writeImageToStream (image, out);
+        }
+        {
             const auto before = c.saveState();
             for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
-            while (c.numEffects() > 0) c.removeEffect (0);
-            for (auto& t : Chain::effectTypes()) c.addEffect (t.id, c.numEffects())->enabled = false;
-            for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+            // Every kind, as many at a time as a chain holds
+            const auto& types = Chain::effectTypes();
+            for (size_t from = 0; from < types.size(); from += Chain::maxEffects)
+            {
+                while (c.numEffects() > 0) c.removeEffect (0);
+                for (size_t t = from; t < juce::jmin (types.size(), from + Chain::maxEffects); ++t)
+                    if (auto* m = c.addEffect (types[t].id, c.numEffects())) m->enabled = false;
+                for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+            }
             while (c.numEffects() > 3) c.removeEffect (3);
             c.swapEffect (0, "drive"); c.effectAt (2).enabled = true;
             view.show (c.effectAt (2)); save ("two-drives");
@@ -4166,6 +4190,40 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 55, 60, 64, 67, 72 });
             std::cout << "pipe organ, full organ, eight keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+    }
+
+    if (section ("what the computer is doing"))
+    {
+        SystemUse use;
+        use.sample();
+        // Something for the cores to do between two samples
+        volatile double sink = 0.0;
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 300.0;
+        while (juce::Time::getMillisecondCounterHiRes() < until) sink = sink + std::sin (sink + 1.0);
+        use.sample();
+        const auto& cores = use.cores();
+        check (! cores.empty() && (int) cores.size() <= juce::SystemStats::getNumCpus() * 2, "each core is read: " + juce::String ((int) cores.size()));
+        check (std::all_of (cores.begin(), cores.end(), [] (float c) { return c >= 0.0f && c <= 1.0f; })
+                   && std::any_of (cores.begin(), cores.end(), [] (float c) { return c > 0.0f; }), "between none and all of it, and some is in use");
+        const auto& own = use.processes();
+        check (! own.empty() && own[0].memoryMB > 1.0 && own[0].threads >= 1 && own[0].cpu > 0.1,
+               "this program is first, with its memory, threads and use: " + (own.empty() ? juce::String() : juce::String (own[0].cpu, 2)));
+        std::cout << "a sample of what the computer is doing: " << use.lastCostMs() << " ms" << std::endl;
+
+        // A process it starts is counted, and seen while it runs, and not once it has ended
+        const auto before = (int) own.size(), startedBefore = SystemUse::processesStarted();
+        juce::ChildProcess child;
+        SystemUse::processStarted();
+        check (SystemUse::processesStarted() == startedBefore + 1, "a process started is counted");
+        const auto me = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();
+        if (child.start (juce::StringArray { me, "--idle=4000" }, 0))
+        {
+            check (waitFor ([&] { use.sample(); return (int) use.processes().size() > before; }, 8000), "a process it started is seen while it runs");
+            child.kill();
+            child.waitForProcessToFinish (5000);
+            check (waitFor ([&] { use.sample(); return (int) use.processes().size() <= before; }, 8000), "and not once it has ended");
+        }
+        else check (false, "the test could start a process to watch");
     }
 
     if (section ("limiter"))

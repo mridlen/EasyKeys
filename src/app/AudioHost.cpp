@@ -132,6 +132,12 @@ juce::StringArray AudioHost::connectedKeyboards() const
     return names;
 }
 
+int AudioHost::dropouts() const
+{
+    auto* d = devices.getCurrentAudioDevice();
+    return d != nullptr ? d->getXRunCount() : -1;
+}
+
 double AudioHost::latencyMs() const
 {
     if (auto* d = devices.getCurrentAudioDevice())
