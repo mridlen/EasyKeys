@@ -90,6 +90,22 @@ with it. The Compressor effect can do the job, but is off unless added.
 Tests: a burst far over the ceiling comes out under it on every part, quiet playing passes through unchanged (no
 pumping), the limiter is last in a new chain and stays last as effects are added, and old songs load as decided.
 
+### Reordering effects by dragging, made easy to find and reliable
+Asked for 2026-12-21: "effects should be able to be reordered by dragging them around". They can, and have since the
+first milestone (`ChainStrip::dragTile`: drag a tile in the chain strip sideways), but the user didn't know, so it is
+too hard to find or doesn't work as it should. Things found in the code that may be why:
+- Holding a tile still for 0.6 s opens its menu (the long press for touch screens), which wins over a drag begun
+  after a pause.
+- A drag that starts on the tile's on/off lamp doesn't move it.
+- Nothing shows that tiles move: no grab cursor or hover hint, and the README doesn't say so.
+- Each step of a drag reorders the live chain, and each reorder dips the sound to silence (`Chain.h`), so dragging
+  while playing stutters. Reorder once when the tile is let go, showing where it will land meanwhile.
+- The arpeggiator's tile stays first and can't be dragged, which is right, but should say so.
+First: try it in the app with the user to see which of these it is (mouse and touch). Then: a grab cursor and a
+hint, a gap that opens where the tile will land, the long press only when the tile hasn't been moved, the move made
+once on release (and undoable), and a line in the README. A new default limiter (above) stays last whatever is
+dragged. Tests: moving from every place to every other gives the expected order, and a drag makes one reorder.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
