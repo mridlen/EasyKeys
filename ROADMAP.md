@@ -54,6 +54,24 @@ are, such as "4 Osc Sync", and the Nord Lead 4 manual's list of settings). Impor
 come, without unpacking by hand. Check the banks' terms before any file goes into the repo as test data; the
 tests can build their own.
 
+### A safe sound randomizer for every instrument
+Asked for 2026-12-21: a button on each instrument (built-in synths first, plugins never) that makes a new sound by
+changing only the settings that can't spoil it, so whatever comes out is playable. None exists today, and `Param`
+says nothing about which settings are safe, so each instrument says it, once, with the settings themselves.
+- **Changed:** what shapes the sound: waves and their mix, filter type, cutoff and resonance within a musical
+  range, envelope times, modulation amounts within limits, detune, FM amounts and ratios from the usual steps.
+- **Left alone:** volume, tuning and transpose, voices, one note or chords, glide, bend range, the arpeggiator,
+  routing that can silence a sound (an operator heard by nothing, a mixer at zero), and the effects.
+- **Kept playable:** each new sound is played once out of sight and tried again if it is silent, too loud, or
+  not finite, as the preset imports are checked. Resonance and feedback are kept under where they scream.
+- **Two ways:** a new sound from scratch, or *Vary*, which nudges the current sound a little (an amount to choose),
+  for finding a neighbour of a sound one likes.
+- **Undo**, and a way to keep a result among the sounds. It changes nothing until asked, and nothing saved.
+- Same rules as ever: adding the safe list adds no settings, so saved sounds and songs are unchanged.
+Tests: for each instrument, many random sounds are all finite, heard, and not too loud, and every setting marked
+safe really is (none of them, at any value, makes a sound silent or runaway). An open question for the user: which
+instruments matter most, and whether the effects should get one too.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
