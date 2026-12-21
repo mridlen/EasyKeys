@@ -146,6 +146,17 @@ Tests: moving a part changes the order and nothing else (sounds, ranges, setting
 keeps the new order, delete from the menu removes the right part and never the last one, and the bar still scrolls by
 dragging.
 
+### Drag to rearrange layouts
+Asked for 2026-12-21, alongside the sound bar's dragging above, and to work the same way (press and drag a tab
+sideways, the others make room, touch too, the bar still scrolls when it doesn't all fit). The layout tabs in the
+top bar (`LayoutBar`) can be moved today only one step at a time, with Move left / Move right in their right-click
+menu; dragging uses the same `Song::moveLayout`, so the menu, the control API's `move-layout` and undo stay as they are.
+A layout's number comes from its place ("1 Layout 1"), so a moved layout's number changes with it: check that
+whatever picks a layout by number (footswitch, MIDI, set lists, the control API) still reaches the one the player
+means, or say clearly in the app that it follows the new order. Share the dragging code with the sound bar.
+Tests: dragging a layout to a new place gives the same order as Move left/right would, its parts and sounds go with
+it, the playing layout stays the playing one, and the order is kept when the song is saved and loaded.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
