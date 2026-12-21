@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "../core/Randomizer.h"
 #include "PerformanceView.h"
 #include "KeyboardNumbers.h"
 #include "../instruments/ObxfModule.h"
@@ -233,6 +234,7 @@ void MainView::show (Module& m, int page)
             else putRight (r);
         };
         if (input == nullptr) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });
+        if (input == nullptr && randomizer::canChange (m)) p->setOnSurprise ([this, module = &m] (juce::Component& button) { showSurprise (*module, button); });
         p->showPage (page);
         panel = std::move (p);
     }
@@ -944,6 +946,7 @@ void MainView::loadSound (int entry)
     auto* arp = e.isKeysplit ? nullptr : part->sound().arpeggiator();
     const auto arpBefore = arp != nullptr ? arp->saveState() : nullptr;
 
+    beforeSurprise.clear(); // "back" goes to before the surprises of this sound, not another
     if (e.isKeysplit ? library.load (entry, keysplit()) : library.load (entry, part->sound()))
     {
         // A sound without an arpeggiator of its own is played with the one there was, so that
@@ -1126,6 +1129,7 @@ bool MainView::isInPart (const Module& m) const
 bool MainView::loadPreset (Module& m, const juce::String& name)
 {
     if (! isInPart (m)) return false;
+    beforeSurprise.erase (&m);
     if (&m == &part->sound().instrument())
     {
         // As if it were chosen in the list, which it is in too
@@ -1157,6 +1161,50 @@ juce::Result MainView::savePreset (Module& m, const juce::String& name)
     browser.refresh();
     refreshNames();
     return r;
+}
+
+void MainView::showSurprise (Module& m, juce::Component& button)
+{
+    if (! isInPart (m)) return;
+    const auto undo = beforeSurprise.find (&m);
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Changes only what can't spoil the sound");
+    menu.addItem (1, "A new sound");
+    menu.addItem (2, "A little different");
+    menu.addItem (3, "Very different");
+    menu.addSeparator();
+    menu.addItem (4, "Back to how it was", undo != beforeSurprise.end() && undo->second != nullptr);
+    juce::Component::SafePointer<MainView> self (this);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self, target = part, module = &m] (int r)
+    {
+        if (self == nullptr || r <= 0 || self->part != target || ! self->isInPart (*module)) return;
+        if (r == 4)
+        {
+            if (auto it = self->beforeSurprise.find (module); it != self->beforeSurprise.end() && it->second != nullptr)
+            {
+                module->loadState (*it->second, true);
+                self->beforeSurprise.erase (it);
+            }
+        }
+        else
+        {
+            juce::MouseCursor::showWaitCursor();
+            const auto result = randomizer::make (*module, r == 1 ? randomizer::How::fresh : r == 2 ? randomizer::How::little : randomizer::How::lot, self->surpriseRandom);
+            juce::MouseCursor::hideWaitCursor();
+            if (! result.found)
+            {
+                juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("No new sound this time").withMessage ("Every one tried was silent or too loud. Try again?")
+                                                  .withButton ("OK", 0).withAssociatedComponent (self), nullptr);
+                return;
+            }
+            // Only the first change is kept to go back to, so that "back" is to the sound before the surprises
+            if (self->beforeSurprise.find (module) == self->beforeSurprise.end()) self->beforeSurprise[module] = module->saveState();
+            for (const auto& [p, v] : result.values) p->set (v);
+        }
+        const auto* shown = dynamic_cast<ModulePanel*> (self->panel.get());
+        if (shown != nullptr && &shown->shows() == module) self->show (*module, shown->currentPage());
+        self->showName();
+    });
 }
 
 void MainView::showPresets (Module& m, juce::Component& button)

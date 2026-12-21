@@ -118,6 +118,9 @@ private:
     void step (int direction);
     void chooseWhatToSave();
     void showPresets (Module&, juce::Component& button);
+    void showSurprise (Module&, juce::Component& button);
+    std::map<const Module*, std::unique_ptr<juce::XmlElement>> beforeSurprise; // what "back" goes to
+    juce::Random surpriseRandom;
     void askPresetName (Module&);
     bool isInPart (const Module&) const;
     enum class Saving { song, keysplit, sound };

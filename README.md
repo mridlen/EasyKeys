@@ -172,6 +172,12 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - Presets: the *Presets* button on any built-in instrument's or effect's panel saves its settings alone under a
   name, brings them back, deletes them (to the Trash) or starts again from its plain settings. What your
   keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
+- Surprise: the *Surprise* button beside *Presets* on each built-in synth (not the organs, samplers or plugins)
+  makes a new sound, a little different or very different from the one there. It changes only what shapes the
+  sound: waves, filters within a range that sounds well, envelopes, modulation depths. Volume, tuning, pitch,
+  voices, glide, bend, what the wheel and pressure do, the synth's own effects, and whatever could silence it stay
+  as they are. Each new sound is played out of sight first and tried again if it is silent or too loud. *Back to
+  how it was* returns to the sound before the surprises; keep one you like with *Presets* or *Save*
 - Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
   Clavia Nord Lead 2, 2X and 3 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager

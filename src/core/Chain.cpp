@@ -78,6 +78,25 @@ static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, creat
 
 Chain::~Chain() = default;
 
+std::unique_ptr<Module> Chain::makeSynth (const juce::String& id)
+{
+    if (id == "obxf")     return std::make_unique<ObxfModule>();
+    if (id == "fm")       return std::make_unique<FmModule>();
+    if (id == "ladder")   return std::make_unique<LadderModule>();
+    if (id == "wave")     return std::make_unique<WaveModule>();
+    if (id == "supersaw") return std::make_unique<SupersawModule>();
+    if (id == "bassline") return std::make_unique<BassLineModule>();
+    if (id == "mono")     return std::make_unique<MonoSynthModule>();
+    if (id == "poly")     return std::make_unique<VintagePolyModule>();
+    if (id == "fmmatrix") return std::make_unique<FmMatrixModule>();
+    if (id == "grand")    return std::make_unique<GrandPolyModule>();
+    if (id == "morph")    return std::make_unique<MorphLeadModule>();
+    if (id == "hyper")    return std::make_unique<HyperSynthModule>();
+    if (id == "patch")    return std::make_unique<PatchSynthModule>();
+    if (id == "pin")      return std::make_unique<PinSynthModule>();
+    return {};
+}
+
 const std::vector<ModuleInfo>& Chain::effectTypes()
 {
     static const auto all = [] { std::vector<ModuleInfo> v; for (auto* make : makers) v.push_back (make()->info); return v; }();

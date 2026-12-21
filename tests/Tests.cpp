@@ -19,6 +19,7 @@
 #include "ui/KeyboardNumbers.h"
 #include "ui/SplitView.h"
 #include "ui/PerformanceView.h"
+#include "core/Randomizer.h"
 #include "core/SystemUse.h"
 #include "effects/Effects.h"
 #include "effects/Convolution.h"
@@ -875,6 +876,17 @@ int main (int argc, char** argv)
     // Each line as it is written, so that a crash on a build machine still shows how far it got, and where
     std::cout << std::unitbuf;
 
+    // Every built-in instrument's settings, one a line, for working on them
+    if (args.containsOption ("--list-settings"))
+    {
+        Chain c;
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin" })
+            if (auto* m = c.instrumentWithId (id))
+            for (auto* p : m->params())
+                std::cout << m->info.id << "\t" << p->spec.id << "\t" << p->spec.name << "\t" << (int) p->spec.kind << "\t"
+                          << p->spec.toNatural (0.0f) << "\t" << p->spec.toNatural (1.0f) << "\t" << p->spec.toNatural (p->spec.defaultValue) << std::endl;
+        return 0;
+    }
     if (args.containsOption ("--import")) return importFrom (args);
     if (args.containsOption ("--imports-only"))
     {
@@ -1256,6 +1268,7 @@ int main (int argc, char** argv)
         };
         view.setSize (1280, 800);
         for (int p = 0; p < (int) c.instrument().panel().size(); ++p) { view.show (c.instrument(), p); save ("synth" + juce::String (p)); }
+        c.use (c.ladder()); view.show (c.ladder()); save ("surprise-button"); c.use (c.synth());
         {
             PerformanceView monitor (host);
             monitor.setSize (600, PerformanceView::heightFor (juce::SystemStats::getNumCpus()));
@@ -4190,6 +4203,75 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 55, 60, 64, 67, 72 });
             std::cout << "pipe organ, full organ, eight keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+    }
+
+    if (section ("safe randomizer"))
+    {
+        juce::Random random (11);
+        Chain c;
+        int synths = 0;
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin" })
+        {
+            auto* m = c.instrumentWithId (id);
+            if (m == nullptr) { check (false, juce::String ("there is a ") + id); continue; }
+            ++synths;
+            const auto name = m->info.name;
+            check (randomizer::canChange (*m), name + " can be given new sounds");
+            int safe = 0;
+            juce::StringArray wrong;
+            for (auto* p : m->params())
+            {
+                float lo = 0.0f, hi = 1.0f;
+                if (! randomizer::isSafe (*m, *p, lo, hi)) continue;
+                ++safe;
+                const auto i = p->spec.id.toLowerCase();
+                if (i == "volume" || i.startsWith ("tune") || i == "transpose" || i == "voices" || i.contains ("glide") || i.contains ("bend") || lo > hi)
+                    wrong.add (p->spec.id);
+            }
+            check (safe >= 6 && wrong.isEmpty(), name + ": " + juce::String (safe) + " settings may change, none of them volume, tuning, voices, glide or bend " + wrong.joinIntoString (" "));
+
+            c.use (*m);
+            m->enabled = true;
+            const auto volume = m->findParam ("volume") != nullptr ? m->param ("volume").get() : -1.0f;
+            for (const auto how : { randomizer::How::fresh, randomizer::How::little, randomizer::How::lot })
+            {
+                const auto began = juce::Time::getMillisecondCounterHiRes();
+                const auto r = randomizer::make (*m, how, random);
+                const auto took = juce::Time::getMillisecondCounterHiRes() - began;
+                const juce::String what = how == randomizer::How::fresh ? "a new sound" : how == randomizer::How::little ? "a little different" : "a lot different";
+                check (r.found && ! r.values.empty(), name + ": " + what + " is found");
+                if (how == randomizer::How::fresh) std::cout << name << ": a new sound in " << r.tries << " tries, " << juce::roundToInt (took) << " ms" << std::endl;
+                for (const auto& [p, v] : r.values) p->set (v);
+                check (volume < 0.0f || m->param ("volume").get() == volume, name + ": " + what + " leaves the volume alone");
+                const auto heard = render (c, 0.6, 0.6);
+                check (heard.finite && heard.rms > 0.002f && heard.peak < 2.0f, name + ": " + what + " plays: " + juce::String (heard.rms));
+            }
+
+            // Each setting that may change, at either end, doesn't make it run away (a sample of them)
+            auto copy = Chain::makeSynth (id);
+            const auto start = copy->saveState();
+            std::vector<Param*> chosen;
+            for (auto* p : copy->params()) { float lo, hi; if (randomizer::isSafe (*copy, *p, lo, hi)) chosen.push_back (p); }
+            juce::StringArray loud;
+            for (int k = 0; k < juce::jmin (12, (int) chosen.size()); ++k)
+            {
+                auto* p = chosen[(size_t) random.nextInt ((int) chosen.size())];
+                float lo = 0.0f, hi = 1.0f;
+                randomizer::isSafe (*copy, *p, lo, hi);
+                for (const auto end : { lo, hi })
+                {
+                    copy->loadState (*start);
+                    p->set (end);
+                    const auto h = randomizer::listen (*copy);
+                    if (! h.finite || h.peak > 4.0f) loud.add (p->spec.id + "=" + juce::String (end, 2));
+                }
+            }
+            check (loud.isEmpty(), name + ": no setting that may change runs away at either end " + loud.joinIntoString (" "));
+        }
+        check (synths == 14, "all fourteen synths");
+        auto& organ = c.organ();
+        check (! randomizer::canChange (organ) && ! randomizer::canChange (c.player()) && ! randomizer::canChange (*createLimiter()),
+               "not the organs, the sample player or the effects");
     }
 
     if (section ("what the computer is doing"))

@@ -18,6 +18,7 @@ public:
     std::function<void (Module::Remedy)> onRemedy; // the button next to the status was pressed
     /** Its Presets button was pressed. Without this there is no button. */
     void setOnPresets (std::function<void (juce::Component& button)>);
+    void setOnSurprise (std::function<void (juce::Component& button)>); // new sounds, for the synths that can have them
 
     void showPage (int);
     int currentPage() const noexcept { return page; }
@@ -33,8 +34,8 @@ private:
     std::vector<std::vector<std::unique_ptr<SectionView>>> rows;
     int page = 0;
     juce::String status, madeBy;
-    juce::TextButton fix, presets { "Presets" };
-    std::function<void (juce::Component&)> onPresets;
+    juce::TextButton fix, presets { "Presets" }, surprise { "Surprise" };
+    std::function<void (juce::Component&)> onPresets, onSurprise;
     int headerRight() const; // where the words in the header have to stop
     Module::Remedy remedy = Module::Remedy::none;
     void showRemedy();

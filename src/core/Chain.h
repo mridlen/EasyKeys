@@ -69,6 +69,8 @@ public:
     /** Any effects in any number up to this, the same one twice if need be. */
     static constexpr int maxEffects = 10;
     static const std::vector<ModuleInfo>& effectTypes(); // all there are, in the order they are usually used
+    /** A new one of the built-in synths, by its id, on its own (for trying a sound out of sight); null for any other. */
+    static std::unique_ptr<Module> makeSynth (const juce::String& id);
     int numEffects() const noexcept                     { return count (order); }
     Module& effectAt (int position) const;
     int positionOf (const Module& effect) const;        // -1 if it isn't in use
