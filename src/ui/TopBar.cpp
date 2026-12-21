@@ -118,23 +118,32 @@ juce::Rectangle<int> TopBar::keyboardsButton() const
     return statusArea.withTrimmedRight (86); // not the latency
 }
 
+juce::Rectangle<int> TopBar::loadButton() const
+{
+    if (host.isPlugin() || problem.isNotEmpty() || ! onLoad) return {};
+    return statusArea.withLeft (statusArea.getRight() - 84);
+}
+
 void TopBar::mouseMove (const juce::MouseEvent& e)
 {
-    const auto over = keyboardsButton().contains (e.getPosition());
-    if (over == overKeyboards) return;
+    const auto over = keyboardsButton().contains (e.getPosition()), load = loadButton().contains (e.getPosition());
+    if (over == overKeyboards && load == overLoad) return;
     overKeyboards = over;
-    setMouseCursor (over ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+    overLoad = load;
+    setMouseCursor (over || load ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
     repaint (statusArea);
 }
 
 void TopBar::mouseExit (const juce::MouseEvent&)
 {
-    if (overKeyboards) { overKeyboards = false; setMouseCursor (juce::MouseCursor::NormalCursor); repaint (statusArea); }
+    if (overKeyboards || overLoad) { overKeyboards = overLoad = false; setMouseCursor (juce::MouseCursor::NormalCursor); repaint (statusArea); }
 }
 
 void TopBar::mouseUp (const juce::MouseEvent& e)
 {
-    if (keyboardsButton().contains (e.getPosition()) && e.mouseWasClicked()) onKeyboards();
+    if (! e.mouseWasClicked()) return;
+    if (keyboardsButton().contains (e.getPosition())) onKeyboards();
+    else if (loadButton().contains (e.getPosition())) onLoad();
 }
 
 void TopBar::resized()
@@ -190,6 +199,11 @@ void TopBar::paint (juce::Graphics& g)
     else
     {
         if (const auto b = keyboardsButton(); ! b.isEmpty() && overKeyboards)
+        {
+            g.setColour (theme::raised);
+            g.fillRoundedRectangle (b.toFloat(), theme::corner);
+        }
+        if (const auto b = loadButton(); ! b.isEmpty() && overLoad)
         {
             g.setColour (theme::raised);
             g.fillRoundedRectangle (b.toFloat(), theme::corner);

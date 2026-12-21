@@ -439,6 +439,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
         {
             case preset::Kind::nordLead:
             case preset::Kind::nordLead3:
+            case preset::Kind::nordLead4:
             case preset::Kind::synth1:   m = &chain.morphLead(); break;
             case preset::Kind::virus:    m = &chain.hyperSynth(); break;
             case preset::Kind::voyager:  m = &chain.ladder(); break;

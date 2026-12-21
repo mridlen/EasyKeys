@@ -668,6 +668,164 @@ Module::Settings nord3Settings (Bytes data)
     return s;
 }
 
+//==============================================================================
+// Nord Lead 4 programs (.nl4s): a "CBIN" file of 343 bytes, its settings packed bit after bit, the highest bit of
+// each byte first. The places are from daneos's nlconvert notes (doc/nl4s.md), which count from 20 bytes later than
+// the files Nord Sound Manager saves; with that, every field of 976 programs from real banks is within its range.
+// Bipolar amounts have their middle at 60. A bundle (.nl4sbundle) is a zip of programs.
+constexpr size_t nord4Size = 343;
+struct Nord4Field { int bit, bits; };
+constexpr Nord4Field n4OctShift { 208, 3 };
+constexpr Nord4Field n4Mono { 211, 1 };
+constexpr Nord4Field n4Legato { 212, 1 };
+constexpr Nord4Field n4Glide { 213, 7 };
+constexpr Nord4Field n4Lfo1Shape { 222, 3 };
+constexpr Nord4Field n4Lfo1Destination { 225, 3 };
+constexpr Nord4Field n4Lfo1Rate { 230, 7 };
+constexpr Nord4Field n4Lfo1Amount { 237, 7 };
+constexpr Nord4Field n4Lfo2Shape { 250, 3 };
+constexpr Nord4Field n4Lfo2Destination { 253, 3 };
+constexpr Nord4Field n4Lfo2Rate { 258, 7 };
+constexpr Nord4Field n4Lfo2Amount { 265, 7 };
+constexpr Nord4Field n4Lfo2MasterClock { 272, 1 };
+constexpr Nord4Field n4ModEnvAttack { 278, 7 };
+constexpr Nord4Field n4ModEnvDecayRelease { 285, 7 };
+constexpr Nord4Field n4ModEnvAmount { 292, 7 };
+constexpr Nord4Field n4ModEnvDestination { 299, 3 };
+constexpr Nord4Field n4Osc1Type { 304, 3 };
+constexpr Nord4Field n4Osc2KbtOff { 317, 1 };
+constexpr Nord4Field n4Osc2Type { 318, 3 };
+constexpr Nord4Field n4Osc2Semitones { 321, 7 };
+constexpr Nord4Field n4Osc2FineTune { 328, 7 };
+constexpr Nord4Field n4Osc1ModType { 335, 3 };
+constexpr Nord4Field n4Osc1ModAmount { 338, 7 };
+constexpr Nord4Field n4OscMix { 345, 7 };
+constexpr Nord4Field n4AmpEnvAttack { 352, 7 };
+constexpr Nord4Field n4AmpEnvDecay { 359, 7 };
+constexpr Nord4Field n4AmpEnvSustain { 366, 7 };
+constexpr Nord4Field n4AmpEnvRelease { 373, 7 };
+constexpr Nord4Field n4AmpVelocity { 380, 1 };
+constexpr Nord4Field n4FilterAttack { 381, 7 };
+constexpr Nord4Field n4FilterDecay { 388, 7 };
+constexpr Nord4Field n4FilterSustain { 395, 7 };
+constexpr Nord4Field n4FilterRelease { 402, 7 };
+constexpr Nord4Field n4FilterType { 409, 3 };
+constexpr Nord4Field n4FilterKbTrack { 412, 2 };
+constexpr Nord4Field n4FilterVelocity { 414, 1 };
+constexpr Nord4Field n4FilterDrive { 416, 7 };
+constexpr Nord4Field n4FilterFreq { 423, 7 };
+constexpr Nord4Field n4FilterResonance { 430, 7 };
+constexpr Nord4Field n4FilterEnvAmount { 437, 7 };
+constexpr Nord4Field n4Output { 444, 7 };
+constexpr Nord4Field n4Unison { 451, 2 };
+constexpr Nord4Field n4BendRange { 526, 4 };
+
+int nord4 (Bytes d, Nord4Field f)
+{
+    int v = 0;
+    for (int i = 0; i < f.bits; ++i)
+    {
+        const auto at = f.bit + i;
+        v = (v << 1) | ((d[at / 8] >> (7 - at % 8)) & 1);
+    }
+    return v;
+}
+
+std::vector<Sound> readNord4 (const juce::String& name, const juce::MemoryBlock& file)
+{
+    const auto* d = static_cast<Bytes> (file.getData());
+    if (file.getSize() != nord4Size || std::memcmp (d, "CBIN", 4) != 0 || std::memcmp (d + 8, "nl4s", 4) != 0) return {};
+    // Names are padded with spaces to a width, and the sound designer's initials come after
+    auto clean = name.trim();
+    while (clean.contains ("  ")) clean = clean.replace ("  ", " ");
+    return { { clean.isEmpty() ? juce::String ("Program") : clean, file } };
+}
+
+Module::Settings nord4Settings (Bytes data)
+{
+    const auto v = [data] (Nord4Field f) { return nord4 (data, f); };
+    const auto bipolar = [&] (Nord4Field f) { return juce::jlimit (-1.0f, 1.0f, (float) (v (f) - 60) / 60.0f); };
+    // The same reach as the Nord Lead 3's knobs
+    const auto attackMs = [] (int knob) { return within (msOf (knob, 0.5f, 7.72f), 0.5f, 10000.0f); };
+    const auto envMs = [] (int knob) { return within (msOf (knob, 0.5f, 7.72f), 5.0f, 12000.0f); };
+    const auto lfoHz = [] (int knob) { return within (0.0296f * std::pow (523.0f / 0.0296f, part (knob)), 0.05f, 40.0f); };
+
+    // Oscillators: triangle, saw, pulse at 50, 33 and 10 percent, a wave of the table (1) or noise (2), sine
+    const auto t1 = juce::jlimit (0, 6, v (n4Osc1Type)), t2 = juce::jlimit (0, 6, v (n4Osc2Type));
+    static constexpr float wave1[] { 2, 0, 1, 1, 1, 0, 3 }, wave2[] { 2, 0, 1, 1, 1, 4, 3 }, width[] { 0.5f, 0.5f, 0.5f, 0.67f, 0.9f, 0.5f, 0.5f };
+    const auto pulseWidth = t1 >= 2 && t1 <= 4 ? width[t1] : width[t2];
+
+    // Oscillator 1's modulation: off, FM 1 to 3, soft and hard sync
+    const auto modType = juce::jlimit (0, 5, v (n4Osc1ModType));
+    const auto isFm = modType >= 1 && modType <= 3;
+
+    // Filter: low 12, 24 and 48 dB, band, high, and the two ladders
+    static constexpr float filters[] { 0, 1, 1, 3, 2, 1, 1 };
+    const auto level = juce::jlimit (1, 127, v (n4Output));
+    static constexpr float bends[] { 2, 1, 2, 3, 4, 5, 7, 10, 12, 12, 12, 12, 12, 2, 2, 2 };
+    const auto unison = juce::jlimit (0, 3, v (n4Unison));
+
+    Module::Settings s {
+        { "wave1", wave1[t1] }, { "wave2", wave2[t2] }, { "pulseWidth", pulseWidth },
+        { "semi2", inReach ((float) (v (n4Osc2Semitones) - 60), -24.0f, 48.0f) },
+        { "fine2", within ((float) (v (n4Osc2FineTune) - 60) * 50.0f / 60.0f, -50.0f, 50.0f) },
+        { "keys2", v (n4Osc2KbtOff) != 0 ? 0.0f : 1.0f }, { "mix", part (v (n4OscMix)) },
+        { "fm", isFm ? within (part (v (n4Osc1ModAmount)) * (0.6f + 0.2f * (float) modType), 0.0f, 1.0f) : 0.0f }, { "fmBack", 1 },
+        { "sync", modType >= 4 ? 1.0f : 0.0f }, { "ring", 0 }, { "noise", 0 },
+        { "drive", part (v (n4FilterDrive)) },
+        { "filterType", filters[juce::jlimit (0, 6, v (n4FilterType))] },
+        { "cutoff", within (msOf (v (n4FilterFreq), 20.0f, 12.7f), 20.0f, 18000.0f) }, { "resonance", 0.95f * part (v (n4FilterResonance)) },
+        { "filterEnv", percent (1.5f * bipolar (n4FilterEnvAmount)) } /* the Nord's sweeps further than ours */, { "keyTrack", (float) juce::jlimit (0, 3, v (n4FilterKbTrack)) },
+        { "filterTouch", v (n4FilterVelocity) != 0 ? 0.75f : 0.0f },
+        { "filterAttack", attackMs (v (n4FilterAttack)) }, { "filterDecay", envMs (v (n4FilterDecay)) },
+        { "filterSustain", part (v (n4FilterSustain)) }, { "filterRelease", envMs (v (n4FilterRelease)) },
+        { "loudAttack", attackMs (v (n4AmpEnvAttack)) }, { "loudDecay", envMs (v (n4AmpEnvDecay)) },
+        { "loudSustain", part (v (n4AmpEnvSustain)) }, { "loudRelease", envMs (v (n4AmpEnvRelease)) },
+        { "loudTouch", v (n4AmpVelocity) != 0 ? 0.6f : 0.0f }, { "volume", decibels ((float) level / 100.0f) },
+        { "mode", v (n4Mono) == 0 ? 0.0f : v (n4Legato) != 0 ? 2.0f : 1.0f },
+        { "unison", unison > 0 ? 1.0f : 0.0f }, { "unisonDetune", (float) unison / 3.0f },
+        { "glide", v (n4Glide) > 0 ? msOf (v (n4Glide), 3.0f, 13.1f) : 2.0f },
+        { "bendRange", bends[juce::jlimit (0, 15, v (n4BendRange))] },
+        { "transpose", (float) (12 * (juce::jlimit (0, 4, v (n4OctShift)) - 2)) } };
+
+    // The mod envelope: to oscillator 2's pitch, or the FM when there is FM
+    {
+        const auto to = v (n4ModEnvDestination); // mix, oscillator mod, 1, 1 and 2, 2, effect, LFO 2
+        const auto amount = bipolar (n4ModEnvAmount);
+        const float target = to == 4 ? 0.0f : to == 1 && isFm ? 1.0f : -1.0f;
+        if (target >= 0.0f && std::abs (amount) > 0.01f)
+            s.insert (s.end(), { { "modAttack", within (attackMs (v (n4ModEnvAttack)), 0.5f, 5000.0f) },
+                                 { "modDecay", within (envMs (juce::jmin (126, v (n4ModEnvDecayRelease))), 5.0f, 8000.0f) },
+                                 { "modTo", target }, { "modAmount", percent (target == 0.0f ? 2.5f * amount : amount) } });
+        else s.push_back ({ "modAmount", 0 });
+    }
+
+    // One LFO: the first, or the second if only it does anything. Ours: pitch, oscillator 2, filter, width, FM, volume
+    {
+        const auto first = bipolar (n4Lfo1Amount), second = bipolar (n4Lfo2Amount);
+        static constexpr float to1[] { 2, 4, -1, 1, 5, 3, -1, -1 };     // filter, oscillator mod, mix, 2, amplitude, width
+        static constexpr float to2[] { 2, 4, 0, 0, 1, -1, -1, -1 };     // filter, oscillator mod, 1, 1 and 2, 2, pan, effect
+        static constexpr float shape1[] { 2, 1, 1, 1, 1, 0, 0, 0 };     // square, four ramps, triangle
+        static constexpr float shape2[] { 2, 1, 1, 4, 3, 0, 0, 0 };     // square, two ramps, smooth and stepped random, triangle
+        auto target = to1[juce::jlimit (0, 7, v (n4Lfo1Destination))];
+        const auto useSecond = (std::abs (first) < 0.01f || target < 0.0f) && std::abs (second) >= 0.01f && to2[juce::jlimit (0, 7, v (n4Lfo2Destination))] >= 0.0f;
+        if (useSecond) target = to2[juce::jlimit (0, 7, v (n4Lfo2Destination))];
+        const auto amount = std::abs (useSecond ? second : first);
+        if (target == 4.0f && ! isFm) target = -1.0f;
+        if (target >= 0.0f && amount >= 0.01f)
+        {
+            const auto rate = useSecond ? v (n4Lfo2Rate) : v (n4Lfo1Rate);
+            const auto clocked = rate >= 127 || (useSecond && v (n4Lfo2MasterClock) != 0);
+            s.insert (s.end(), { { "lfoTo", target },
+                                 { "lfoShape", useSecond ? shape2[juce::jlimit (0, 7, v (n4Lfo2Shape))] : shape1[juce::jlimit (0, 7, v (n4Lfo1Shape))] },
+                                 { "lfoRate", lfoHz (juce::jmin (126, rate)) }, { "lfoFollow", clocked ? followFor (1.0) : 0.0f },
+                                 { "lfoAmount", target <= 1.0f ? amount * amount : amount } });
+        }
+        else s.push_back ({ "lfoAmount", 0 });
+    }
+    return s;
+}
+
 /** Keeps the routes that matter most, as there are more in the Virus than in ours. */
 struct Routes
 {
@@ -1055,7 +1213,8 @@ std::vector<Bank> readZip (Kind kind, const juce::String& fileName, const juce::
         if (entry == nullptr) continue;
         const auto path = entry->filename.replaceCharacter ('\\', '/');
         const auto name = path.fromLastOccurrenceOf ("/", false, false);
-        const auto isZip = name.endsWithIgnoreCase (".zip") && depth < 2;
+        // A bank's zip in a zip of banks, or a Nord Lead 4 bundle (a zip) in one of those
+        const auto isZip = (name.endsWithIgnoreCase (".zip") || name.endsWithIgnoreCase (".nl4sbundle")) && depth < 3;
         if (name.isEmpty() || name.startsWithChar ('.') || path.startsWith ("__MACOSX")) continue;
         if (! isZip && ! juce::WildcardFileFilter (formatOf (kind).files, {}, {}).isFileSuitable (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile (juce::File::createLegalFileName (name)))) continue;
 
@@ -1073,10 +1232,11 @@ std::vector<Bank> readZip (Kind kind, const juce::String& fileName, const juce::
         for (auto& b : found)
         {
             room -= (int) b.sounds.size();
-            const auto isOne = kind == Kind::synth1 || kind == Kind::obxf; // a file to a sound: the folder is the bank
+            const auto isOne = kind == Kind::synth1 || kind == Kind::obxf || kind == Kind::nordLead4; // a file to a sound: the folder is the bank
             if (! isOne) { banks.push_back (std::move (b)); continue; }
             auto folder = path.containsChar ('/') ? path.upToLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("/", false, false) : juce::String();
             if (folder.isEmpty()) folder = fileName.upToLastOccurrenceOf (".", false, false);
+            else if (kind == Kind::nordLead4) folder = fileName.upToLastOccurrenceOf (".", false, false) + " " + folder; // "Bank 1" alone says little
             auto it = std::find_if (banks.begin(), banks.end(), [&] (const Bank& other) { return other.name == folder; });
             if (it == banks.end()) it = banks.insert (banks.end(), Bank { folder, {} });
             for (auto& sound : b.sounds) it->sounds.push_back (std::move (sound));
@@ -1202,6 +1362,10 @@ Module::Settings voyagerSettings (Bytes v)
 
 constexpr int fm8Ops = 8, fm8OpFloats = 4 + fm8Ops + 4, fm8Globals = 7; // A to F, then X (noise) and Z (filter)
 constexpr size_t fm8Size = (size_t) (fm8Ops * fm8OpFloats + fm8Globals) * sizeof (float);
+// Read since: each of A to F's wave, touch, offset in Hz and how much the two LFOs change it, then the LFOs' speeds
+// and tempo switches, how much they move the pitch, and the pitch envelope. Sounds kept before have none of it.
+constexpr int fm8MoreOp = 5, fm8MoreGlobals = 11;
+constexpr size_t fm8SizeMore = fm8Size + (size_t) (6 * fm8MoreOp + fm8MoreGlobals) * sizeof (float);
 
 /** FastLZ level 1: a run of literals, or a copy from what came before. Nothing past either end. */
 static bool unFastLz (Bytes in, size_t size, std::vector<juce::uint8>& out, size_t want)
@@ -1276,6 +1440,8 @@ static std::optional<std::vector<float>> fm8Record (Bytes d, size_t size)
     const auto place = [&] (long offset) { return (size_t) ((long) pay + offset + headerShift + (offset >= 1561 ? envelopeShift : 0)); };
     const auto f32 = [&] (long offset) { const auto p = place (offset); return p + 4 <= b.size() ? floatAt (p) : 0.0f; };
     const auto u8 = [&] (long offset) { const auto p = place (offset); return p < b.size() ? (float) b[p] : 0.0f; };
+    // A signed byte, -99 to 100 percent
+    const auto s8 = [&] (long offset) { const auto v = u8 (offset); return v >= 128.0f ? v - 256.0f : v; };
 
     std::vector<float> r;
     for (int o = 0; o < fm8Ops; ++o)
@@ -1304,6 +1470,33 @@ static std::optional<std::vector<float>> fm8Record (Bytes d, size_t size)
     r.push_back (f32 (108));  // glide on
     r.push_back (f32 (100));  // glide time, 0 to 100
     r.push_back (f32 (92));   // transpose, semitones
+    for (int o = 0; o < 6; ++o)
+    {
+        r.push_back (u8 (1210 + o));        // wave, 0 to 31
+        r.push_back (s8 (949 + o));         // touch, percent
+        r.push_back (f32 (1255 + 4 * o));   // offset, Hz
+        r.push_back (s8 (1048 + o));        // LFO 1, percent
+        r.push_back (s8 (1102 + o));        // LFO 2, percent
+    }
+    r.push_back (f32 (136));  // LFO 1 speed, 0 to 100
+    r.push_back (f32 (148));  // LFO 1 follows tempo
+    r.push_back (f32 (168));  // LFO 2 speed
+    r.push_back (f32 (180));  // LFO 2 follows tempo
+    r.push_back (s8 (1056));  // LFO 1 to the pitch, percent
+    r.push_back (s8 (1110));  // LFO 2 to the pitch
+    r.push_back (f32 (116));  // pitch envelope amount, 0 to 100
+    {
+        // The pitch envelope: where it starts, where it is held, how soon it is there; its levels are -1 to 1
+        const auto& times = envelopes[8];
+        const auto& levels = envelopes[17];
+        const auto n = std::min (times.size(), levels.size());
+        float toHeld = 0.0f;
+        for (size_t k = 1; k + 1 < n; ++k) toHeld += times[k];
+        r.push_back (n > 0 ? levels[0] : 0.0f);
+        r.push_back (n >= 2 ? levels[n - 2] : (n > 0 ? levels[0] : 0.0f));
+        r.push_back (n > 0 ? times[0] : 0.0f);
+        r.push_back (toHeld);
+    }
     for (auto& v : r) if (! std::isfinite (v)) v = 0.0f;
     return r;
 }
@@ -1316,11 +1509,15 @@ std::vector<Sound> readFm8 (const juce::String& name, const juce::MemoryBlock& f
     return { { name, juce::MemoryBlock (r->data(), r->size() * sizeof (float)) } };
 }
 
-Module::Settings fm8Settings (const float* r)
+Module::Settings fm8Settings (const float* r, bool more)
 {
     Module::Settings s;
     const auto op = [r] (int o, int k) { return r[o * fm8OpFloats + k]; };
-    const auto on = [&] (int o) { return op (o, 0) != 0.0f || o == 5; }; // F's switch is not among the fields measured
+    const float* const extra = r + fm8Ops * fm8OpFloats + fm8Globals;
+    const auto opMore = [extra] (int o, int k) { return extra[o * fm8MoreOp + k]; };
+    const float* const late = extra + 6 * fm8MoreOp;
+    // F's switch is not among the fields measured; it sits after A to E's (a byte each), and is on in every sound seen
+    const auto on = [&] (int o) { return op (o, 0) != 0.0f; };
     // X and Z have no place of their own: what they pass on goes where they send it
     const auto through = [&] (int o, int to) // o changing `to`, directly or through X
     {
@@ -1339,13 +1536,13 @@ Module::Settings fm8Settings (const float* r)
     const auto quieter = allHeard > 1.0f ? 1.0f / allHeard : 1.0f;
     const auto shift = std::exp2 (juce::jlimit (-48.0f, 48.0f, r[fm8Ops * fm8OpFloats + 6]) / 12.0f);
     static constexpr float coarse[] { 0.25f, 0.5f, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 32 };
-    static const char* const ids[][16] {
-        { "op1coarse", "op1fine", "op1attack", "op1decay", "op1sustain", "op1release", "out1", "mod11", "mod12", "mod13", "mod14", "mod15", "mod16", "op1detune" },
-        { "op2coarse", "op2fine", "op2attack", "op2decay", "op2sustain", "op2release", "out2", "mod21", "mod22", "mod23", "mod24", "mod25", "mod26", "op2detune" },
-        { "op3coarse", "op3fine", "op3attack", "op3decay", "op3sustain", "op3release", "out3", "mod31", "mod32", "mod33", "mod34", "mod35", "mod36", "op3detune" },
-        { "op4coarse", "op4fine", "op4attack", "op4decay", "op4sustain", "op4release", "out4", "mod41", "mod42", "mod43", "mod44", "mod45", "mod46", "op4detune" },
-        { "op5coarse", "op5fine", "op5attack", "op5decay", "op5sustain", "op5release", "out5", "mod51", "mod52", "mod53", "mod54", "mod55", "mod56", "op5detune" },
-        { "op6coarse", "op6fine", "op6attack", "op6decay", "op6sustain", "op6release", "out6", "mod61", "mod62", "mod63", "mod64", "mod65", "mod66", "op6detune" } };
+    static const char* const ids[][18] {
+        { "op1coarse", "op1fine", "op1attack", "op1decay", "op1sustain", "op1release", "out1", "mod11", "mod12", "mod13", "mod14", "mod15", "mod16", "op1detune", "op1wave", "op1touch", "op1fixed", "op1hz" },
+        { "op2coarse", "op2fine", "op2attack", "op2decay", "op2sustain", "op2release", "out2", "mod21", "mod22", "mod23", "mod24", "mod25", "mod26", "op2detune", "op2wave", "op2touch", "op2fixed", "op2hz" },
+        { "op3coarse", "op3fine", "op3attack", "op3decay", "op3sustain", "op3release", "out3", "mod31", "mod32", "mod33", "mod34", "mod35", "mod36", "op3detune", "op3wave", "op3touch", "op3fixed", "op3hz" },
+        { "op4coarse", "op4fine", "op4attack", "op4decay", "op4sustain", "op4release", "out4", "mod41", "mod42", "mod43", "mod44", "mod45", "mod46", "op4detune", "op4wave", "op4touch", "op4fixed", "op4hz" },
+        { "op5coarse", "op5fine", "op5attack", "op5decay", "op5sustain", "op5release", "out5", "mod51", "mod52", "mod53", "mod54", "mod55", "mod56", "op5detune", "op5wave", "op5touch", "op5fixed", "op5hz" },
+        { "op6coarse", "op6fine", "op6attack", "op6decay", "op6sustain", "op6release", "out6", "mod61", "mod62", "mod63", "mod64", "mod65", "mod66", "op6detune", "op6wave", "op6touch", "op6fixed", "op6hz" } };
     for (int o = 0; o < 6; ++o)
     {
         const auto* id = ids[o];
@@ -1355,7 +1552,23 @@ Module::Settings fm8Settings (const float* r)
         const auto rest = ratio / coarse[c];
         s.push_back ({ id[0], (float) c });
         s.push_back ({ id[1], juce::jlimit (0.0f, 1.0f, rest - 1.0f) });
-        if (rest < 1.0f) s.push_back ({ id[13], juce::jlimit (-50.0f, 50.0f, 1200.0f * std::log2 (rest)) });
+        auto cents = rest < 1.0f ? 1200.0f * std::log2 (rest) : 0.0f;
+        if (more)
+        {
+            const auto offset = opMore (o, 2);
+            if (op (o, 2) < 0.01f)
+            {
+                // No ratio: the offset alone is its pitch
+                s.push_back ({ id[16], 1.0f });
+                s.push_back ({ id[17], juce::jlimit (1.0f, 8000.0f, offset) });
+            }
+            else if (std::abs (offset) > 0.01f)
+                cents += 1200.0f * std::log2 (std::max (0.5f, 1.0f + offset / (ratio * 261.6f))); // heard as at middle C
+            // FM8's 32 waves are named nowhere we could read: its first is the sine, the rest are richer
+            s.push_back ({ id[14], opMore (o, 0) < 0.5f ? 0.0f : 6.0f });
+            s.push_back ({ id[15], juce::jlimit (0.0f, 1.0f, opMore (o, 1) / 100.0f) });
+        }
+        if (cents != 0.0f) s.push_back ({ id[13], juce::jlimit (-50.0f, 50.0f, cents) });
         s.push_back ({ id[2], juce::jlimit (1.0f, 10000.0f, op (o, 12)) });
         s.push_back ({ id[3], juce::jlimit (5.0f, 20000.0f, op (o, 13)) });
         s.push_back ({ id[4], juce::jlimit (0.0f, 1.0f, op (o, 14)) });
@@ -1375,6 +1588,58 @@ Module::Settings fm8Settings (const float* r)
     s.push_back ({ "resonance", 0.9f * juce::jlimit (0.0f, 100.0f, g[2]) / 100.0f });
     s.push_back ({ "voices", g[3] >= 0.5f ? (g[4] >= 0.5f ? 2.0f : 1.0f) : 0.0f });
     s.push_back ({ "glide", g[4] >= 0.5f ? 2.0f * std::pow (1250.0f, juce::jlimit (0.0f, 100.0f, g[5]) / 100.0f) : 2.0f });
+    if (! more) return s;
+
+    // The LFOs: FM8's speed is 0 to 100, taken here as 0.05 to 30 Hz the same way up; when following the tempo, quarters
+    static const char* const lfoIds[][2] { { "lfo1rate", "lfo1follow" }, { "lfo2rate", "lfo2follow" } };
+    for (int k = 0; k < 2; ++k)
+    {
+        s.push_back ({ lfoIds[k][0], 0.05f * std::pow (600.0f, juce::jlimit (0.0f, 100.0f, late[2 * k]) / 100.0f) });
+        s.push_back ({ lfoIds[k][1], late[2 * k + 1] >= 0.5f ? 3.0f : 0.0f });
+    }
+    // Routes, the strongest first, as many as there are: from (1, 2 the LFOs, 3 the mod envelope), to (0 the pitch,
+    // 1 to 6 an operator's level), amount in percent; on ours a full route moves the pitch an octave
+    struct Route { int from, to; float amount; };
+    std::vector<Route> routes;
+    for (int k = 0; k < 2; ++k)
+    {
+        if (std::abs (late[4 + k]) >= 1.0f) routes.push_back ({ 1 + k, 0, 0.25f * late[4 + k] });
+        for (int o = 0; o < 6; ++o)
+            if (on (o) && std::abs (opMore (o, 3 + k)) >= 1.0f) routes.push_back ({ 1 + k, 1 + o, opMore (o, 3 + k) });
+    }
+    {
+        // The pitch envelope, its amount taken as up to an octave: a blip that falls back to where it is held, or a
+        // move from where it starts to there
+        const auto amount = juce::jlimit (0.0f, 100.0f, late[6]);
+        const auto start = juce::jlimit (-1.0f, 1.0f, late[7]), held = juce::jlimit (-1.0f, 1.0f, late[8]);
+        const auto first = juce::jlimit (1.0f, 10000.0f, late[9]), toHeld = juce::jlimit (5.0f, 20000.0f, late[10]);
+        if (amount >= 1.0f && std::abs (start - held) > 0.05f)
+        {
+            if (std::abs (start) >= std::abs (held))
+            {
+                s.push_back ({ "modAttack", first });
+                s.push_back ({ "modDecay", toHeld });
+                s.push_back ({ "modSustain", start * held > 0.0f ? held / start : 0.0f });
+                routes.push_back ({ 3, 0, amount * start });
+            }
+            else
+            {
+                s.push_back ({ "modAttack", juce::jlimit (1.0f, 10000.0f, first + toHeld) });
+                s.push_back ({ "modSustain", 1.0f });
+                routes.push_back ({ 3, 0, amount * held });
+            }
+        }
+    }
+    std::stable_sort (routes.begin(), routes.end(), [] (const Route& a, const Route& b) { return std::abs (a.amount) > std::abs (b.amount); });
+    static const char* const routeIds[][3] { { "route1from", "route1to", "route1amount" }, { "route2from", "route2to", "route2amount" },
+                                             { "route3from", "route3to", "route3amount" }, { "route4from", "route4to", "route4amount" },
+                                             { "route5from", "route5to", "route5amount" }, { "route6from", "route6to", "route6amount" } };
+    for (size_t k = 0; k < routes.size() && k < std::size (routeIds); ++k)
+    {
+        s.push_back ({ routeIds[k][0], (float) routes[k].from });
+        s.push_back ({ routeIds[k][1], (float) routes[k].to });
+        s.push_back ({ routeIds[k][2], juce::jlimit (-100.0f, 100.0f, routes[k].amount) });
+    }
     return s;
 }
 
@@ -1386,6 +1651,7 @@ const std::vector<Format>& formats()
     static const std::vector<Format> all {
         { Kind::nordLead, "nordlead", PatchLibrary::morphName,   "Nord Lead 2, 2X",            "*.syx;*.mid" },
         { Kind::nordLead3, "nordlead3", PatchLibrary::morphName,  "Nord Lead 3",                "*.syx;*.mid" },
+        { Kind::nordLead4, "nordlead4", PatchLibrary::morphName,  "Nord Lead 4",                "*.nl4s;*.nl4sbundle" },
         { Kind::voyager,  "voyager",  PatchLibrary::ladderName,  "Minimoog Voyager",           "*.syx;*.mid" },
         { Kind::synth1,   "synth1",   PatchLibrary::morphName,   "Synth1",                     "*.sy1" },
         { Kind::fm8,      "fm8",      PatchLibrary::fmMatrixName, "FM8",                     "*.nfm8" },
@@ -1419,6 +1685,7 @@ std::vector<Bank> read (Kind kind, const juce::String& fileName, const juce::Mem
         case Kind::nordLead3: sounds = readNord3 (data); break;
         case Kind::voyager:  sounds = readVoyager (data); break;
         case Kind::fm8:      sounds = readFm8 (name, data); break;
+        case Kind::nordLead4: sounds = readNord4 (name, data); break;
         case Kind::virus:    sounds = readVirus (data); break;
         case Kind::synth1:   sounds = readSynth1 (data); break;
         case Kind::obxf:     sounds = readObxf (name, data); break;
@@ -1450,13 +1717,14 @@ Module::Settings settingsOf (Kind kind, const juce::MemoryBlock& data)
         case Kind::prophet5: return data.getSize() == prophetSize ? prophetSettings (b) : Module::Settings();
         case Kind::nordLead: return data.getSize() == nordSize ? nordSettings (b) : Module::Settings();
         case Kind::nordLead3: return data.getSize() == nord3Size ? nord3Settings (b) : Module::Settings();
+        case Kind::nordLead4: return data.getSize() == nord4Size ? nord4Settings (b) : Module::Settings();
         case Kind::voyager:  return data.getSize() == voyagerSize ? voyagerSettings (b) : Module::Settings();
         case Kind::fm8:
         {
-            if (data.getSize() != fm8Size) break;
-            std::vector<float> r (fm8Size / sizeof (float));
-            std::memcpy (r.data(), b, fm8Size);
-            return fm8Settings (r.data());
+            if (data.getSize() != fm8Size && data.getSize() != fm8SizeMore) break;
+            std::vector<float> r (data.getSize() / sizeof (float));
+            std::memcpy (r.data(), b, data.getSize());
+            return fm8Settings (r.data(), data.getSize() == fm8SizeMore);
         }
         case Kind::virus:    return data.getSize() == virusSize ? virusSettings (b) : data.getSize() == virusTiSize ? virusSettings (b, b + virusSize) : Module::Settings();
         case Kind::synth1:   return data.getSize() == synth1Size ? synth1Settings (b) : Module::Settings();

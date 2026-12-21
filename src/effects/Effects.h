@@ -16,6 +16,7 @@ float distortionShape (int model, float x, float gain, float bias);
 
 // In Pedals.cpp
 std::unique_ptr<Module> createCompressor();
+std::unique_ptr<Module> createLimiter();
 std::unique_ptr<Module> createWah();
 std::unique_ptr<Module> createPhaser();
 std::unique_ptr<Module> createTremolo();

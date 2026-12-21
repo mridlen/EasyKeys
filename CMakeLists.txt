@@ -47,7 +47,7 @@ set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON
 # ---- Everything except main() ----------------------------------------------
 add_library(easykeys_core STATIC
     src/core/Param.cpp src/core/Module.cpp src/core/Keyboards.cpp src/core/Chain.cpp src/core/Keysplit.cpp
-    src/core/AudioInput.cpp src/core/BackingTrack.cpp src/core/Song.cpp src/core/Recorder.cpp src/core/MidiClock.cpp src/core/Crew.cpp src/core/Urgency.cpp
+    src/core/AudioInput.cpp src/core/BackingTrack.cpp src/core/Song.cpp src/core/Recorder.cpp src/core/MidiClock.cpp src/core/Crew.cpp src/core/Urgency.cpp src/core/SystemUse.cpp src/core/Randomizer.cpp
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/PluginModule.cpp src/instruments/Samples.cpp
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
@@ -58,7 +58,7 @@ add_library(easykeys_core STATIC
     src/app/AudioHost.cpp src/app/ControlServer.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
-    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/PluginPanel.cpp src/ui/PluginsView.cpp src/ui/PluginPicker.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp src/ui/KeyboardNumbers.cpp
+    src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/PluginPanel.cpp src/ui/PluginsView.cpp src/ui/PluginPicker.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp src/ui/KeyboardNumbers.cpp src/ui/PerformanceView.cpp
     src/ui/SongMixer.cpp src/ui/SetListsView.cpp src/ui/SongsView.cpp src/ui/TempoView.cpp src/ui/NotesView.cpp src/ui/PatternGrid.cpp src/ui/InputPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp src/ui/MainViewControl.cpp
     third_party/mts-esp/libMTSClient.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc

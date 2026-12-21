@@ -18,6 +18,9 @@
 #include "core/Keyboards.h"
 #include "ui/KeyboardNumbers.h"
 #include "ui/SplitView.h"
+#include "ui/PerformanceView.h"
+#include "core/Randomizer.h"
+#include "core/SystemUse.h"
 #include "effects/Effects.h"
 #include "effects/Convolution.h"
 #if defined (__GLIBC__)
@@ -398,8 +401,8 @@ namespace madeUp
             inner.push_back ((juce::uint8) (values.size() - 1));
             for (auto f : values) putFloat (inner.size(), f);
         };
-        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 10, 200, 300 }); else record ({ 1, 500, 1 });
-        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 1, 0.5f, 0 }); else record ({ 1, 1, 0 });
+        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 10, 200, 300 }); else if (e == 8) record ({ 1, 80, 300 }); else record ({ 1, 500, 1 });
+        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 1, 0.5f, 0 }); else if (e == 8) record ({ 1, 0, -1 }); else record ({ 1, 1, 0 });
         for (int e = 0; e < 9; ++e) record ({ 0.5f, 0.5f, 0.5f });
         for (int e = 0; e < 9 + 9 + 6; ++e) record ({ 0 });
         const auto envelopeEnd = (long) (inner.size() - (he + 1505));
@@ -412,6 +415,13 @@ namespace madeUp
         inner[place (2244 + 44 * 7)] = 100;                 // Z heard
         putFloat (place (620), 50.0f); putFloat (place (612), 0.0f); putFloat (place (632), 50.0f);
         putFloat (place (92), -12.0f);
+        inner.at (place (949)) = 50;                          // A: half touch
+        inner.at (place (1211)) = 5;                          // B: a wave other than the sine
+        putFloat (place (1259), 3.0f);                      // B: 3 Hz up
+        inner.at (place (1048)) = (juce::uint8) -40;          // LFO 1 turns A down
+        inner.at (place (1110)) = 20;                         // LFO 2 moves the pitch
+        putFloat (place (136), 50.0f); putFloat (place (180), 1.0f);
+        putFloat (place (116), 50.0f);                      // the pitch envelope, a blip down from above
         Data file { 'h', 's', 'i', 'n', 0, 0, 0, 0 };
         const auto u32 = [&file] (size_t v) { for (int k = 0; k < 4; ++k) file.push_back ((juce::uint8) (v >> (8 * k))); };
         Data packed;
@@ -465,6 +475,23 @@ namespace madeUp
         const auto* b = static_cast<const juce::uint8*> (out.getData());
         return { b, b + out.getDataSize() };
     }
+    /** A Nord Lead 4 program as Sound Manager saves it: 343 bytes after "CBIN", settings packed from the highest bit
+        down, at the places nlconvert's notes give less 20 bytes. Each setting is its first bit, its length and a value. */
+    static Data nl4 (const std::vector<std::array<int, 3>>& settings, const Data& rest = {})
+    {
+        Data d (343, 0);
+        if (! rest.empty()) std::copy (rest.begin(), rest.begin() + (long) std::min (rest.size(), d.size()), d.begin());
+        const char* head = "CBIN\x02\0\0\0nl4s";
+        std::copy (head, head + 12, d.begin());
+        for (const auto& [bit, bits, value] : settings)
+            for (int i = 0; i < bits; ++i)
+            {
+                const auto at = bit + i;
+                const auto on = (value >> (bits - 1 - i)) & 1;
+                d[(size_t) (at / 8)] = (juce::uint8) ((d[(size_t) (at / 8)] & ~(0x80 >> (at % 8))) | (on << (7 - at % 8)));
+            }
+        return d;
+    }
     static juce::MemoryBlock zip (const std::vector<std::pair<juce::String, juce::MemoryBlock>>& files)
     {
         juce::ZipFile::Builder builder;
@@ -494,7 +521,7 @@ static bool fits (Module& m, const Module::Settings& settings)
 static Module* playerOf (Chain& c, preset::Kind kind)
 {
     using K = preset::Kind;
-    return kind == K::nordLead || kind == K::nordLead3 || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly()
+    return kind == K::nordLead || kind == K::nordLead3 || kind == K::nordLead4 || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly()
          : kind == K::voyager ? (Module*) &c.ladder() : kind == K::fm8 ? (Module*) &c.fmMatrix() : nullptr;
 }
 
@@ -587,6 +614,35 @@ static void testPresetImport (const juce::File& where)
         }
     }
 
+    // Nord Lead 4: a saw and a narrow pulse an octave up, FM, a high-pass turned down, the LFO on oscillator 2, in a
+    // bundle in a bank's zip, and a program alone
+    {
+        const std::vector<std::array<int, 3>> sound { { 304, 3, 1 }, { 318, 3, 4 }, { 321, 7, 72 }, { 335, 3, 2 }, { 338, 7, 100 }, { 409, 3, 4 }, { 423, 7, 80 },
+                                                      { 430, 7, 40 }, { 437, 7, 30 }, { 412, 2, 3 }, { 211, 1, 1 }, { 451, 2, 2 }, { 208, 3, 3 }, { 526, 4, 8 },
+                                                      { 366, 7, 127 }, { 444, 7, 100 }, { 225, 3, 3 }, { 237, 7, 90 }, { 222, 3, 5 }, { 299, 3, 4 }, { 292, 7, 84 },
+                                                      { 328, 7, 60 }, { 237 - 7, 7, 50 } };
+        const auto program = block (nl4 (sound));
+        const auto bundle = zip ({ { "Program/Bank 1/Sync    Lead   NL.nl4s", program }, { "Program/Bank 1/readme.xml", text ("<x/>") } });
+        const auto first = lib.importPresets (K::nordLead4, { save ("NL4 Banks.zip", zip ({ { "Leads/Leads.nl4sbundle", bundle } })) });
+        check (first >= 0 && lib.entries()[(size_t) first].name == "Sync Lead NL" && lib.entries()[(size_t) first].instrument == PatchLibrary::morphName
+                   && lib.indexOf ("Sync Lead NL", "Leads Bank 1") >= 0, "imports Nord Lead 4 programs from a bundle in a zip, named for it and its bank");
+        check (lib.importPresets (K::nordLead4, { save ("Alone.nl4s", program) }) >= 0 && lib.indexOf ("Alone", "Alone") >= 0, "and a program alone");
+        auto& m = c.morphLead();
+        check (lib.load (lib.indexOf ("Sync Lead NL", "Leads Bank 1"), c) && &c.instrument() == &m, "loads it");
+        check (m.param ("wave1").choiceIndex() == 0 && m.param ("wave2").choiceIndex() == 1 && m.param ("pulseWidth").get() > 0.8f && std::round (m.param ("semi2").natural()) == 12.0f
+                   && m.param ("fm").get() > 0.5f && ! m.param ("sync").isOn(), "its oscillators and FM come across");
+        check (m.param ("filterType").choiceIndex() == 2 && std::abs (m.param ("filterEnv").natural() + 75.0f) < 1.0f && m.param ("keyTrack").choiceIndex() == 3
+                   && m.param ("mode").choiceIndex() == 1 && m.param ("unison").isOn() && m.param ("transpose").natural() == 12.0f && m.param ("bendRange").natural() == 12.0f,
+               "and its filter, voices, octave and bend");
+        check (m.param ("lfoTo").choiceIndex() == 1 && m.param ("lfoShape").choiceIndex() == 0 && m.param ("lfoAmount").get() > 0.1f
+                   && m.param ("modTo").choiceIndex() == 0 && m.param ("modAmount").natural() > 50.0f, "and its LFO and mod envelope");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.01f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
+        check (lib.importPresets (K::nordLead4, { save ("Other.nl4s", block ([&] { auto d = nl4 (sound); d[9] = 'x'; return d; }())) }) < 0
+                   && lib.importPresets (K::nordLead4, { save ("Short.nl4s", block ([&] { auto d = nl4 (sound); d.resize (300); return d; }())) }) < 0,
+               "a file of another kind or size is turned away");
+    }
+
     // Minimoog Voyager: two oscillators an octave apart, synced, two low-pass filters, vibrato on the wheel
     {
         std::array<juce::uint8, 128> u {};
@@ -639,6 +695,28 @@ static void testPresetImport (const juce::File& where)
         check (std::abs (m.param ("op1attack").natural() - 10.0f) < 1.0f && std::abs (m.param ("op1decay").natural() - 200.0f) < 5.0f
                    && std::abs (m.param ("op1sustain").get() - 0.5f) < 0.01f && std::abs (m.param ("op1release").natural() - 300.0f) < 5.0f, "its envelope");
         check (m.param ("filterType").choiceIndex() == 1, "and its filter");
+        check (std::abs (m.param ("op1touch").get() - 0.5f) < 0.01f && m.param ("op2wave").choiceIndex() == 6 && m.param ("op1wave").choiceIndex() == 0
+                   && m.param ("op2detune").natural() > 5.0f && m.param ("op1detune").natural() == 0.0f, "each operator's touch, wave and offset");
+        const auto routeOf = [&m] (int from, int to)
+        {
+            for (int k = 1; k <= 6; ++k)
+                if (m.param ("route" + juce::String (k) + "from").choiceIndex() == from && m.param ("route" + juce::String (k) + "to").choiceIndex() == to)
+                    return m.param ("route" + juce::String (k) + "amount").natural();
+            return 0.0f;
+        };
+        check (std::abs (routeOf (3, 0) - 50.0f) < 0.5f && std::abs (m.param ("modDecay").natural() - 80.0f) < 2.0f && m.param ("modSustain").get() < 0.01f,
+               "the pitch envelope, through the mod envelope");
+        check (std::abs (routeOf (1, 1) + 40.0f) < 0.5f && std::abs (routeOf (2, 0) - 5.0f) < 0.5f, "what the LFOs change");
+        check (std::abs (m.param ("lfo1rate").natural() - 0.05f * std::sqrt (600.0f)) < 0.05f && m.param ("lfo2follow").choiceIndex() == 3, "and the LFOs");
+        {
+            // A sound kept before these were read: a shorter record, which still loads, without them
+            const auto banks = preset::read (K::fm8, "x", block (file));
+            auto older = banks.at (0).sounds.at (0).data;
+            older.setSize (older.getSize() - (6 * 5 + 11) * sizeof (float));
+            const auto was = preset::settingsOf (K::fm8, older);
+            check (! was.empty() && std::none_of (was.begin(), was.end(), [] (const auto& v) { const juce::String id (v.first); return id.startsWith ("route") || id.endsWith ("touch"); }),
+                   "a sound kept before still loads");
+        }
         const auto r = render (c, 0.5, 1.0);
         check (r.finite && r.rms > 0.005f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
         check (lib.importPresets (K::fm8, { save ("Not FM8.nfm8", block (Data (3000, 7))) }) < 0, "a file that is not one is turned away");
@@ -741,7 +819,7 @@ static void testPresetImport (const juce::File& where)
         const auto other = save ("Test Brass.syx", block ([&] { auto q = p5; q[17] = 20; return prophet (q, 0); }()));
         const auto i = lib.importPresets (K::prophet5, { other });
         check (i >= 0 && lib.entries()[(size_t) i].category == "Test Brass 2", "another file of the same name is kept apart");
-        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::synth1, K::virus, K::obxf, K::voyager, K::fm8 })
+        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::nordLead4, K::synth1, K::virus, K::obxf, K::voyager, K::fm8 })
             check (lib.importPresets (kind, { save ("nothing.bin", text ("nothing at all")) }) == -1, juce::String ("says when there is nothing for ") + preset::formatOf (kind).madeFor);
         check (lib.importPresets (K::virus, { other }) == -1 && lib.importPresets (K::nordLead, { other }) == -1, "one synth's file is not taken for another's");
         PatchLibrary again (where);
@@ -759,7 +837,8 @@ static void testPresetImport (const juce::File& where)
                                                        { K::virus, block (virus (noise (256, 128), 0)) }, { K::synth1, text (lines) },
                                                        { K::voyager, block (voyager ({ [&] { std::array<juce::uint8, 128> v {}; const auto r = noise (128, 256); std::copy (r.begin(), r.end(), v.begin()); return v; }() }, false)) },
                                                        { K::fm8, [&] { auto f = fm8(); for (int i = 0; i < 2; ++i) f[(size_t) (16 + 33 * (4 + rnd.nextInt (30)) + 1 + rnd.nextInt (32))] = (juce::uint8) rnd.nextInt (256); return block (f); }() },
-                                                       { K::nordLead3, block ([&] { Data d { 0xf0, 0x33, 0x00, 0x09, 0x20, 0x00, 0x00 }; const auto r = noise (252, 128); d.insert (d.end(), r.begin(), r.end()); d.push_back (0xf7); return d; }()) } };
+                                                       { K::nordLead3, block ([&] { Data d { 0xf0, 0x33, 0x00, 0x09, 0x20, 0x00, 0x00 }; const auto r = noise (252, 128); d.insert (d.end(), r.begin(), r.end()); d.push_back (0xf7); return d; }()) },
+                                                       { K::nordLead4, block (nl4 ({}, noise (343, 256))) } };
         for (const auto& [kind, data] : made)
         {
             const auto banks = preset::read (kind, "x", data);
@@ -799,7 +878,7 @@ static int importFrom (const juce::ArgumentList& args)
 {
     const auto id = args.getValueForOption ("--import");
     const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
-    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
+    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
     juce::Array<juce::File> files;
     for (int i = 1; i < args.size(); ++i)
         if (! args[i].isOption())
@@ -863,9 +942,27 @@ int main (int argc, char** argv)
         return 0;
     }
 
+    // A process to watch, for the test of what the computer is doing: it waits, then ends
+    if (args.containsOption ("--idle"))
+    {
+        juce::Thread::sleep (juce::jlimit (0, 10000, args.getValueForOption ("--idle").getIntValue()));
+        return 0;
+    }
+
     // Each line as it is written, so that a crash on a build machine still shows how far it got, and where
     std::cout << std::unitbuf;
 
+    // Every built-in instrument's settings, one a line, for working on them
+    if (args.containsOption ("--list-settings"))
+    {
+        Chain c;
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin" })
+            if (auto* m = c.instrumentWithId (id))
+            for (auto* p : m->params())
+                std::cout << m->info.id << "\t" << p->spec.id << "\t" << p->spec.name << "\t" << (int) p->spec.kind << "\t"
+                          << p->spec.toNatural (0.0f) << "\t" << p->spec.toNatural (1.0f) << "\t" << p->spec.toNatural (p->spec.defaultValue) << std::endl;
+        return 0;
+    }
     if (args.containsOption ("--import")) return importFrom (args);
     if (args.containsOption ("--imports-only"))
     {
@@ -1247,12 +1344,28 @@ int main (int argc, char** argv)
         };
         view.setSize (1280, 800);
         for (int p = 0; p < (int) c.instrument().panel().size(); ++p) { view.show (c.instrument(), p); save ("synth" + juce::String (p)); }
+        c.use (c.ladder()); view.show (c.ladder()); save ("surprise-button"); c.use (c.synth());
+        {
+            PerformanceView monitor (host);
+            monitor.setSize (600, PerformanceView::heightFor (juce::SystemStats::getNumCpus()));
+            for (int i = 0; i < 3; ++i) { juce::Thread::sleep (250); monitor.sampleNow(); }
+            const auto image = monitor.createComponentSnapshot (monitor.getLocalBounds());
+            juce::FileOutputStream out (folder.getChildFile ("monitor.png"));
+            out.setPosition (0); out.truncate();
+            juce::PNGImageFormat().writeImageToStream (image, out);
+        }
         {
             const auto before = c.saveState();
             for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
-            while (c.numEffects() > 0) c.removeEffect (0);
-            for (auto& t : Chain::effectTypes()) c.addEffect (t.id, c.numEffects())->enabled = false;
-            for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+            // Every kind, as many at a time as a chain holds
+            const auto& types = Chain::effectTypes();
+            for (size_t from = 0; from < types.size(); from += Chain::maxEffects)
+            {
+                while (c.numEffects() > 0) c.removeEffect (0);
+                for (size_t t = from; t < juce::jmin (types.size(), from + Chain::maxEffects); ++t)
+                    if (auto* m = c.addEffect (types[t].id, c.numEffects())) m->enabled = false;
+                for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+            }
             while (c.numEffects() > 3) c.removeEffect (3);
             c.swapEffect (0, "drive"); c.effectAt (2).enabled = true;
             view.show (c.effectAt (2)); save ("two-drives");
@@ -4168,19 +4281,191 @@ int main (int argc, char** argv)
         }
     }
 
+    if (section ("safe randomizer"))
+    {
+        juce::Random random (11);
+        Chain c;
+        int synths = 0;
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin" })
+        {
+            auto* m = c.instrumentWithId (id);
+            if (m == nullptr) { check (false, juce::String ("there is a ") + id); continue; }
+            ++synths;
+            const auto name = m->info.name;
+            check (randomizer::canChange (*m), name + " can be given new sounds");
+            int safe = 0;
+            juce::StringArray wrong;
+            for (auto* p : m->params())
+            {
+                float lo = 0.0f, hi = 1.0f;
+                if (! randomizer::isSafe (*m, *p, lo, hi)) continue;
+                ++safe;
+                const auto i = p->spec.id.toLowerCase();
+                if (i == "volume" || i.startsWith ("tune") || i == "transpose" || i == "voices" || i.contains ("glide") || i.contains ("bend") || lo > hi)
+                    wrong.add (p->spec.id);
+            }
+            check (safe >= 6 && wrong.isEmpty(), name + ": " + juce::String (safe) + " settings may change, none of them volume, tuning, voices, glide or bend " + wrong.joinIntoString (" "));
+
+            c.use (*m);
+            m->enabled = true;
+            const auto volume = m->findParam ("volume") != nullptr ? m->param ("volume").get() : -1.0f;
+            for (const auto how : { randomizer::How::fresh, randomizer::How::little, randomizer::How::lot })
+            {
+                const auto began = juce::Time::getMillisecondCounterHiRes();
+                const auto r = randomizer::make (*m, how, random);
+                const auto took = juce::Time::getMillisecondCounterHiRes() - began;
+                const juce::String what = how == randomizer::How::fresh ? "a new sound" : how == randomizer::How::little ? "a little different" : "a lot different";
+                check (r.found && ! r.values.empty(), name + ": " + what + " is found");
+                if (how == randomizer::How::fresh) std::cout << name << ": a new sound in " << r.tries << " tries, " << juce::roundToInt (took) << " ms" << std::endl;
+                for (const auto& [p, v] : r.values) p->set (v);
+                check (volume < 0.0f || m->param ("volume").get() == volume, name + ": " + what + " leaves the volume alone");
+                const auto heard = render (c, 0.6, 0.6);
+                check (heard.finite && heard.rms > 0.002f && heard.peak < 2.0f, name + ": " + what + " plays: " + juce::String (heard.rms));
+            }
+
+            // Each setting that may change, at either end, doesn't make it run away (a sample of them)
+            auto copy = Chain::makeSynth (id);
+            const auto start = copy->saveState();
+            std::vector<Param*> chosen;
+            for (auto* p : copy->params()) { float lo, hi; if (randomizer::isSafe (*copy, *p, lo, hi)) chosen.push_back (p); }
+            juce::StringArray loud;
+            for (int k = 0; k < juce::jmin (12, (int) chosen.size()); ++k)
+            {
+                auto* p = chosen[(size_t) random.nextInt ((int) chosen.size())];
+                float lo = 0.0f, hi = 1.0f;
+                randomizer::isSafe (*copy, *p, lo, hi);
+                for (const auto end : { lo, hi })
+                {
+                    copy->loadState (*start);
+                    p->set (end);
+                    const auto h = randomizer::listen (*copy);
+                    if (! h.finite || h.peak > 4.0f) loud.add (p->spec.id + "=" + juce::String (end, 2));
+                }
+            }
+            check (loud.isEmpty(), name + ": no setting that may change runs away at either end " + loud.joinIntoString (" "));
+        }
+        check (synths == 14, "all fourteen synths");
+        auto& organ = c.organ();
+        check (! randomizer::canChange (organ) && ! randomizer::canChange (c.player()) && ! randomizer::canChange (*createLimiter()),
+               "not the organs, the sample player or the effects");
+    }
+
+    if (section ("what the computer is doing"))
+    {
+        SystemUse use;
+        use.sample();
+        // Something for the cores to do between two samples
+        volatile double sink = 0.0;
+        const auto until = juce::Time::getMillisecondCounterHiRes() + 300.0;
+        while (juce::Time::getMillisecondCounterHiRes() < until) sink = sink + std::sin (sink + 1.0);
+        use.sample();
+        const auto& cores = use.cores();
+        check (! cores.empty() && (int) cores.size() <= juce::SystemStats::getNumCpus() * 2, "each core is read: " + juce::String ((int) cores.size()));
+        check (std::all_of (cores.begin(), cores.end(), [] (float c) { return c >= 0.0f && c <= 1.0f; })
+                   && std::any_of (cores.begin(), cores.end(), [] (float c) { return c > 0.0f; }), "between none and all of it, and some is in use");
+        const auto& own = use.processes();
+        check (! own.empty() && own[0].memoryMB > 1.0 && own[0].threads >= 1 && own[0].cpu > 0.1,
+               "this program is first, with its memory, threads and use: " + (own.empty() ? juce::String() : juce::String (own[0].cpu, 2)));
+        std::cout << "a sample of what the computer is doing: " << use.lastCostMs() << " ms" << std::endl;
+
+        // A process it starts is counted, and seen while it runs, and not once it has ended
+        const auto before = (int) own.size(), startedBefore = SystemUse::processesStarted();
+        juce::ChildProcess child;
+        SystemUse::processStarted();
+        check (SystemUse::processesStarted() == startedBefore + 1, "a process started is counted");
+        const auto me = juce::File::getSpecialLocation (juce::File::currentExecutableFile).getFullPathName();
+        if (child.start (juce::StringArray { me, "--idle=4000" }, 0))
+        {
+            check (waitFor ([&] { use.sample(); return (int) use.processes().size() > before; }, 8000), "a process it started is seen while it runs");
+            child.kill();
+            child.waitForProcessToFinish (5000);
+            check (waitFor ([&] { use.sample(); return (int) use.processes().size() <= before; }, 8000), "and not once it has ended");
+        }
+        else check (false, "the test could start a process to watch");
+    }
+
+    if (section ("limiter"))
+    {
+        auto lim = createLimiter();
+        const auto run = [&] (bool ahead, float ceilingDb, const std::function<float (int)>& wave, int n, std::vector<float>& outL, std::vector<float>& outR)
+        {
+            lim->apply ({ { "ceiling", ceilingDb }, { "lookahead", ahead ? 1.0f : 0.0f } });
+            lim->prepare (48000.0, 64);
+            outL.clear(); outR.clear();
+            juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer none;
+            for (int start = 0; start < n; start += 64)
+            {
+                for (int i = 0; i < 64; ++i) { b.setSample (0, i, wave (start + i)); b.setSample (1, i, 0.5f * wave (start + i)); }
+                lim->process (b, none);
+                for (int i = 0; i < 64; ++i) { outL.push_back (b.getSample (0, i)); outR.push_back (b.getSample (1, i)); }
+            }
+        };
+        const auto sine = [] (float level) { return [level] (int i) { return level * std::sin (0.05f * (float) i); }; };
+        std::vector<float> l, r;
+        for (const bool ahead : { false, true })
+        {
+            const juce::String how = ahead ? " (looking ahead)" : "";
+            const auto delay = ahead ? 48 : 0;
+            run (ahead, -1.0f, sine (0.5f), 48000, l, r);
+            bool same = true;
+            for (int i = delay; i < 48000; ++i) same = same && std::abs (l[(size_t) i] - sine (0.5f) (i - delay)) < 1e-6f;
+            check (same, "under the ceiling, nothing changes" + how);
+
+            // A burst far over the ceiling, in a quiet sound
+            const auto c = juce::Decibels::decibelsToGain (-3.0f);
+            const auto burst = [&] (int i) { return (i >= 12000 && i < 12480 ? 4.0f : 0.2f) * std::sin (0.05f * (float) i); };
+            run (ahead, -3.0f, burst, 48000, l, r);
+            float loudest = 0.0f, ratio = 0.0f; bool finite = true;
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                finite = finite && std::isfinite (l[i]) && std::isfinite (r[i]);
+                loudest = juce::jmax (loudest, std::abs (l[i]), std::abs (r[i]));
+                if (std::abs (l[i]) > 0.05f) ratio = juce::jmax (ratio, std::abs (r[i] / l[i] - 0.5f));
+            }
+            check (finite && loudest <= c + 1e-5f && loudest > 0.8f * c, "a burst comes out at the ceiling, no higher" + how + ": " + juce::String (loudest));
+            check (ratio < 0.01f, "both sides are turned down together" + how);
+            float after = 0.0f;
+            for (int i = 40000; i < 48000; ++i) after = juce::jmax (after, std::abs (l[(size_t) i]));
+            check (after > 0.19f, "and lets go after it" + how);
+        }
+        // Looking ahead turns down before the peak arrives, rather than at it; with none, at it
+        std::vector<float> l2, r2;
+        const auto step = [] (int i) { return i < 4800 ? 0.1f : 2.0f; };
+        run (true, -1.0f, step, 9600, l2, r2);
+        const auto c1 = juce::Decibels::decibelsToGain (-1.0f);
+        check (l2[4800 + 47] < 0.06f && std::abs (l2[4800 + 60] - c1) < 0.02f * c1,
+               "looking ahead, the sound is already turned down when a loud step arrives, a millisecond later");
+        run (false, -1.0f, step, 9600, l2, r2);
+        check (std::abs (l2[4799] - 0.1f) < 1e-6f && std::abs (l2[4800] - c1) < 1e-4f, "with none, at the moment it arrives");
+        // Settings that make no sense don't make a noise
+        lim->param ("ceiling").set (0.0f); lim->param ("release").set (0.0f);
+        juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer none;
+        b.clear(); b.setSample (0, 3, std::numeric_limits<float>::infinity());
+        lim->process (b, none);
+        check (std::isfinite (b.getMagnitude (0, 0, 64)) && std::isfinite (b.getMagnitude (1, 0, 64)), "the lowest settings, and a sample that is no number, are fine");
+    }
+
     if (section ("adding, swapping and removing effects"))
     {
         const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
         Chain c, d;
-        check (names (c) == "drive eq chorus delay reverb" && Chain::effectTypes().size() == 11, "starts with the usual ones");
-        check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb", "two drives");
+        check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 12, "starts with the usual ones, and a limiter last");
+        check (c.effectAt (5).enabled && ! c.effectAt (0).enabled && Chain (Chain::Source::audioInput).effectAt (5).enabled, "the limiter is on, for an input too");
+        check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb limiter", "two drives");
         c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
         check (c.effectAt (0).param ("amount").get() == 0.2f && c.effectAt (1).param ("amount").get() == 0.9f, "each with its own settings");
         auto* copy = c.copyEffect (1);
         check (copy != nullptr && copy->param ("amount").get() == 0.9f && c.positionOf (*copy) == 2, "a copy has the same settings");
         c.removeEffect (2);
         auto* wah = c.swapEffect (2, "wah");
-        check (wah != nullptr && wah->enabled && names (c) == "drive drive wah chorus delay reverb" && c.positionOf (*wah) == 2, "swaps");
+        check (wah != nullptr && wah->enabled && names (c) == "drive drive wah chorus delay reverb limiter" && c.positionOf (*wah) == 2, "swaps");
+        {
+            Chain f;
+            auto* added = f.addEffect ("phaser", f.numEffects());
+            check (added != nullptr && names (f) == "drive eq chorus delay reverb phaser limiter", "added at the end, it goes before the limiter, which stays last");
+            f.addEffect ("tremolo", 0);
+            check (names (f).startsWith ("tremolo") && names (f).endsWith ("limiter"), "and anywhere else where it is put");
+        }
         d.loadState (*c.saveState());
         check (names (d) == names (c) && d.saveState()->toString() == c.saveState()->toString(), "comes back from a file");
         check (c.addEffect ("nonsense", 0) == nullptr && c.swapEffect (99, "eq") == nullptr && c.swapEffect (0, "synth") == nullptr, "refuses what there isn't");

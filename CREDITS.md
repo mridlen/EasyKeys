@@ -55,7 +55,10 @@ and their morph. What the numbers in Synth1 presets stand for, when they are imp
 Where each setting is in a Nord Lead 3 program is from the system exclusive tables in Clavia's Nord Lead 3 manual,
 https://www.nordkeyboards.com/legacy-products/nord-lead-3/downloads, with the places of the switches and the spare
 bits between them as in jstefani's go-nordlead3 (https://github.com/jstefani/go-nordlead3), checked against real
-programs. No code of it is used.
+programs. No code of it is used. Where each setting is in a Nord Lead 4 program is from daneos's nlconvert notes
+(https://github.com/daneos/nlconvert, doc/nl4s.md), less the 20 bytes by which Nord Sound Manager's files differ, as
+MBStudio91's NorthPiedmont5 notes; checked against 976 real programs. It is published with no licence; only the
+places, which are facts about the file, are used, and no code.
 
 **Convolution Reverb** and its spaces were made for EasyKeys: the rooms, chamber, hall, cathedral, plate and spring
 are made by the program itself, not recorded, so none is downloaded. It plays them with JUCE's convolution.

@@ -109,6 +109,11 @@ ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel())
     presets.setTitle ("Presets of " + module.info.name);
     presets.onClick = [this] { if (onPresets) onPresets (presets); };
     addChildComponent (presets);
+    surprise.setWantsKeyboardFocus (false);
+    surprise.setTitle ("A new sound for " + module.info.name);
+    surprise.setTooltip ("A new sound, changing only what can't spoil it");
+    surprise.onClick = [this] { if (onSurprise) onSurprise (surprise); };
+    addChildComponent (surprise);
     showRemedy();
     showPage (0);
     startTimerHz (4);
@@ -143,8 +148,17 @@ void ModulePanel::setOnPresets (std::function<void (juce::Component&)> f)
     repaint();
 }
 
+void ModulePanel::setOnSurprise (std::function<void (juce::Component&)> f)
+{
+    onSurprise = std::move (f);
+    surprise.setVisible (onSurprise != nullptr);
+    resized();
+    repaint();
+}
+
 int ModulePanel::headerRight() const
 {
+    if (surprise.isVisible()) return surprise.getX() - 8;
     if (presets.isVisible()) return presets.getX() - 8;
     if (pages.size() > 1)    return tabArea (0).getX() - 8;
     if (fix.isVisible())     return fix.getX() - 8;
@@ -212,6 +226,7 @@ void ModulePanel::resized()
     fix.setBounds (getWidth() - 170, 2, 170, headerHeight - 8);
     const auto beforeTabs = pages.size() > 1 ? tabArea (0).getX() : fix.isVisible() ? fix.getX() : getWidth();
     presets.setBounds (beforeTabs - 8 - 86, 3, 86, headerHeight - 10);
+    surprise.setBounds ((presets.isVisible() ? presets.getX() : beforeTabs) - 8 - 96, 3, 96, headerHeight - 10);
     if (rows.empty() || getWidth() <= 0) return;
     auto area = getLocalBounds().withTrimmedTop (headerHeight);
 

@@ -113,7 +113,7 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   they change with the song as you step through a set. Chords written above the words stay above them
 - A menu above the sound list picks the instrument, grouped into synthesizers, samplers, organs and keys,
   and plugins; each comes back with the sound it last had
-- Compressor, wah, distortion, EQ, phaser, chorus, rotary speaker, tremolo, delay, reverb and convolution reverb: up to
+- Compressor, wah, distortion, EQ, phaser, chorus, rotary speaker, tremolo, delay, reverb, convolution reverb and limiter: up to
   ten in each sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
   to add, swap, copy or remove. The distortion has six models (tube, overdrive, fuzz, soft and hard clipping and
   foldback); the reverb is a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width,
@@ -121,8 +121,16 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a spring), three recordings
   of a desert canyon that come with it (from Canyon Soundings, CC0), or a recording of
   a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among
-  your recordings and goes with a song exported to another computer. The effects' *Presets* buttons offer
+  your recordings and goes with a song exported to another computer. Every new part ends with a limiter, switched
+  on, that catches sudden loud peaks (a ceiling of -1 dB; under it nothing changes); effects you add go in before
+  it. It adds no delay unless you switch on *Look ahead*, which turns peaks down more smoothly for 1 ms of delay.
+  Songs and sounds saved before it came keep their effects as they were. The effects' *Presets* buttons offer
   ready-made settings beside your own
+- What the computer is doing: click the latency and load figure at the top left (the load is the share of each
+  audio block's time spent making it) for a window with each core's use over the last fifteen seconds, the
+  highest load and the dropouts since it opened, and EasyKeys's own process and the ones it started (plugins and
+  plugin scans), with their use, memory and threads. It measures only while it is open, four times a second, and
+  shows what that costs
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where
   the control is, so that nothing jumps. Saved with the song; right-clicking a control works too
@@ -164,11 +172,17 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - Presets: the *Presets* button on any built-in instrument's or effect's panel saves its settings alone under a
   name, brings them back, deletes them (to the Trash) or starts again from its plain settings. What your
   keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
+- Surprise: the *Surprise* button beside *Presets* on each built-in synth (not the organs, samplers or plugins)
+  makes a new sound, a little different or very different from the one there. It changes only what shapes the
+  sound: waves, filters within a range that sounds well, envelopes, modulation depths. Volume, tuning, pitch,
+  voices, glide, bend, what the wheel and pressure do, the synth's own effects, and whatever could silence it stay
+  as they are. Each new sound is played out of sight first and tried again if it is silent or too loud. *Back to
+  how it was* returns to the sound before the surprises; keep one you like with *Presets* or *Save*
 - Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
-  Clavia Nord Lead 2, 2X and 3 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager
+  Clavia Nord Lead 2, 2X, 3 and 4 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager
   (3-Osc Analog), Sequential Prophet-5 and Prophet-10 Rev4 (Vintage Poly), Native Instruments FM8 (FM Matrix), Yamaha DX7
-  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.fxp`
+  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.nl4s`, `.nl4sbundle`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
   instrument here doesn't have is left out. See *Importing presets* below
@@ -205,6 +219,7 @@ needed afterwards. To take a bank away, delete its file there.
 |---|---|---|
 | Clavia Nord Lead 2, 2X | Morph Lead | `.syx`, `.mid` |
 | Clavia Nord Lead 3 | Morph Lead | `.syx`, `.mid` |
+| Clavia Nord Lead 4 | Morph Lead | `.nl4s`, `.nl4sbundle` |
 | Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
 | Access Virus A, B, C, TI, TI2, Snow | Hyper Synth | `.syx`, `.mid` |
 | Minimoog Voyager | 3-Osc Analog | `.syx`, `.mid`: a bank of 128 or single presets |
@@ -219,6 +234,13 @@ Nord Lead 3 programs bring their knobs, switches (filter type, mono, legato, uni
 mod envelope) and morphs across. Clavia's manual leaves some spare bits out of its table of the switches, so the
 places used are the ones that fit 1280 real programs, as jstefani's go-nordlead3 has them too.
 
+Nord Lead 4 programs (`.nl4s`, alone, in a program bundle, or in zips of those as the downloadable banks come) bring
+both oscillators (the wavetable waves as a saw, the narrow pulses narrow), FM and sync, the filter and both envelopes,
+the mod envelope and the LFO that does most where ours can follow, mono, legato, glide, unison, octave and bend range.
+Performances (`.nl4p`), the morphs, the arpeggiator and the effects are left out. The places are from daneos's
+nlconvert notes, checked against 976 real programs; of the 1273 sounds in the downloadable banks all load, and about
+one in forty, dark bells with the filter nearly shut that open further on a Nord, comes out very quiet.
+
 Voyager presets bring their oscillators (with sync, FM and the waveform knob), both filters, both envelopes, glide,
 release and which key wins. The mod wheel's bus moves pitch and the filter, as the 3-Osc Analog's wheel does; the
 pedal's bus becomes its second bus, which is always on. Moog's document doesn't give the order of the buses' sources and
@@ -227,8 +249,12 @@ resonance; the 3-Osc Analog's filter hardly does, so the few presets made that w
 
 FM8 presets bring operators A to F: their ratios (with the patch's transpose), levels, the matrix and what is heard,
 and each operator's envelope folded into attack, decay, sustain and release. X and Z have no place of their own here,
-so what goes through them goes straight on, and Z's filter becomes the FM Matrix filter. Waveforms other than the sine,
-the LFOs, the effects, morphing and the arpeggiator are left out.
+so what goes through them goes straight on, and Z's filter becomes the FM Matrix filter. They also bring each
+operator's switch (F's too), touch and offset in Hz (an operator with no ratio plays at that fixed pitch), the speed of
+both LFOs and how much they change the operators and the pitch, and the pitch envelope, played by the mod envelope.
+These are best guesses checked against real presets: FM8's 32 waves are named nowhere we could read, so its sine
+stays a sine and the others become the richer sine, and its LFO speeds, from 0 to 100, are taken as 0.05 to 30 Hz.
+Pan, key scaling, envelope curves, the effects, morphing and the arpeggiator are left out.
 
 The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
 the originals had no memories that could be sent to a computer.
