@@ -116,6 +116,30 @@ settings are likely plain numbers inside. Check the pack's licence before any of
 data. DX7 banks that FM8 also loads
 already import into FM Digital, and could be offered for FM Matrix too.
 
+### FM8 sounds in the ballpark
+Asked for after PR #17: imported FM8 presets load and play, but too much of what makes them sound like themselves is
+left out. Not an exact copy: each should be recognisably the same kind of sound, in the same register, at about
+the same loudness and brightness. In order of how much each is likely to help:
+- **Waves.** FM8 has 32 per operator, FM Matrix 8. Read FM8's wave choice and map each to the nearest of ours
+  (triangle, saw, square and the like directly; the rest to the closest in brightness). If a few common FM8 waves
+  have no near fit, FM Matrix may gain them (appended to its wave list).
+- **LFOs and the modulation envelope**, and where they go (pitch for vibrato, operator levels for tremolo and
+  movement): FM Matrix has two LFOs, a mod envelope and mod slots for them.
+- **Envelopes beyond ADSR.** FM8's breakpoints and loops are folded into attack, decay, sustain and release, which
+  loses swells, double decays and repeating movement. Fit better (the shape's loudest point, its longest stage), or
+  let FM Matrix's envelopes have an extra stage or a loop, added at the end with neutral defaults.
+- **Per operator:** touch (velocity), key scaling, pan and fixed pitch, which FM Matrix has already.
+- **Operator F's on/off switch**, still unmeasured; F always counts as on.
+- **Z's filter** as FM8 has it, on only what is sent into Z, if FM Matrix can do that without changing its sounds.
+- **Effects** (FM8's reverb, delay, chorus and the like): an imported sound could bring EasyKeys effects with it.
+
+How to know it's in the ballpark: a few FM8 presets the user knows the sound of, and for each, notes from FM8
+itself on its waves, LFOs and envelopes (or presets made for the purpose: one change each from a plain sine), so
+each new field's place in the file is confirmed, not guessed. Compare by ear, and in the tests by loudness,
+brightness and length against what FM8's settings say. The user has 11 real presets in
+`~/.cache/easykeys/fm8-presets`; their packs' licences are unknown, so the tests keep building their own files.
+Same rules as before: FM Matrix's own sounds and saved songs must sound the same.
+
 ## Ideas mentioned, not scheduled
 - Bass Line: accent and slide steps in the arpeggiator's pattern builder.
 - Presets buttons for plugins and the Sample Player.
