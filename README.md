@@ -113,7 +113,7 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   they change with the song as you step through a set. Chords written above the words stay above them
 - A menu above the sound list picks the instrument, grouped into synthesizers, samplers, organs and keys,
   and plugins; each comes back with the sound it last had
-- Compressor, wah, distortion, EQ, phaser, chorus, rotary speaker, tremolo, delay, reverb and convolution reverb: up to
+- Compressor, wah, distortion, EQ, phaser, chorus, rotary speaker, tremolo, delay, reverb, convolution reverb and limiter: up to
   ten in each sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
   to add, swap, copy or remove. The distortion has six models (tube, overdrive, fuzz, soft and hard clipping and
   foldback); the reverb is a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width,
@@ -121,7 +121,10 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a spring), three recordings
   of a desert canyon that come with it (from Canyon Soundings, CC0), or a recording of
   a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among
-  your recordings and goes with a song exported to another computer. The effects' *Presets* buttons offer
+  your recordings and goes with a song exported to another computer. Every new part ends with a limiter, switched
+  on, that catches sudden loud peaks (a ceiling of -1 dB; under it nothing changes); effects you add go in before
+  it. It adds no delay unless you switch on *Look ahead*, which turns peaks down more smoothly for 1 ms of delay.
+  Songs and sounds saved before it came keep their effects as they were. The effects' *Presets* buttons offer
   ready-made settings beside your own
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where

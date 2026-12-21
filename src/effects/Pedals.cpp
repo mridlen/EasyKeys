@@ -432,9 +432,128 @@ private:
     OnePole split[2];
     float turn = 0.0f;
 };
+
+//==============================================================================
+/** Catches sudden peaks: nothing gets past the ceiling, and everything under it passes untouched. With no
+    look-ahead it adds no delay, and a peak is turned down the moment it arrives; looking ahead a millisecond lets it
+    turn down smoothly first, for that much delay. Both sides together, so the sound doesn't move. */
+class Limiter final : public Module
+{
+public:
+    Limiter() : Module ({ "limiter", "Limiter", "Catches sudden loud peaks", 0xff8fd3e8, false, "Limit" })
+    {
+        ceiling = &add (Param::linear ("ceiling", "Ceiling", -12.0f, 0.0f, -1.0f, "dB", 1));
+        release = &add (Param::logarithmic ("release", "Release", 10.0f, 1000.0f, 120.0f, "ms"));
+        lookahead = &add (Param::toggle ("lookahead", "Look ahead 1 ms", false));
+    }
+
+    std::vector<Page> panel() override
+    {
+        Graph g;
+        g.type = Graph::Type::picture;
+        g.live = true;
+        g.watched = { "ceiling" };
+        g.picture = [this] (juce::Graphics& to, juce::Rectangle<float> r) { draw (to, r); };
+        return { { "Limiter", { { { "The bar shows how far a peak is turned down; under the ceiling nothing changes", 1.0f,
+            { { { "ceiling", "Ceiling" }, { "release", "Release" }, { "lookahead", "Look ahead" } } }, g } } } } };
+    }
+
+    std::vector<FactoryPreset> factoryPresets() const override
+    {
+        return { { "Safety", { { "ceiling", -1.0f }, { "release", 120.0f }, { "lookahead", 0.0f } } },
+                 { "Smooth Safety", { { "ceiling", -1.0f }, { "release", 120.0f }, { "lookahead", 1.0f } } },
+                 { "Tamed Peaks", { { "ceiling", -4.0f }, { "release", 200.0f }, { "lookahead", 1.0f } } },
+                 { "Quick Catch", { { "ceiling", -2.0f }, { "release", 40.0f }, { "lookahead", 0.0f } } } };
+    }
+
+    void prepareToPlay (double sr, int) override
+    {
+        most = juce::jmax (1, (int) std::ceil (0.001 * sr));
+        for (auto& d : delayed) d.assign ((size_t) most + 1, 0.0f);
+        reset();
+    }
+
+    void reset() override
+    {
+        for (auto& d : delayed) std::fill (d.begin(), d.end(), 0.0f);
+        at = 0; gain = held = 1.0f; holding = 0; wasAhead = -1;
+    }
+
+    void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        const auto sr = getSampleRate();
+        if (sr <= 0.0 || delayed[0].empty()) return;
+        const auto c = juce::Decibels::decibelsToGain (ceiling->natural());
+        const auto back = pace (release->natural() * 0.001f, sr);
+        const auto ahead = lookahead->isOn() ? most : 0;
+        if (ahead != wasAhead) { for (auto& d : delayed) std::fill (d.begin(), d.end(), 0.0f); holding = 0; held = gain; wasAhead = ahead; }
+        const auto down = ahead > 0 ? 1.0f - std::exp (-5.0f / (float) ahead) : 1.0f;
+        const auto size = (int) delayed[0].size();
+
+        auto* l = buffer.getWritePointer (0);
+        auto* r = buffer.getWritePointer (1);
+        float least = 1.0f;
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+        {
+            if (! std::isfinite (l[i])) l[i] = 0.0f; // the chain drops such a block anyway; this keeps the gain whole
+            if (! std::isfinite (r[i])) r[i] = 0.0f;
+            const auto peak = juce::jmax (std::abs (l[i]), std::abs (r[i]));
+            const auto need = peak > c ? c / peak : 1.0f;
+            float inL = l[i], inR = r[i];
+            if (ahead > 0)
+            {
+                // What comes out is what went in a millisecond ago; the gain gets ready for it meanwhile
+                delayed[0][(size_t) at] = inL;
+                delayed[1][(size_t) at] = inR;
+                const auto from = (at - ahead + size) % size;
+                inL = delayed[0][(size_t) from];
+                inR = delayed[1][(size_t) from];
+                at = (at + 1) % size;
+                if (need <= held) { held = need; holding = ahead; }
+                else if (holding > 0) --holding;
+                else held = need;
+                gain += (held - gain) * (held < gain ? down : back);
+            }
+            else
+            {
+                gain = juce::jmin (need, gain + (1.0f - gain) * back);
+            }
+            if (! std::isfinite (gain)) gain = 1.0f;
+            auto outL = inL * gain, outR = inR * gain;
+            outL = juce::jlimit (-c, c, outL); // what the look-ahead missed, by a hair
+            outR = juce::jlimit (-c, c, outR);
+            l[i] = outL;
+            r[i] = outR;
+            least = juce::jmin (least, gain);
+        }
+        shownCut = -juce::Decibels::gainToDecibels (least, -40.0f);
+    }
+
+private:
+    void draw (juce::Graphics& g, juce::Rectangle<float> r)
+    {
+        const auto accent = juce::Colour (info.accent);
+        const auto meter = r.reduced (14.0f, 6.0f);
+        g.setColour (accent.withAlpha (0.15f));
+        g.fillRoundedRectangle (meter, 3.0f);
+        g.setColour (accent);
+        const auto cut = enabled ? juce::jlimit (0.0f, 1.0f, shownCut.load() / 12.0f) : 0.0f;
+        g.fillRoundedRectangle (meter.withWidth (meter.getWidth() * cut), 3.0f);
+        g.setColour (accent.withAlpha (0.8f));
+        g.setFont (juce::FontOptions (14.0f));
+        g.drawText (juce::String (shownCut.load(), 1) + " dB", meter.reduced (8.0f, 0.0f), juce::Justification::centredRight);
+    }
+
+    Param *ceiling, *release, *lookahead;
+    std::array<std::vector<float>, 2> delayed;
+    int most = 1, at = 0, holding = 0, wasAhead = -1;
+    float gain = 1.0f, held = 1.0f;
+    std::atomic<float> shownCut { 0.0f };
+};
 }
 
 std::unique_ptr<Module> createCompressor() { return std::make_unique<Compressor>(); }
+std::unique_ptr<Module> createLimiter()    { return std::make_unique<Limiter>(); }
 std::unique_ptr<Module> createWah()        { return std::make_unique<Wah>(); }
 std::unique_ptr<Module> createPhaser()     { return std::make_unique<Phaser>(); }
 std::unique_ptr<Module> createTremolo()    { return std::make_unique<Tremolo>(); }

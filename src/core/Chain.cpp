@@ -62,10 +62,11 @@ Chain::Chain (Source source)
     }
 
     std::vector<int> usual;
-    for (auto* type : { "drive", "eq", "chorus", "delay", "reverb" })
+    for (auto* type : { "drive", "eq", "chorus", "delay", "reverb", "limiter" })
     {
         usual.push_back (provide (type, usual));
-        effects[(size_t) usual.back()]->enabled = source == Source::instrument && juce::String (type) == "reverb";
+        const juce::String t (type);
+        effects[(size_t) usual.back()]->enabled = t == "limiter" || (source == Source::instrument && t == "reverb");
     }
     setOrder (usual);
     heard = announced = playingOrder = order;
@@ -73,7 +74,7 @@ Chain::Chain (Source source)
 
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createEq, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
-                                                         createConvolution };
+                                                         createConvolution, createLimiter };
 
 Chain::~Chain() = default;
 
@@ -198,7 +199,10 @@ Module* Chain::addEffect (const juce::String& type, int position)
     if ((int) v.size() >= maxEffects) return nullptr;
     const auto i = provide (type, {});
     if (i < 0) return nullptr;
-    v.insert (v.begin() + juce::jlimit (0, (int) v.size(), position), i);
+    // Added at the end, it goes before a limiter there, so that the limiter still hears everything
+    position = juce::jlimit (0, (int) v.size(), position);
+    if (position == (int) v.size() && ! v.empty() && effects[(size_t) v.back()]->info.id == "limiter" && type != "limiter") --position;
+    v.insert (v.begin() + position, i);
     setOrder (v);
     return effects[(size_t) i].get();
 }

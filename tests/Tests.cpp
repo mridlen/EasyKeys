@@ -4168,19 +4168,88 @@ int main (int argc, char** argv)
         }
     }
 
+    if (section ("limiter"))
+    {
+        auto lim = createLimiter();
+        const auto run = [&] (bool ahead, float ceilingDb, const std::function<float (int)>& wave, int n, std::vector<float>& outL, std::vector<float>& outR)
+        {
+            lim->apply ({ { "ceiling", ceilingDb }, { "lookahead", ahead ? 1.0f : 0.0f } });
+            lim->prepare (48000.0, 64);
+            outL.clear(); outR.clear();
+            juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer none;
+            for (int start = 0; start < n; start += 64)
+            {
+                for (int i = 0; i < 64; ++i) { b.setSample (0, i, wave (start + i)); b.setSample (1, i, 0.5f * wave (start + i)); }
+                lim->process (b, none);
+                for (int i = 0; i < 64; ++i) { outL.push_back (b.getSample (0, i)); outR.push_back (b.getSample (1, i)); }
+            }
+        };
+        const auto sine = [] (float level) { return [level] (int i) { return level * std::sin (0.05f * (float) i); }; };
+        std::vector<float> l, r;
+        for (const bool ahead : { false, true })
+        {
+            const juce::String how = ahead ? " (looking ahead)" : "";
+            const auto delay = ahead ? 48 : 0;
+            run (ahead, -1.0f, sine (0.5f), 48000, l, r);
+            bool same = true;
+            for (int i = delay; i < 48000; ++i) same = same && std::abs (l[(size_t) i] - sine (0.5f) (i - delay)) < 1e-6f;
+            check (same, "under the ceiling, nothing changes" + how);
+
+            // A burst far over the ceiling, in a quiet sound
+            const auto c = juce::Decibels::decibelsToGain (-3.0f);
+            const auto burst = [&] (int i) { return (i >= 12000 && i < 12480 ? 4.0f : 0.2f) * std::sin (0.05f * (float) i); };
+            run (ahead, -3.0f, burst, 48000, l, r);
+            float loudest = 0.0f, ratio = 0.0f; bool finite = true;
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                finite = finite && std::isfinite (l[i]) && std::isfinite (r[i]);
+                loudest = juce::jmax (loudest, std::abs (l[i]), std::abs (r[i]));
+                if (std::abs (l[i]) > 0.05f) ratio = juce::jmax (ratio, std::abs (r[i] / l[i] - 0.5f));
+            }
+            check (finite && loudest <= c + 1e-5f && loudest > 0.8f * c, "a burst comes out at the ceiling, no higher" + how + ": " + juce::String (loudest));
+            check (ratio < 0.01f, "both sides are turned down together" + how);
+            float after = 0.0f;
+            for (int i = 40000; i < 48000; ++i) after = juce::jmax (after, std::abs (l[(size_t) i]));
+            check (after > 0.19f, "and lets go after it" + how);
+        }
+        // Looking ahead turns down before the peak arrives, rather than at it; with none, at it
+        std::vector<float> l2, r2;
+        const auto step = [] (int i) { return i < 4800 ? 0.1f : 2.0f; };
+        run (true, -1.0f, step, 9600, l2, r2);
+        const auto c1 = juce::Decibels::decibelsToGain (-1.0f);
+        check (l2[4800 + 47] < 0.06f && std::abs (l2[4800 + 60] - c1) < 0.02f * c1,
+               "looking ahead, the sound is already turned down when a loud step arrives, a millisecond later");
+        run (false, -1.0f, step, 9600, l2, r2);
+        check (std::abs (l2[4799] - 0.1f) < 1e-6f && std::abs (l2[4800] - c1) < 1e-4f, "with none, at the moment it arrives");
+        // Settings that make no sense don't make a noise
+        lim->param ("ceiling").set (0.0f); lim->param ("release").set (0.0f);
+        juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer none;
+        b.clear(); b.setSample (0, 3, std::numeric_limits<float>::infinity());
+        lim->process (b, none);
+        check (std::isfinite (b.getMagnitude (0, 0, 64)) && std::isfinite (b.getMagnitude (1, 0, 64)), "the lowest settings, and a sample that is no number, are fine");
+    }
+
     if (section ("adding, swapping and removing effects"))
     {
         const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
         Chain c, d;
-        check (names (c) == "drive eq chorus delay reverb" && Chain::effectTypes().size() == 11, "starts with the usual ones");
-        check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb", "two drives");
+        check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 12, "starts with the usual ones, and a limiter last");
+        check (c.effectAt (5).enabled && ! c.effectAt (0).enabled && Chain (Chain::Source::audioInput).effectAt (5).enabled, "the limiter is on, for an input too");
+        check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb limiter", "two drives");
         c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
         check (c.effectAt (0).param ("amount").get() == 0.2f && c.effectAt (1).param ("amount").get() == 0.9f, "each with its own settings");
         auto* copy = c.copyEffect (1);
         check (copy != nullptr && copy->param ("amount").get() == 0.9f && c.positionOf (*copy) == 2, "a copy has the same settings");
         c.removeEffect (2);
         auto* wah = c.swapEffect (2, "wah");
-        check (wah != nullptr && wah->enabled && names (c) == "drive drive wah chorus delay reverb" && c.positionOf (*wah) == 2, "swaps");
+        check (wah != nullptr && wah->enabled && names (c) == "drive drive wah chorus delay reverb limiter" && c.positionOf (*wah) == 2, "swaps");
+        {
+            Chain f;
+            auto* added = f.addEffect ("phaser", f.numEffects());
+            check (added != nullptr && names (f) == "drive eq chorus delay reverb phaser limiter", "added at the end, it goes before the limiter, which stays last");
+            f.addEffect ("tremolo", 0);
+            check (names (f).startsWith ("tremolo") && names (f).endsWith ("limiter"), "and anywhere else where it is put");
+        }
         d.loadState (*c.saveState());
         check (names (d) == names (c) && d.saveState()->toString() == c.saveState()->toString(), "comes back from a file");
         check (c.addEffect ("nonsense", 0) == nullptr && c.swapEffect (99, "eq") == nullptr && c.swapEffect (0, "synth") == nullptr, "refuses what there isn't");
