@@ -401,8 +401,8 @@ namespace madeUp
             inner.push_back ((juce::uint8) (values.size() - 1));
             for (auto f : values) putFloat (inner.size(), f);
         };
-        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 10, 200, 300 }); else record ({ 1, 500, 1 });
-        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 1, 0.5f, 0 }); else record ({ 1, 1, 0 });
+        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 10, 200, 300 }); else if (e == 8) record ({ 1, 80, 300 }); else record ({ 1, 500, 1 });
+        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 1, 0.5f, 0 }); else if (e == 8) record ({ 1, 0, -1 }); else record ({ 1, 1, 0 });
         for (int e = 0; e < 9; ++e) record ({ 0.5f, 0.5f, 0.5f });
         for (int e = 0; e < 9 + 9 + 6; ++e) record ({ 0 });
         const auto envelopeEnd = (long) (inner.size() - (he + 1505));
@@ -415,6 +415,13 @@ namespace madeUp
         inner[place (2244 + 44 * 7)] = 100;                 // Z heard
         putFloat (place (620), 50.0f); putFloat (place (612), 0.0f); putFloat (place (632), 50.0f);
         putFloat (place (92), -12.0f);
+        inner[place (949)] = 50;                            // A: half touch
+        inner[place (1211)] = 5;                            // B: a wave other than the sine
+        putFloat (place (1259), 3.0f);                      // B: 3 Hz up
+        inner[place (1048)] = (juce::uint8) -40;            // LFO 1 turns A down
+        inner[place (1110)] = 20;                           // LFO 2 moves the pitch
+        putFloat (place (136), 50.0f); putFloat (place (180), 1.0f);
+        putFloat (place (116), 50.0f);                      // the pitch envelope, a blip down from above
         Data file { 'h', 's', 'i', 'n', 0, 0, 0, 0 };
         const auto u32 = [&file] (size_t v) { for (int k = 0; k < 4; ++k) file.push_back ((juce::uint8) (v >> (8 * k))); };
         Data packed;
@@ -642,6 +649,28 @@ static void testPresetImport (const juce::File& where)
         check (std::abs (m.param ("op1attack").natural() - 10.0f) < 1.0f && std::abs (m.param ("op1decay").natural() - 200.0f) < 5.0f
                    && std::abs (m.param ("op1sustain").get() - 0.5f) < 0.01f && std::abs (m.param ("op1release").natural() - 300.0f) < 5.0f, "its envelope");
         check (m.param ("filterType").choiceIndex() == 1, "and its filter");
+        check (std::abs (m.param ("op1touch").get() - 0.5f) < 0.01f && m.param ("op2wave").choiceIndex() == 6 && m.param ("op1wave").choiceIndex() == 0
+                   && m.param ("op2detune").natural() > 5.0f && m.param ("op1detune").natural() == 0.0f, "each operator's touch, wave and offset");
+        const auto routeOf = [&m] (int from, int to)
+        {
+            for (int k = 1; k <= 6; ++k)
+                if (m.param ("route" + juce::String (k) + "from").choiceIndex() == from && m.param ("route" + juce::String (k) + "to").choiceIndex() == to)
+                    return m.param ("route" + juce::String (k) + "amount").natural();
+            return 0.0f;
+        };
+        check (std::abs (routeOf (3, 0) - 50.0f) < 0.5f && std::abs (m.param ("modDecay").natural() - 80.0f) < 2.0f && m.param ("modSustain").get() < 0.01f,
+               "the pitch envelope, through the mod envelope");
+        check (std::abs (routeOf (1, 1) + 40.0f) < 0.5f && std::abs (routeOf (2, 0) - 5.0f) < 0.5f, "what the LFOs change");
+        check (std::abs (m.param ("lfo1rate").natural() - 0.05f * std::sqrt (600.0f)) < 0.05f && m.param ("lfo2follow").choiceIndex() == 3, "and the LFOs");
+        {
+            // A sound kept before these were read: a shorter record, which still loads, without them
+            const auto banks = preset::read (K::fm8, "x", block (file));
+            auto older = banks.at (0).sounds.at (0).data;
+            older.setSize (older.getSize() - (6 * 5 + 11) * sizeof (float));
+            const auto was = preset::settingsOf (K::fm8, older);
+            check (! was.empty() && std::none_of (was.begin(), was.end(), [] (const auto& v) { const juce::String id (v.first); return id.startsWith ("route") || id.endsWith ("touch"); }),
+                   "a sound kept before still loads");
+        }
         const auto r = render (c, 0.5, 1.0);
         check (r.finite && r.rms > 0.005f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
         check (lib.importPresets (K::fm8, { save ("Not FM8.nfm8", block (Data (3000, 7))) }) < 0, "a file that is not one is turned away");

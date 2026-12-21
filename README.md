@@ -241,8 +241,12 @@ resonance; the 3-Osc Analog's filter hardly does, so the few presets made that w
 
 FM8 presets bring operators A to F: their ratios (with the patch's transpose), levels, the matrix and what is heard,
 and each operator's envelope folded into attack, decay, sustain and release. X and Z have no place of their own here,
-so what goes through them goes straight on, and Z's filter becomes the FM Matrix filter. Waveforms other than the sine,
-the LFOs, the effects, morphing and the arpeggiator are left out.
+so what goes through them goes straight on, and Z's filter becomes the FM Matrix filter. They also bring each
+operator's switch (F's too), touch and offset in Hz (an operator with no ratio plays at that fixed pitch), the speed of
+both LFOs and how much they change the operators and the pitch, and the pitch envelope, played by the mod envelope.
+These are best guesses checked against real presets: FM8's 32 waves are named nowhere we could read, so its sine
+stays a sine and the others become the richer sine, and its LFO speeds, from 0 to 100, are taken as 0.05 to 30 Hz.
+Pan, key scaling, envelope curves, the effects, morphing and the arpeggiator are left out.
 
 The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
 the originals had no memories that could be sent to a computer.
