@@ -107,7 +107,7 @@ namespace
         "add-effect {part?, type, position?}, remove-effect {part?, position}, move-effect {part?, from, to}",
         "presets {part?, module?}, load-preset {part?, module?, name}, save-preset {part?, module?, name, replace?}",
         "save-sound {part?, name, replace?}, save-keysplit {name, replace?}",
-        "select-part {part}, add-part {where: layer | left | right | linked}, remove-part {part}, unlink-part {part}",
+        "select-part {part}, add-part {where: layer | left | right | linked}, remove-part {part}, unlink-part {part}, move-part {part?, to}",
         "select-layout {layout}, add-layout {copy?}, rename-layout {layout?, name}, move-layout {layout?, to}, remove-layout {layout?}",
         "songs, open-song {name, discard?}, new-song {discard?}, save-song {name?, replace?}",
     };
@@ -502,6 +502,18 @@ juce::var MainView::control (const juce::var& r)
         if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
         if (! part->isLinked()) return failed ("That part isn't linked");
         keysplit().unlink (*part);
+        changed();
+        return done();
+    }
+
+    if (what == "move-part")
+    {
+        // To another place in the order, from 1; a linked sound's ranges go together, the first at "to"
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        const auto most = (int) keysplit().parts().size() - (int) keysplit().movesWith (*part).size() + 1;
+        const auto to = (int) r["to"];
+        if (to < 1 || to > most) return failed ("\"to\" is from 1 to " + juce::String (most));
+        if (keysplit().movePart (*part, to - 1)) partsChanged (*part);
         changed();
         return done();
     }

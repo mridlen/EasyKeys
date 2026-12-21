@@ -27,6 +27,10 @@ public:
         solo are the first one's. Empty for none. Message thread only. */
     juce::String link;
     bool isLinked() const { return link.isNotEmpty(); }
+
+    /** The colour it is drawn in, for good once parts have been moved (see Keysplit::colourOf), so that
+        a sound keeps its colour wherever it goes. -1 until then. Message thread only. */
+    int colour = -1;
     /** For another range of a linked sound, the part that plays it. Null for any other. */
     Part* host() const noexcept { return into.load(); }
     bool isRange() const noexcept { return host() != nullptr; }
@@ -156,12 +160,20 @@ public:
     void unlink (Part&);
     std::vector<Part*> linkedTo (const Part&) const; // the others, not itself
 
+    /** Moves a part to another place among the parts, which changes nothing but their order. A linked
+        sound's ranges go together, in their order. `place` counts among the parts that don't move,
+        from 0, so it is also the place where the first of those that move ends up. Every part keeps
+        the colour it had. Returns false if nothing moved. */
+    bool movePart (Part&, int place);
+    /** The parts that move with it: itself, and the other ranges of its sound, in their order. */
+    std::vector<Part*> movesWith (const Part&) const;
+
     /** Gives the other ranges of each linked sound its name. Message thread, often. Returns true if
         a name changed. */
     bool syncLinks();
 
-    /** The place among the parts whose colour a part is drawn in: its host's for another range of a
-        linked sound, so that they look alike. */
+    /** The colour a part is drawn in (see theme::part): its own once parts have been moved, or else
+        its place among the parts. Its host's for another range of a linked sound, so that they look alike. */
     static int colourOf (const std::vector<Part*>& parts, const Part&);
 
     /** The most sounds that any one key plays. */
@@ -200,6 +212,7 @@ private:
     std::vector<Part*> playing;
     void relink(); // sets each part's host from the links, after they or the order of parts change
     void detach (Part&, bool keepsSound); // takes it out of its link, if it is in one
+    void pinColours(); // gives every part the colour it is drawn in now, to keep
 
     double rate = 0.0;
     int block = 0;

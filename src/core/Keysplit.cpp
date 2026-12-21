@@ -282,6 +282,7 @@ void Part::saveExtra (juce::XmlElement& xml) const
     xml.setAttribute ("soundName", soundName);
     xml.setAttribute ("soundCategory", soundCategory);
     if (isLinked()) xml.setAttribute ("link", link); // only then, so that files from before compare the same
+    if (colour >= 0) xml.setAttribute ("colour", colour); // the same
     if (! isRange()) xml.addChildElement (chain.saveState().release()); // its host's is the sound
 }
 
@@ -297,6 +298,7 @@ void Part::loadExtra (const juce::XmlElement& xml)
         chain.loadState (*c);
     }
     link = xml.getStringAttribute ("link");
+    colour = xml.getIntAttribute ("colour", -1);
     if (lowKey() > highKey())
         setRange (lowKey(), highKey());
     markClean();
@@ -328,6 +330,9 @@ Part* Keysplit::addPart()
         p.silenceFirst = true;
         if (rate > 0.0) p.prepare (rate, block);
         p.markClean();
+        // Once colours are kept, a new part takes one that no other has, if there is one
+        if (std::any_of (playing.begin(), playing.end(), [] (const Part* q) { return q->colour >= 0; }))
+            for (p.colour = 0; std::any_of (playing.begin(), playing.end(), [&p] (const Part* q) { return q->colour == p.colour; }); ++p.colour) {}
         visible[i] = &p;
         p.state = Part::State::live;
         playing.push_back (&p);
@@ -377,9 +382,10 @@ Part* Keysplit::addLinked (Part& old)
     if (auto* c = state->getChildByName ("Chain")) state->removeChildElement (c, true);
     auto* p = split (old, false);
     if (p == nullptr) return nullptr;
-    const auto lo = p->lowKey(), hi = p->highKey();
+    const auto lo = p->lowKey(), hi = p->highKey(), colour = p->colour;
     p->loadState (*state);
     p->setRange (lo, hi);
+    p->colour = colour; // its own, not a copy of the other's
     if (! old.isLinked()) old.link = juce::Uuid().toString();
     p->link = old.link;
     // Next to the one it came from, which keeps the host first
@@ -463,9 +469,41 @@ bool Keysplit::syncLinks()
 
 int Keysplit::colourOf (const std::vector<Part*>& parts, const Part& part)
 {
+    if (part.soundPart().colour >= 0) return part.soundPart().colour;
     for (const auto* p : { &part.soundPart(), &part })
         if (const auto it = std::find (parts.begin(), parts.end(), p); it != parts.end()) return (int) (it - parts.begin());
     return 0;
+}
+
+void Keysplit::pinColours()
+{
+    std::vector<int> now;
+    for (auto* p : playing) now.push_back (colourOf (playing, *p));
+    for (size_t i = 0; i < playing.size(); ++i) playing[i]->colour = now[i];
+}
+
+std::vector<Part*> Keysplit::movesWith (const Part& part) const
+{
+    std::vector<Part*> group;
+    for (auto* p : playing)
+        if (p == &part || (part.isLinked() && p->link == part.link)) group.push_back (p);
+    return group;
+}
+
+bool Keysplit::movePart (Part& part, int place)
+{
+    if (std::find (playing.begin(), playing.end(), &part) == playing.end()) return false;
+    const auto group = movesWith (part);
+    std::vector<Part*> others;
+    for (auto* p : playing) if (std::find (group.begin(), group.end(), p) == group.end()) others.push_back (p);
+    place = juce::jlimit (0, (int) others.size(), place);
+    auto order = others;
+    order.insert (order.begin() + place, group.begin(), group.end());
+    if (order == playing) return false;
+    pinColours();
+    playing = std::move (order); // the audio thread goes by `visible`, which this leaves alone
+    relink(); // the first of a linked sound is still the first, so nothing changes there
+    return true;
 }
 
 std::vector<int> Keysplit::rowsFor (const std::vector<juce::Range<int>>& keys)
@@ -507,7 +545,9 @@ bool Keysplit::divide (Part& old, int pieces)
     {
         auto* p = addPart();
         if (p == nullptr) return false;
+        const auto colour = p->colour; // its own, not a copy of the other's
         p->loadState (*state);
+        p->colour = colour;
         p->setRange (firstOf (i), firstOf (i + 1) - 1);
         std::rotate (playing.begin() + ++place, playing.end() - 1, playing.end()); // next to the one before it
     }
@@ -622,6 +662,7 @@ bool Keysplit::loadState (const juce::XmlElement& xml)
     {
         while (playing.size() > 1) removePart (*playing.back());
         playing.front()->link = {};
+        playing.front()->colour = -1;
         relink();
         playing.front()->setRange (0, 127);
         playing.front()->chain.loadState (xml);
