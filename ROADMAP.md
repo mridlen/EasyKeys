@@ -62,7 +62,8 @@ sound file before touching it.
 - **PR #17**: linked parts as one instrument in several key ranges; effect knobs whole again (and a test of every
   panel's knobs); the 3-Osc Analog grown toward the Minimoog Voyager, with Voyager import; FM8 (`.nfm8`) import into
   FM Matrix; Nord Lead 3 switches from go-nordlead3's layout; three Desert Canyon impulse responses from Canyon
-  Soundings (CC0); the 3-osc NaN, not seen again in a CI-like build, with the Pin Synth's ring modulator made NaN-safe.
+  Soundings (CC0); the 3-osc NaN, closed: not seen again in a CI-like build, with the Pin Synth's ring modulator made
+  NaN-safe (if it comes back, it goes back on the list).
 - **PR #15**: Nord Lead 3 import fixes (transpose, morph position, untrusted switches as defaults); a NaN can no
   longer silence a sound; a test that the dry sound gets through the effects.
 - **PR #14**: Distortion with six models; a fuller Reverb (types, high and low cut, colour, bell EQ, width,
