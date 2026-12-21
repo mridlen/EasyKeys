@@ -113,6 +113,19 @@ each plugin (`--plugin-worker`) and each plugin scan (`--plugin-scan`).
 Tests: the readings are sane (cores between 0 and 100%, the counts of processes match the plugins loaded, a plugin
 worker that is closed is no longer counted), and the panel open costs little (compare the "% of one core" figures).
 
+### A new layer starts as a copy of the sound it's layered on
+Asked for 2026-12-21. Today "Layer on the same keys" (the + menu over the part tabs, `MainView::addPart`) loads the
+library's first "Strings" sound, so the player has to find their sound again to layer it, e.g. to detune or
+octave-double it. Wanted: the new layer starts as a copy of the selected part's sound, its instrument with all its
+settings as they are now (not as last saved), and its effects; the browser is right there to change it. It gets its
+own copy, not a link: changing one layer leaves the other alone. "Divide its keys evenly" already copies the selected
+sound (`Keysplit::divide`), so reuse that.
+- Only layers change; "Split, new sound on the left/right" still start from a Basses or Leads sound.
+- The control API's `add-part {where: layer}` does the same. A part that is a plugin is copied with its state, in
+  its own worker process like any plugin part.
+Tests: a new layer has the same instrument, settings and effects as the part it came from, on the same keys;
+changing one leaves the other as it was; and a split still starts from its usual category.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
