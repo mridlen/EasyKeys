@@ -415,11 +415,11 @@ namespace madeUp
         inner[place (2244 + 44 * 7)] = 100;                 // Z heard
         putFloat (place (620), 50.0f); putFloat (place (612), 0.0f); putFloat (place (632), 50.0f);
         putFloat (place (92), -12.0f);
-        inner[place (949)] = 50;                            // A: half touch
-        inner[place (1211)] = 5;                            // B: a wave other than the sine
+        inner.at (place (949)) = 50;                          // A: half touch
+        inner.at (place (1211)) = 5;                          // B: a wave other than the sine
         putFloat (place (1259), 3.0f);                      // B: 3 Hz up
-        inner[place (1048)] = (juce::uint8) -40;            // LFO 1 turns A down
-        inner[place (1110)] = 20;                           // LFO 2 moves the pitch
+        inner.at (place (1048)) = (juce::uint8) -40;          // LFO 1 turns A down
+        inner.at (place (1110)) = 20;                         // LFO 2 moves the pitch
         putFloat (place (136), 50.0f); putFloat (place (180), 1.0f);
         putFloat (place (116), 50.0f);                      // the pitch envelope, a blip down from above
         Data file { 'h', 's', 'i', 'n', 0, 0, 0, 0 };
@@ -475,6 +475,23 @@ namespace madeUp
         const auto* b = static_cast<const juce::uint8*> (out.getData());
         return { b, b + out.getDataSize() };
     }
+    /** A Nord Lead 4 program as Sound Manager saves it: 343 bytes after "CBIN", settings packed from the highest bit
+        down, at the places nlconvert's notes give less 20 bytes. Each setting is its first bit, its length and a value. */
+    static Data nl4 (const std::vector<std::array<int, 3>>& settings, const Data& rest = {})
+    {
+        Data d (343, 0);
+        if (! rest.empty()) std::copy (rest.begin(), rest.begin() + (long) std::min (rest.size(), d.size()), d.begin());
+        const char* head = "CBIN\x02\0\0\0nl4s";
+        std::copy (head, head + 12, d.begin());
+        for (const auto& [bit, bits, value] : settings)
+            for (int i = 0; i < bits; ++i)
+            {
+                const auto at = bit + i;
+                const auto on = (value >> (bits - 1 - i)) & 1;
+                d[(size_t) (at / 8)] = (juce::uint8) ((d[(size_t) (at / 8)] & ~(0x80 >> (at % 8))) | (on << (7 - at % 8)));
+            }
+        return d;
+    }
     static juce::MemoryBlock zip (const std::vector<std::pair<juce::String, juce::MemoryBlock>>& files)
     {
         juce::ZipFile::Builder builder;
@@ -504,7 +521,7 @@ static bool fits (Module& m, const Module::Settings& settings)
 static Module* playerOf (Chain& c, preset::Kind kind)
 {
     using K = preset::Kind;
-    return kind == K::nordLead || kind == K::nordLead3 || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly()
+    return kind == K::nordLead || kind == K::nordLead3 || kind == K::nordLead4 || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly()
          : kind == K::voyager ? (Module*) &c.ladder() : kind == K::fm8 ? (Module*) &c.fmMatrix() : nullptr;
 }
 
@@ -595,6 +612,35 @@ static void testPresetImport (const juce::File& where)
             const auto r = render (c, 0.5, 1.0);
             check (r.finite && r.rms > 0.01f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
         }
+    }
+
+    // Nord Lead 4: a saw and a narrow pulse an octave up, FM, a high-pass turned down, the LFO on oscillator 2, in a
+    // bundle in a bank's zip, and a program alone
+    {
+        const std::vector<std::array<int, 3>> sound { { 304, 3, 1 }, { 318, 3, 4 }, { 321, 7, 72 }, { 335, 3, 2 }, { 338, 7, 100 }, { 409, 3, 4 }, { 423, 7, 80 },
+                                                      { 430, 7, 40 }, { 437, 7, 30 }, { 412, 2, 3 }, { 211, 1, 1 }, { 451, 2, 2 }, { 208, 3, 3 }, { 526, 4, 8 },
+                                                      { 366, 7, 127 }, { 444, 7, 100 }, { 225, 3, 3 }, { 237, 7, 90 }, { 222, 3, 5 }, { 299, 3, 4 }, { 292, 7, 84 },
+                                                      { 328, 7, 60 }, { 237 - 7, 7, 50 } };
+        const auto program = block (nl4 (sound));
+        const auto bundle = zip ({ { "Program/Bank 1/Sync    Lead   NL.nl4s", program }, { "Program/Bank 1/readme.xml", text ("<x/>") } });
+        const auto first = lib.importPresets (K::nordLead4, { save ("NL4 Banks.zip", zip ({ { "Leads/Leads.nl4sbundle", bundle } })) });
+        check (first >= 0 && lib.entries()[(size_t) first].name == "Sync Lead NL" && lib.entries()[(size_t) first].instrument == PatchLibrary::morphName
+                   && lib.indexOf ("Sync Lead NL", "Leads Bank 1") >= 0, "imports Nord Lead 4 programs from a bundle in a zip, named for it and its bank");
+        check (lib.importPresets (K::nordLead4, { save ("Alone.nl4s", program) }) >= 0 && lib.indexOf ("Alone", "Alone") >= 0, "and a program alone");
+        auto& m = c.morphLead();
+        check (lib.load (lib.indexOf ("Sync Lead NL", "Leads Bank 1"), c) && &c.instrument() == &m, "loads it");
+        check (m.param ("wave1").choiceIndex() == 0 && m.param ("wave2").choiceIndex() == 1 && m.param ("pulseWidth").get() > 0.8f && std::round (m.param ("semi2").natural()) == 12.0f
+                   && m.param ("fm").get() > 0.5f && ! m.param ("sync").isOn(), "its oscillators and FM come across");
+        check (m.param ("filterType").choiceIndex() == 2 && std::abs (m.param ("filterEnv").natural() + 75.0f) < 1.0f && m.param ("keyTrack").choiceIndex() == 3
+                   && m.param ("mode").choiceIndex() == 1 && m.param ("unison").isOn() && m.param ("transpose").natural() == 12.0f && m.param ("bendRange").natural() == 12.0f,
+               "and its filter, voices, octave and bend");
+        check (m.param ("lfoTo").choiceIndex() == 1 && m.param ("lfoShape").choiceIndex() == 0 && m.param ("lfoAmount").get() > 0.1f
+                   && m.param ("modTo").choiceIndex() == 0 && m.param ("modAmount").natural() > 50.0f, "and its LFO and mod envelope");
+        const auto r = render (c, 0.5, 1.0);
+        check (r.finite && r.rms > 0.01f && r.peak < 1.5f, "and it plays: " + juce::String (r.rms));
+        check (lib.importPresets (K::nordLead4, { save ("Other.nl4s", block ([&] { auto d = nl4 (sound); d[9] = 'x'; return d; }())) }) < 0
+                   && lib.importPresets (K::nordLead4, { save ("Short.nl4s", block ([&] { auto d = nl4 (sound); d.resize (300); return d; }())) }) < 0,
+               "a file of another kind or size is turned away");
     }
 
     // Minimoog Voyager: two oscillators an octave apart, synced, two low-pass filters, vibrato on the wheel
@@ -773,7 +819,7 @@ static void testPresetImport (const juce::File& where)
         const auto other = save ("Test Brass.syx", block ([&] { auto q = p5; q[17] = 20; return prophet (q, 0); }()));
         const auto i = lib.importPresets (K::prophet5, { other });
         check (i >= 0 && lib.entries()[(size_t) i].category == "Test Brass 2", "another file of the same name is kept apart");
-        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::synth1, K::virus, K::obxf, K::voyager, K::fm8 })
+        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::nordLead4, K::synth1, K::virus, K::obxf, K::voyager, K::fm8 })
             check (lib.importPresets (kind, { save ("nothing.bin", text ("nothing at all")) }) == -1, juce::String ("says when there is nothing for ") + preset::formatOf (kind).madeFor);
         check (lib.importPresets (K::virus, { other }) == -1 && lib.importPresets (K::nordLead, { other }) == -1, "one synth's file is not taken for another's");
         PatchLibrary again (where);
@@ -791,7 +837,8 @@ static void testPresetImport (const juce::File& where)
                                                        { K::virus, block (virus (noise (256, 128), 0)) }, { K::synth1, text (lines) },
                                                        { K::voyager, block (voyager ({ [&] { std::array<juce::uint8, 128> v {}; const auto r = noise (128, 256); std::copy (r.begin(), r.end(), v.begin()); return v; }() }, false)) },
                                                        { K::fm8, [&] { auto f = fm8(); for (int i = 0; i < 2; ++i) f[(size_t) (16 + 33 * (4 + rnd.nextInt (30)) + 1 + rnd.nextInt (32))] = (juce::uint8) rnd.nextInt (256); return block (f); }() },
-                                                       { K::nordLead3, block ([&] { Data d { 0xf0, 0x33, 0x00, 0x09, 0x20, 0x00, 0x00 }; const auto r = noise (252, 128); d.insert (d.end(), r.begin(), r.end()); d.push_back (0xf7); return d; }()) } };
+                                                       { K::nordLead3, block ([&] { Data d { 0xf0, 0x33, 0x00, 0x09, 0x20, 0x00, 0x00 }; const auto r = noise (252, 128); d.insert (d.end(), r.begin(), r.end()); d.push_back (0xf7); return d; }()) },
+                                                       { K::nordLead4, block (nl4 ({}, noise (343, 256))) } };
         for (const auto& [kind, data] : made)
         {
             const auto banks = preset::read (kind, "x", data);
@@ -831,7 +878,7 @@ static int importFrom (const juce::ArgumentList& args)
 {
     const auto id = args.getValueForOption ("--import");
     const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
-    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
+    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
     juce::Array<juce::File> files;
     for (int i = 1; i < args.size(); ++i)
         if (! args[i].isOption())

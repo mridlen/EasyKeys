@@ -180,9 +180,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   how it was* returns to the sound before the surprises; keep one you like with *Presets* or *Save*
 - Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
-  Clavia Nord Lead 2, 2X and 3 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager
+  Clavia Nord Lead 2, 2X, 3 and 4 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager
   (3-Osc Analog), Sequential Prophet-5 and Prophet-10 Rev4 (Vintage Poly), Native Instruments FM8 (FM Matrix), Yamaha DX7
-  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.fxp`
+  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.nl4s`, `.nl4sbundle`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
   instrument here doesn't have is left out. See *Importing presets* below
@@ -219,6 +219,7 @@ needed afterwards. To take a bank away, delete its file there.
 |---|---|---|
 | Clavia Nord Lead 2, 2X | Morph Lead | `.syx`, `.mid` |
 | Clavia Nord Lead 3 | Morph Lead | `.syx`, `.mid` |
+| Clavia Nord Lead 4 | Morph Lead | `.nl4s`, `.nl4sbundle` |
 | Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
 | Access Virus A, B, C, TI, TI2, Snow | Hyper Synth | `.syx`, `.mid` |
 | Minimoog Voyager | 3-Osc Analog | `.syx`, `.mid`: a bank of 128 or single presets |
@@ -232,6 +233,13 @@ A zip with any of these in it works too.
 Nord Lead 3 programs bring their knobs, switches (filter type, mono, legato, unison, glide, octave, both LFOs and the
 mod envelope) and morphs across. Clavia's manual leaves some spare bits out of its table of the switches, so the
 places used are the ones that fit 1280 real programs, as jstefani's go-nordlead3 has them too.
+
+Nord Lead 4 programs (`.nl4s`, alone, in a program bundle, or in zips of those as the downloadable banks come) bring
+both oscillators (the wavetable waves as a saw, the narrow pulses narrow), FM and sync, the filter and both envelopes,
+the mod envelope and the LFO that does most where ours can follow, mono, legato, glide, unison, octave and bend range.
+Performances (`.nl4p`), the morphs, the arpeggiator and the effects are left out. The places are from daneos's
+nlconvert notes, checked against 976 real programs; of the 1273 sounds in the downloadable banks all load, and about
+one in forty, dark bells with the filter nearly shut that open further on a Nord, comes out very quiet.
 
 Voyager presets bring their oscillators (with sync, FM and the waveform knob), both filters, both envelopes, glide,
 release and which key wins. The mod wheel's bus moves pitch and the filter, as the 3-Osc Analog's wheel does; the
