@@ -6494,6 +6494,11 @@ int main (int argc, char** argv)
         check (ok ("{\"do\": \"remove-effect\", \"position\": " + juce::String (effects + 1) + "}") && view.selectedPart().chain.numEffects() == effects, "and takes it out");
 
         check (ok (R"({"do": "add-part", "where": "left"})") && song.current().keysplit.parts().size() == 2, "adds a part");
+        {
+            auto* second = song.current().keysplit.parts()[1];
+            check (ok (R"({"do": "move-part", "part": 2, "to": 1})") && song.current().keysplit.parts()[0] == second
+                       && ! ask (R"({"do": "move-part", "to": 3})")["ok"], "moves a part, but only to a place there is");
+        }
         check (ok (R"({"do": "remove-part", "part": 1})") && song.current().keysplit.parts().size() == 1 && ! ask (R"({"do": "remove-part", "part": 1})")["ok"], "removes one, but not the last");
         check (ok (R"({"do": "add-layout"})") && song.layouts().size() == 2 && &song.current() == song.layouts()[1], "adds a layout");
         check (ok (R"({"do": "rename-layout", "name": "Chorus"})") && song.layouts()[1]->name == "Chorus", "renames it");
@@ -7698,6 +7703,166 @@ int main (int argc, char** argv)
         check (! fourth->isRange() && ! fourth->isLinked() && &fourth->chain.instrument() == &fourth->chain.organ()
                    && fourth->chain.organ().params().front()->get() == organ && fourth->param ("level").get() == 0.4f,
                "when the first one goes, the next takes over its sound");
+    }
+
+    if (section ("rearranging and copying sounds"))
+    {
+        // In the keysplit: only the order changes, and every part keeps its colour
+        Keysplit k;
+        while (k.parts().size() < 4) k.addPart();
+        for (int i = 0; i < 4; ++i)
+        {
+            auto* p = k.parts()[(size_t) i];
+            library.load (i * 5 + 1, p->chain);
+            p->soundName = "S" + juce::String (i);
+            p->setRange (i * 20, i * 20 + 19);
+        }
+        const auto names = [&] { juce::StringArray s; for (auto* p : k.parts()) s.add (p->soundName); return s.joinIntoString (" "); };
+        std::map<Part*, juce::String> before;
+        std::map<Part*, int> colours;
+        for (auto* p : k.parts()) { before[p] = p->saveState()->toString(); colours[p] = Keysplit::colourOf (k.parts(), *p); }
+        check (! k.movePart (*k.parts()[0], 0) && ! k.saveState()->toString().contains ("colour="), "putting a part where it is moves nothing, and saves as before");
+        auto* moved = k.parts()[0];
+        check (k.movePart (*moved, 2) && names() == "S1 S2 S0 S3", "a part moves to another place");
+        auto same = true, sameColours = true;
+        for (auto* p : k.parts())
+        {
+            auto now = p->saveState();
+            now->removeAttribute ("colour");
+            same = same && now->toString() == before[p];
+            sameColours = sameColours && Keysplit::colourOf (k.parts(), *p) == colours[p];
+        }
+        check (same, "nothing else about the parts changes");
+        check (sameColours, "every part keeps its colour");
+        check (k.movePart (*moved, 99) && names() == "S1 S2 S3 S0", "past the end it goes last");
+        {
+            auto* fresh = k.addPart();
+            auto unique = fresh != nullptr;
+            for (auto* p : k.parts()) unique = unique && (p == fresh || Keysplit::colourOf (k.parts(), *p) != Keysplit::colourOf (k.parts(), *fresh));
+            check (unique, "a part added after that has a colour of its own");
+            k.removePart (*fresh);
+        }
+        {
+            Keysplit copy;
+            auto sameAfter = copy.loadState (*k.saveState()) && copy.saveState()->toString() == k.saveState()->toString();
+            for (size_t i = 0; sameAfter && i < k.parts().size(); ++i)
+                sameAfter = Keysplit::colourOf (copy.parts(), *copy.parts()[i]) == Keysplit::colourOf (k.parts(), *k.parts()[i]);
+            check (sameAfter, "the order and the colours are saved and loaded");
+        }
+        {
+            // A linked sound's ranges go together, and the first still plays it
+            auto* bass = k.parts()[0];
+            auto* treble = k.addLinked (*bass);
+            check (treble != nullptr && treble->host() == bass, "a linked sound to move");
+            check (k.movePart (*treble, 3) && k.parts()[3] == bass && k.parts()[4] == treble && treble->host() == bass && ! bass->isRange(),
+                   "its ranges move together, in their order");
+            check (Keysplit::colourOf (k.parts(), *treble) == Keysplit::colourOf (k.parts(), *bass), "and still look alike");
+        }
+
+        // On the screen
+        const auto folder = temp.getChildFile ("rearranging");
+        Song song; AudioHost host (song); SongLibrary songs (folder.getChildFile ("Songs"));
+        MainView view (song, host, library, songs, nullptr);
+        view.setSize (1280, 800);
+        const auto wait = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (80); };
+        auto& split = song.current().keysplit;
+        std::function<juce::Component* (juce::Component&, const std::function<bool (juce::Component&)>&)> find
+            = [&] (juce::Component& c, const std::function<bool (juce::Component&)>& is) -> juce::Component*
+        {
+            if (is (c)) return &c;
+            for (auto* child : c.getChildren()) if (auto* f = find (*child, is)) return f;
+            return nullptr;
+        };
+        auto* tabs = dynamic_cast<PartTabs*> (find (view, [] (juce::Component& c) { return dynamic_cast<PartTabs*> (&c) != nullptr; }));
+        auto* bar = dynamic_cast<LayoutBar*> (find (view, [] (juce::Component& c) { return dynamic_cast<LayoutBar*> (&c) != nullptr; }));
+        check (tabs != nullptr && bar != nullptr, "the sound and layout bars are there");
+        if (tabs == nullptr || bar == nullptr) return failures > 0 ? 1 : 0;
+        const auto mouse = [] (juce::Component& c, juce::Point<float> at, juce::Point<float> from)
+        {
+            return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &c, &c, juce::Time(), from, juce::Time(), 1, at != from);
+        };
+        const auto drag = [&] (juce::Component& c, juce::Point<float> from, juce::Point<float> to, bool holdFirst, const std::function<bool()>& held)
+        {
+            c.mouseDown (mouse (c, from, from));
+            if (holdFirst)
+                for (int i = 0; i < 200 && ! held(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
+            c.mouseDrag (mouse (c, from + juce::Point<float> (10.0f, 0.0f), from));
+            c.mouseDrag (mouse (c, to, from));
+            c.mouseUp (mouse (c, to, from));
+            wait();
+        };
+
+        // A layer starts as a copy of the sound as it is now, effects and all
+        view.loadSound (0); wait();
+        auto& first = view.selectedPart();
+        first.setRange (36, 84);
+        first.chain.instrument().params().front()->set (0.3f);
+        if (auto* fx = first.chain.addEffect ("delay", first.chain.numEffects())) { fx->params().front()->set (0.7f); fx->enabled = false; }
+        const auto sound = first.chain.saveState()->toString();
+        auto* layer = view.addPart (PartTabs::NewPart::layer); wait();
+        check (layer != nullptr && layer != &first && layer->chain.saveState()->toString() == sound && layer->soundName == first.soundName,
+               "a new layer is a copy of the sound it is layered on, effects and all");
+        check (layer != nullptr && layer->lowKey() == 36 && layer->highKey() == 84 && ! layer->isLinked(), "on the same keys, and a sound of its own");
+        if (layer != nullptr) layer->chain.instrument().params().front()->set (0.9f);
+        check (first.chain.saveState()->toString() == sound, "changing the layer leaves the other as it was");
+        auto* left = view.addPart (PartTabs::NewPart::left); wait();
+        check (left != nullptr && left->soundCategory == "Basses", "a split still starts from a bass: " + (left == nullptr ? juce::String() : left->soundCategory));
+
+        // Dragging a sound's tab to another place, while they all fit
+        auto& row = tabs->tabRow();
+        auto parts = split.parts();
+        check (parts.size() == 3 && row.getWidth() <= tabs->getWidth(), "three sounds that fit");
+        const auto w = (float) row.getWidth() / (float) parts.size(), y = (float) row.getHeight() / 2.0f;
+        const auto colour = Keysplit::colourOf (split.parts(), *parts[0]);
+        drag (row, { w * 0.5f, y }, { w * 2.5f, y }, false, [] { return true; });
+        check (split.parts() == std::vector<Part*> { parts[1], parts[2], parts[0] }, "a sound's tab is dragged to the end");
+        check (Keysplit::colourOf (split.parts(), *parts[0]) == colour, "and keeps its colour");
+        drag (row, { w * 1.5f, y }, { w * 1.6f, y }, false, [] { return true; });
+        check (split.parts() == std::vector<Part*> { parts[1], parts[2], parts[0] }, "a small wobble moves nothing");
+
+        // With more than fit, a quick drag scrolls; held still first, it moves the tab
+        while (split.parts().size() < 16 && view.addPart (PartTabs::NewPart::layer) != nullptr) {}
+        wait();
+        parts = split.parts();
+        const auto w2 = (float) row.getWidth() / (float) parts.size();
+        check (row.getWidth() > tabs->getWidth(), "more sounds than fit");
+        drag (row, { w2 * 1.5f, y }, { w2 * 3.5f, y }, false, [] { return true; });
+        check (split.parts() == parts, "a quick drag doesn't move a tab while they scroll");
+        drag (row, { w2 * 1.5f, y }, { w2 * 3.5f, y }, true, [&] { return tabs->isCarrying(); });
+        auto expected = parts;
+        expected.erase (expected.begin() + 1);
+        expected.insert (expected.begin() + 3, parts[1]);
+        check (split.parts() == expected, "held still first, it moves");
+
+        // Deleting from a tab's menu
+        if (tabs->onRemove) tabs->onRemove (*split.parts()[2]);
+        wait();
+        check (split.parts().size() == parts.size() - 1 && std::find (split.parts().begin(), split.parts().end(), expected[2]) == split.parts().end(),
+               "a tab's menu deletes its sound");
+        check (song.saveState()->toString().contains ("colour="), "the colours are kept in the song");
+
+        // Layouts: dragging one moves it as Move left and right would, with its sounds
+        view.addLayout (false); wait();
+        view.addLayout (false); wait();
+        check (song.layouts().size() == 3, "three layouts");
+        for (int i = 0; i < 3; ++i) song.layouts()[(size_t) i]->name = juce::String::charToString ((juce::juce_wchar) ('A' + i));
+        bar->update();
+        auto* a = song.layouts()[0];
+        const auto* aSounds = a->keysplit.parts().front();
+        const auto from = bar->tabBounds (0).getCentre().toFloat();
+        const auto step = (float) (bar->tabBounds (1).getX() - bar->tabBounds (0).getX());
+        drag (*bar, from, from + juce::Point<float> (step * 2.0f, 0.0f), false, [] { return true; });
+        const auto order = [&] { juce::String s; for (auto* l : song.layouts()) s << l->name; return s; };
+        check (order() == "BCA", "a layout's tab is dragged to the end: " + order());
+        check (&song.current() == a && a->keysplit.parts().front() == aSounds, "it is still the one playing, with its sounds");
+        drag (*bar, bar->tabBounds (2).getCentre().toFloat(), bar->tabBounds (1).getCentre().toFloat(), false, [] { return true; });
+        check (order() == "BAC", "and back one place: " + order());
+        {
+            auto saved = song.saveState();
+            Song other;
+            check (other.loadState (*saved) && other.layouts().size() == 3 && other.layouts()[1]->name == "A", "the order is saved");
+        }
+        folder.deleteRecursively();
     }
 
     if (section ("arpeggiator, tempo and click"))

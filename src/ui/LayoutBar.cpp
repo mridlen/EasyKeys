@@ -66,10 +66,15 @@ void LayoutBar::setEdited (bool e)
     if (edited != e) { edited = e; repaint(); }
 }
 
-juce::Rectangle<int> LayoutBar::tab (int i) const
+int LayoutBar::tabWidth() const
 {
     const auto n = (int) song.layouts().size();
-    const auto w = juce::jmin (150, (getWidth() - firstTab - 82 - tempoWidth - 76 - 76 - 134) / n);
+    return juce::jmin (150, (getWidth() - firstTab - 82 - tempoWidth - 76 - 76 - 134) / n);
+}
+
+juce::Rectangle<int> LayoutBar::tab (int i) const
+{
+    const auto w = tabWidth();
     return juce::Rectangle<int> (firstTab + i * w, 0, w, getHeight()).withTrimmedRight (4);
 }
 
@@ -113,12 +118,35 @@ void LayoutBar::showLayoutMenu (juce::Rectangle<int> where)
 
 void LayoutBar::mouseDown (const juce::MouseEvent& e)
 {
+    drag.release();
     const auto i = tabAt (e.getPosition());
     if (i < 0) return;
     if (onSelect && song.layouts()[(size_t) i] != &song.current()) onSelect (*song.layouts()[(size_t) i]);
     // Right-click: what the Options button offers, for the layout clicked on (which is now the one played)
-    if (e.mods.isPopupMenu() && i < (int) song.layouts().size() && song.layouts()[(size_t) i] == &song.current())
-        showLayoutMenu (localAreaToGlobal (tab (i)));
+    if (e.mods.isPopupMenu())
+    {
+        if (i < (int) song.layouts().size() && song.layouts()[(size_t) i] == &song.current()) showLayoutMenu (localAreaToGlobal (tab (i)));
+        return;
+    }
+    if (i < (int) song.layouts().size()) drag.press ({ i }, (int) song.layouts().size(), (float) e.x, firstTab, tabWidth());
+}
+
+void LayoutBar::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! drag.isPressed()) return;
+    if (! drag.isCarrying() && std::abs (e.getDistanceFromDragStartX()) > 6) drag.pickUp();
+    if (! drag.isCarrying()) return;
+    drag.moveTo ((float) e.x);
+    repaint();
+}
+
+void LayoutBar::mouseUp (const juce::MouseEvent&)
+{
+    const auto moved = drag.isCarrying() && drag.place() != drag.startPlace();
+    const auto from = drag.startPlace(), to = drag.place();
+    drag.release();
+    repaint();
+    if (moved && from < (int) song.layouts().size() && onMove) onMove (*song.layouts()[(size_t) from], to);
 }
 
 void LayoutBar::mouseDoubleClick (const juce::MouseEvent& e)
@@ -128,28 +156,39 @@ void LayoutBar::mouseDoubleClick (const juce::MouseEvent& e)
 
 void LayoutBar::paint (juce::Graphics& g)
 {
-    const auto& layouts = song.layouts();
-    for (int i = 0; i < (int) layouts.size(); ++i)
-    {
-        const auto r = tab (i);
-        const auto playing = layouts[(size_t) i] == &song.current();
-        g.setColour (playing ? theme::text : theme::panel);
-        g.fillRoundedRectangle (r.toFloat(), theme::corner);
+    // While one is dragged, the others make room, and each shows the number it would have
+    const auto n = (int) song.layouts().size();
+    for (int i = 0; i < n; ++i)
+        if (! drag.carries (i)) paintTab (g, i, tab (drag.slotOf (i)), drag.slotOf (i) + 1, false);
+    for (int i = 0; i < n; ++i)
+        if (drag.carries (i)) paintTab (g, i, tab (0).withX (juce::roundToInt (drag.carriedX (i))), drag.slotOf (i) + 1, true);
+}
 
-        auto inner = r.reduced (9, 0);
-        const auto number = juce::String (i + 1);
-        g.setColour (playing ? theme::background.withAlpha (0.65f) : theme::dim);
-        g.setFont (theme::label (15.0f, true));
-        if (r.getWidth() < 60) // no room for a name
-        {
-            g.drawText (number, r, juce::Justification::centred);
-            continue;
-        }
-        g.drawText (number, inner.removeFromLeft (number.length() > 1 ? 18 : 12), juce::Justification::centredLeft);
-        g.setColour (playing ? theme::background : theme::text);
-        g.setFont (theme::body (15.5f, true));
-        g.drawText (layouts[(size_t) i]->name, inner, juce::Justification::centredLeft);
+void LayoutBar::paintTab (juce::Graphics& g, int i, juce::Rectangle<int> r, int place, bool lifted)
+{
+    const auto& layouts = song.layouts();
+    const auto playing = layouts[(size_t) i] == &song.current();
+    g.setColour (playing ? theme::text : theme::panel);
+    g.fillRoundedRectangle (r.toFloat(), theme::corner);
+    if (lifted)
+    {
+        g.setColour (theme::amber);
+        g.drawRoundedRectangle (r.toFloat().reduced (0.75f), theme::corner, 1.5f);
     }
+
+    auto inner = r.reduced (9, 0);
+    const auto number = juce::String (place);
+    g.setColour (playing ? theme::background.withAlpha (0.65f) : theme::dim);
+    g.setFont (theme::label (15.0f, true));
+    if (r.getWidth() < 60) // no room for a name
+    {
+        g.drawText (number, r, juce::Justification::centred);
+        return;
+    }
+    g.drawText (number, inner.removeFromLeft (number.length() > 1 ? 18 : 12), juce::Justification::centredLeft);
+    g.setColour (playing ? theme::background : theme::text);
+    g.setFont (theme::body (15.5f, true));
+    g.drawText (layouts[(size_t) i]->name, inner, juce::Justification::centredLeft);
 }
 
 void LayoutBar::paintOverChildren (juce::Graphics& g)

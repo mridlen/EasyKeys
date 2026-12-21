@@ -149,12 +149,17 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   them lies and another to mix them. Each has its own level,
   pan, octave, semitones, mute, solo and sustain pedal switch. A sound can be in more than one place: *Linked copy on
   the right* in a part's menu makes a part that plays the same sound over its own range, with its own level, pan and
-  octave, and a change to the sound in either is made in both (the bass and treble of one organ, without the middle)
+  octave, and a change to the sound in either is made in both (the bass and treble of one organ, without the middle).
+  *Layer on the same keys* starts the new layer as a copy of the sound it is layered on, with its effects, ready to
+  change or detune. Drag a sound's tab to put it somewhere else in the row (while there are more than fit, hold it
+  still a moment first, as a drag scrolls them); it keeps its colour. Right-click a tab, or hold a finger on it, to
+  delete that sound
 - Uses several processor cores: the sounds of a split or a layer are made side by side
 - Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
   desktops. The Audio window tells whether it does, and counts dropouts
 - Songs with up to 16 layouts, switched from the screen, with `Page Up`/`Page Down` or `1` to `9`,
-  or by MIDI program changes; held notes keep their sound
+  or by MIDI program changes; held notes keep their sound. Drag a layout's tab to put it in another place; its
+  number, and so the key and program change that pick it, go with the place
 - Set lists: the songs of a gig in order, made under *Set lists...* in the song menu, a song as often as you like.
   While one plays, *Next* and *Back* beside the song's name, or `Page Down` and `Page Up`, step through every layout,
   and after the last one on to the next song. That song is made ready while you play, so the change is immediate and

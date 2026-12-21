@@ -77,6 +77,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
         topBar.onKeyboards = [this] { KeyboardNumbers::open (host, this, [this] { saveSession(); splitView.update (part); }); };
     layouts.onSelect = [this] (Layout& l) { selectLayout (song.indexOf (l)); };
     layouts.onAction = [this] (LayoutBar::Action a) { layoutAction (a); };
+    layouts.onMove = [this] (Layout& l, int to) { song.moveLayout (l, to); layouts.update(); };
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
     layouts.onStep = [this] (int d) { stepThrough (d); };
     layouts.onTap = [this] { tapTempo(); };
@@ -105,6 +106,10 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
         keysplit().unlink (*part);
         partsChanged (*part);
     };
+    tabs.onMove = [this] (Part& p, int place)
+    {
+        if (keysplit().movePart (p, place)) partsChanged (*part);
+    };
     tabs.onToggleSplit = [this] { showSplit (screen != Screen::keysplit); };
     tabs.onToggleMixer = [this] { showScreen (screen != Screen::parts ? Screen::parts : Screen::sound); };
     splitView.onSelect = partMixer.onSelect = [this] (Part& p) { if (part != &p) select (p); };
@@ -114,7 +119,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
         if (! shown.empty() && std::find (shown.begin(), shown.end(), part) == shown.end()) select (*shown.front());
     };
     splitView.onEdit = partMixer.onEdit = [this] (Part& p) { select (p); showSplit (false); };
-    splitView.onRemove = partMixer.onRemove = [this] (Part& p)
+    splitView.onRemove = partMixer.onRemove = tabs.onRemove = [this] (Part& p)
     {
         // Later, because this arrives from a button that is about to be deleted
         juce::Component::SafePointer<MainView> self (this);
@@ -398,6 +403,8 @@ Part* MainView::addPart (PartTabs::NewPart where)
 {
     if (song.room() < 1) return nullptr;
     auto* old = part;
+    // A layer starts as a copy of the sound it is layered on, to be changed from there
+    const auto copiesSound = where == PartTabs::NewPart::layer;
     // It plays from the keyboard on show, or else from where the one it came from does
     const auto shownKeyboard = splitView.shownKeyboard();
     const auto oldIsShown = shownKeyboard == 0 || old->keyboard() == shownKeyboard;
@@ -405,14 +412,30 @@ Part* MainView::addPart (PartTabs::NewPart where)
     auto* p = where == PartTabs::NewPart::layer ? keysplit().addPart()
                                                 : keysplit().split (*old, where == PartTabs::NewPart::left);
     if (p == nullptr) return nullptr;
+    if (copiesSound)
+    {
+        // The sound as it is now, with its effects and its part's settings, but a copy of its own
+        // rather than another range of it, and not soloed
+        const auto& from = old->soundPart();
+        auto state = from.saveState();
+        state->removeAttribute ("link");
+        const auto colour = p->colour;
+        p->loadState (*state);
+        p->colour = colour;
+        p->cleanState = from.cleanState; // so it shows as changed if that one does
+        for (auto* id : { "octave", "semitones" }) p->param (id).set (old->param (id).get());
+        p->param ("solo").set (0.0f);
+    }
     if (where == PartTabs::NewPart::layer && oldIsShown) p->setRange (old->lowKey(), old->highKey());
     else if (where == PartTabs::NewPart::layer)          p->setRange (0, 127);
     for (auto* id : { "keyboard", "channel" }) p->param (id).set (old->param (id).get());
     if (shownKeyboard > 0) p->param ("keyboard").set ((float) shownKeyboard / (float) keyboards::count);
 
+    partsChanged (*p);
+    if (copiesSound) return p;
+
     // Start from something likely to suit its place; the browser is right there to change it
     const juce::String category = where == PartTabs::NewPart::layer ? "Strings" : where == PartTabs::NewPart::left ? "Basses" : "Leads";
-    partsChanged (*p);
     for (size_t i = 0; i < library.entries().size(); ++i)
         if (library.entries()[i].category == category) { loadSound ((int) i); break; }
     return p;
