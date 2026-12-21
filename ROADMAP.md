@@ -36,6 +36,24 @@ brightness and length against what FM8's settings say. The user has 11 real pres
 `~/.cache/easykeys/fm8-presets`; their packs' licences are unknown, so the tests keep building their own files.
 Same rules as before: FM Matrix's own sounds and saved songs must sound the same.
 
+### Nord Lead 4 presets in the Morph Lead
+Load Nord Lead 4 programs into the Morph Lead, where the Nord Lead 2 and 3 imports already go. In the ballpark, as
+for FM8: the same kind of sound, not an exact copy. Same rules as the other imports: the Morph Lead may grow (new
+settings at the end with neutral defaults, choice lists only appended), its own sounds and saved songs unchanged,
+and the nearest fit, said in the README, where it can't match.
+What the user downloaded (`~/Downloads/Nord_Lead_4_Sound_Banks.zip`, 2026-12-20): the factory banks (v1.2 revA) and
+artist banks (ASL, JD73, Federico Solazzo, Kristofer Ulfves, Palle Dahlstedt, Richard Devine, Ulf "Vinyl" Stenberg,
+Åke Danielson, Freemasons, Nick Jarl). Zips inside zips; in them, `.nl4sbundle` program bundles and `.nl4pbundle`
+performance bundles, each itself a zip. 976 programs in all, each a `.nl4s` file of exactly 343 bytes named after
+the sound (`Program/Bank 1/Bell          AD.nl4s`), starting `CBIN` ... `nl4s`: Nord Sound Manager's format, the
+same family as the Nord Lead 3's. Performances (four slots, each a program, with splits and layers) could come
+later, as layered parts.
+Still to find: where each setting sits in the 343 bytes. Nord doesn't publish it, and no reader like go-nordlead3
+is known for the Lead 4; search for one first, then work it out from the banks (programs whose names say what they
+are, such as "4 Osc Sync", and the Nord Lead 4 manual's list of settings). Import from the bundles and zips as they
+come, without unpacking by hand. Check the banks' terms before any file goes into the repo as test data; the
+tests can build their own.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
