@@ -12,6 +12,19 @@ How work goes in:
 
 ## Next
 
+### Duophonic Synth, in the style of the ARP Odyssey
+A new built-in synth; "Duophonic Synth" is the working name. An original instrument "in the style of", with no
+trademark in the app and no code copied from other clones. What makes it that synth:
+- Two oscillators and two-note playing: one key plays both; with two held, one oscillator takes the lowest note and
+  the other the highest. Both share one filter and one amplifier, with glide.
+- Oscillator sync, pulse width modulation, a ring modulator, and white and pink noise.
+- Sample and hold with its own small mixer, and an LFO, sent to pitch, pulse width or filter.
+- A resonant low-pass with a choice of the three filters it had over the years (one 12 dB, two 24 dB), and a
+  high-pass after it.
+- Two envelopes, ADSR and AR, which the LFO can retrigger.
+
+Sliders suit it better than knobs, as on the original. Presets as for every synth, and Surprise too.
+
 ### FM8 import: what PR #20 left out
 PR #20 brought FM8 imports nearer the ballpark (operator switches, touch, Hz offsets, both LFOs, the pitch envelope).
 Still left out: operator pan, key scaling, envelope curves and loops, Z's filter, and FM8's effects (an imported
