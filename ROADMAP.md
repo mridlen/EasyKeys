@@ -37,6 +37,57 @@ PR #23 brought the synth and Ion and Micron import. Still open:
   original), and the 16-Bit Console's LFO bends pitch and loudness for all operators alike. No import of old song or
   instrument files (such as `.sid`, `.nsf`, `.vgm`, `.tfi`).
 
+### Modelled piano
+Asked for 2026-12-22: a piano made by physical modelling, not samples, similar to Pianoteq. The sampled grand stays.
+- To model: felt hammers that get harder the harder they strike, one to three slightly detuned strings for each key
+  with their stiffness (stretched partials) and two-stage decay, a soundboard and case, dampers, and strings that ring
+  in sympathy under the sustain pedal.
+- To adjust: hammer hardness, string length, tuning and stretch, unison detune, lid, where it is heard from, pedal,
+  key-release and hammer noise. Half-pedalling and the soft and sostenuto pedals where the keyboard sends them.
+- Presets from concert grand to upright, felted and honky-tonk, and some that no real piano could be.
+- The load needs watching: many strings ring at once with the pedal down. Measure it early, with a limit on voices.
+- An original instrument: no trademark in the app, and no code or data taken from Pianoteq.
+
+### Modelled guitar and bass
+Asked for 2026-12-22: guitars and basses made by physical modelling, not samples, as fully featured as possible.
+- Steel-string and nylon acoustics, electric guitar, and fingered, picked, slapped and fretless bass.
+- Strings: where and with what they are plucked (finger, pick, thumb), stiffness, age, fret noise and buzz.
+- Pickups (single coil or humbucker, their place, tone and volume) for the electrics, a body for the acoustics.
+- Playing: hammer-ons, pull-offs, slides, bends, vibrato, palm mute, harmonics, dead notes, and strumming, with chords
+  laid out on six strings as a hand could play them. Needs a way to reach these from a keyboard: touch, overlapping
+  notes, the wheel, pressure or key switches.
+- An amplifier and cabinet would make the electrics complete; perhaps as an effect, so that any sound can use it.
+- The strings, and the body's resonances, could share code with the modelled piano, so build the two with that in mind.
+
+### README cleanup
+Asked for 2026-12-22: organise `README.md`. *What works* is one list of over two hundred lines, mixing instruments,
+effects and everything else.
+- An **Instruments** section, grouped as in the app's menu (synthesizers, chiptune synthesizers, samplers, organs and
+  keys, plugins), and an **Effects** section with an entry for each effect.
+- The other features divided by subject, such as: playing (arpeggiator, tempo, MIDI clock), keyboards and MIDI learn,
+  keysplits and layouts, songs and set lists, audio inputs and backing tracks, recording, sounds and presets.
+- A short summary and table of contents at the top. Move and tidy what's there; don't lose facts.
+
+### Tape effect
+Asked for 2026-12-22: tape distortion, as its own effect or as a model of the Distortion, whichever makes sense.
+Decided: its own effect, **Tape**. The Distortion's models are fixed curves, each sample shaped by itself, while tape
+remembers what came before (hysteresis) and also changes the pitch and the tone, with controls the others don't need.
+- Input drive, bias, tape speed (with its low bump and loss of highs), wow and flutter, hiss (off to begin with),
+  level and mix.
+- Presets from gentle glue to a worn-out cassette. Oversampled, as saturation makes harsh aliases otherwise.
+
+### Speaking and singing synthesizer
+Asked for 2026-12-22: computer vocals of the old school, not AI: type a word, and it is pronounced phonetically, spoken
+or sung. "Or something along those lines", so the design is open.
+- Suggested: a formant synthesizer in the manner of the 1980s speech programs. Rules turn English spelling into
+  phonemes, which can be corrected by hand where the rules get a word wrong.
+- The keys give the pitch. Each key says the next syllable or the whole text (a choice), and a held key holds the
+  vowel. A Speak mode uses its own intonation instead.
+- Voice size (child to giant), breath, robot-flat to natural pitch, speed, vibrato and glide; one voice or a choir.
+- The words are saved with the sound, and presets come with words of their own.
+- Check licences before using any code or rules: SAM's reverse-engineered source has no clear licence; eSpeak NG is
+  GPL-3-or-later. Credit whatever is used.
+
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
 track is added once, after everything else, and a test plays a burst through a song with a delay and a reverb and
