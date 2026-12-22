@@ -5760,7 +5760,7 @@ int main (int argc, char** argv)
             if (byPlaying != nullptr)
             {
                 byPlaying->triggerClick();
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                check (waitFor ([&] { return byPlaying->getButtonText() != "Set by playing"; }), "it asks for the first"); // however slow the computer is
                 host.heardFrom ("Kurzweil PC3 MIDI 1", juce::MidiMessage::noteOff (1, 40)); // only a key going down counts
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
                 check (host.numberOf ("KeyStudio MIDI 1") == 1, "not by letting go of one");
