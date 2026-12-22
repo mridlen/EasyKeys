@@ -39,6 +39,35 @@ on More, away from its range and wave on Sound. Wanted:
 Knobs stay full size (the panel tests check it) and easy to touch; the graphs can shrink or go to make room.
 Only the layout changes: the same controls and ids, so sounds, presets and saved songs stay as they are.
 
+### Atomic Galaxy: one synth in the style of the Alesis Ion, Micron and Andromeda, with import
+One new built-in synth that covers all three and loads their presets "in the ballpark". "Atomic Galaxy" is the
+suggested name (the user's ideas were "Atomic Synth" and "Spiral Galaxy Engine"). An original instrument, with no
+trademark in the app and no code copied.
+- **One engine is realistic.** The Ion and Micron share theirs: three oscillators with waves that bend continuously,
+  sync, FM and a ring modulator; two filters, each one of 17 types (low, band and high-pass of several
+  characters, comb, vocal, phase warp); three envelopes, two LFOs, sample and hold, a tracking generator and 12
+  modulation routes. The Andromeda (two oscillators with subs, two filters, three LFOs) mostly fits inside that, but
+  adds much longer envelopes (delay, two decays, two releases, loops, a choice of curves) and more modulation.
+- **Import**, in this order:
+  1. Ion and Micron: one program format, `Q01SYNTH` sysex. Alesis's own decoder script (2004, "a sysex specification
+     in program form") names every parameter. It is all rights reserved: read it for the layout, don't copy it.
+  2. Andromeda: Alesis's "A6 MIDI Sysex Specification" (5/23/02) gives the program byte by byte.
+
+  Try both on real banks, not just the documents. Leave out what isn't trusted, as for the Nord Lead 3.
+- **Effects** aren't part of the synth. An imported sound could bring EasyKeys effects with it where they match;
+  otherwise it comes in dry.
+- The Andromeda's sequencer and arpeggiator, and the Micron's patterns and rhythms, are left out at first.
+- Large: the engine and its own sounds first, then Ion and Micron import, then Andromeda, each a pull request.
+
+### Vocoder as an effect
+Today's Vocoder is an instrument with one simple sound of its own. Wanted: a vocoder effect for any sound's chain, so
+that any synth, organ or plugin can do the singing.
+- The sound in the chain is what sings; the words come from one of the song's audio inputs, muted or not, as now.
+  Later, maybe from another sound or the backing track.
+- The same controls (bands, smoothness, voice shift, consonants) plus Mix, and more bands: the Ion has 40.
+- Share the band code with the Vocoder instrument, which stays and sounds the same.
+- It also stands in for the Ion and Micron's vocoder, so it doesn't have to wait for Atomic Galaxy.
+
 ### FM8 import: what PR #20 left out
 PR #20 brought FM8 imports nearer the ballpark (operator switches, touch, Hz offsets, both LFOs, the pitch envelope).
 Still left out: operator pan, key scaling, envelope curves and loops, Z's filter, and FM8's effects (an imported
