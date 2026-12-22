@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Module.h"
+#include <optional>
 
 namespace ek
 {
@@ -9,7 +10,7 @@ namespace ek
     every detail: what one of our instruments cannot do is left out or done in the nearest way there is. */
 namespace preset
 {
-    enum class Kind { dx7, prophet5, nordLead, synth1, virus, obxf, nordLead3, voyager, fm8, nordLead4, micron }; // new ones at the end: banks are kept by their number too
+    enum class Kind { dx7, prophet5, nordLead, synth1, virus, obxf, nordLead3, voyager, fm8, nordLead4, micron, nordLead4Set }; // new ones at the end: banks are kept by their number too
 
     struct Format
     {
@@ -40,6 +41,24 @@ namespace preset
 
     /** The settings for the instrument that plays it. Not for DX7 and OB sounds, which are loaded as they are. */
     Module::Settings settingsOf (Kind, const juce::MemoryBlock&);
+
+    /** The effects that a sound has of its own, in their order. Nothing for sounds that don't bring any information about them. */
+    struct Effect
+    {
+        const char* id; // one of ours
+        Module::Settings settings;
+    };
+    std::optional<std::vector<Effect>> effectsOf (Kind, const juce::MemoryBlock&);
+
+    /** Some are several sounds at once, layered or side by side on the keyboard: a keysplit of ours. */
+    bool isKeysplit (Kind);
+    struct Place
+    {
+        juce::String name; // as its players know it
+        Module::Settings settings;
+        int low, high;
+    };
+    std::vector<Place> partsOf (Kind, const juce::MemoryBlock&); // empty if it cannot be read
 
     /** How a bank is kept, and how it is read again: all of it, or only what is in it. */
     juce::MemoryBlock pack (const std::vector<Sound>&);
