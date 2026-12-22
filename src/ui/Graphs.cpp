@@ -221,15 +221,16 @@ void GraphView::paintMatrix (juce::Graphics& g)
         const auto r = cellArea (i);
         const auto heard = graph.heardColumn && i % columns == columns - 1, itself = graph.heardColumn && ! heard && i % columns == i / columns;
         const auto colour = heard ? theme::text : accent;
-        const auto v = p->get();
+        const auto bothWays = p->spec.bipolar; // from -100% to 100%, with nothing in the middle
+        const auto signedValue = bothWays ? 2.0f * p->get() - 1.0f : p->get(), v = std::abs (signedValue);
         g.setColour (theme::raised);
         g.fillRoundedRectangle (r, 4.0f);
-        if (v > 0.0f)
+        if (bothWays ? v >= 0.005f : v > 0.0f)
         {
-            g.setColour (colour.withAlpha (0.18f + 0.7f * v));
+            g.setColour ((signedValue < 0.0f ? colour.withRotatedHue (0.5f) : colour).withAlpha (0.18f + 0.7f * v));
             g.fillRoundedRectangle (r, 4.0f);
             g.setColour (v > 0.55f ? theme::background : theme::text);
-            g.drawText (juce::String (juce::roundToInt (v * 100.0f)), r, juce::Justification::centred);
+            g.drawText (juce::String (juce::roundToInt (signedValue * 100.0f)), r, juce::Justification::centred);
         }
         if (i == handle || itself)
         {
@@ -342,7 +343,8 @@ void GraphView::mouseUp (const juce::MouseEvent& e)
     {
         auto& p = module.param (graph.cells[handle]);
         const auto heard = graph.heardColumn && handle % juce::jmax (1, graph.columnNames.size()) == graph.columnNames.size() - 1;
-        p.set (p.get() > 0.0f ? 0.0f : heard ? 1.0f : 0.3f);
+        if (p.spec.bipolar) p.set (std::abs (p.get() - 0.5f) >= 0.0025f ? 0.5f : 0.65f);
+        else                p.set (p.get() > 0.0f ? 0.0f : heard ? 1.0f : 0.3f);
     }
     if (graph.springsBack) for (auto* p : dragged()) p->reset();
     for (auto* p : dragged()) p->endChangeGesture();

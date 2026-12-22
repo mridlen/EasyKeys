@@ -22,14 +22,20 @@ PR #23 brought the synth and Ion and Micron import. Still open:
 - Of the Micron's programs, 32 come out nearly silent (4 need an audio input) and 13 loud with four-note chords.
 - The Micron's effects could bring EasyKeys effects with them.
 
-### FM8 and Nord Lead 4 imports: what PR #24 leaves
-PR #24 brings FM8's operator places, key scaling, envelope curves and effects, and the Nord's morphs and performances.
-What is left after it:
+### FM8 and Nord Lead 4 imports: what PR #24 left
 - FM8: its noise operator (X), which the FM Matrix has nothing for (sounds made only of noise are silent); the loops
   inside envelopes (where they start and end in the file isn't known); cabinet and talk wah; its waves, which are still
   best guesses. The FM Matrix's own sounds and saved songs must sound the same.
 - Nord Lead 4: the impulse morph buttons, the arpeggiator and the effects. 22 of 1273 programs can hardly be heard
   even with the wheel up.
+
+### Binaural Poly and the chiptune synthesizers: what PR #25 leaves
+- Their sounds were set by measured levels, not by ear: listen through them, and say which to change.
+- **Binaural Poly**: the Super Gemini's two layers, sequencer, arpeggiator and delay are left to EasyKeys' own layers,
+  arpeggiator and effects. The player's own waves can't be loaded as its digital waves.
+- **The chips**: ornaments have eight steps at most. The 8-Bit Console has no recorded samples (the fifth channel of the
+  original), and the 16-Bit Console's LFO bends pitch and loudness for all operators alike. No import of old song or
+  instrument files (such as `.sid`, `.nsf`, `.vgm`, `.tfi`).
 
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
@@ -54,6 +60,12 @@ sound file before touching it.
 
 ## Done
 
+- **PR #25**: the Binaural Poly, in the style of the UDO Super Gemini, with 25 sounds; a new menu group, Chiptune
+  synthesizers, with the 8-Bit Computer (SID), the 8-Bit Console (NES) and the 16-Bit Console (Genesis), 71 sounds
+  between them, all with ornaments; the menus in alphabetical order: instruments and their groups, downloads, effects
+  and imports.
+- **PR #24**: FM8's operator places, key scaling, envelope curves and effects, and the Nord Lead 4's morphs and
+  performances, in their imports.
 - **PR #23**: the 3-Osc Analog on one panel, oscillators line by line; the vocoder as an effect for any sound; the
   Duophonic Synth, in the style of the ARP Odyssey, with 25 sounds; Atomic Galaxy, in the style of the Ion and Micron,
   with import of their programs; instrument tests that can each be run on their own.

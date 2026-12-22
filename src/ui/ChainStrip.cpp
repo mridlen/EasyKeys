@@ -197,9 +197,12 @@ static constexpr int pluginItem = 99;
 static juce::PopupMenu effectMenu (int firstId)
 {
     juce::PopupMenu m;
-    for (const auto& t : Chain::effectTypes()) m.addItem (firstId++, t.name);
+    std::vector<std::pair<juce::String, int>> byName; // the numbers stay those of the list, in whatever order they are shown
+    for (const auto& t : Chain::effectTypes()) byName.emplace_back (t.name, firstId + (int) byName.size());
+    std::sort (byName.begin(), byName.end(), [] (const auto& a, const auto& b) { return a.first.compareNatural (b.first) < 0; });
+    for (const auto& [name, id] : byName) m.addItem (id, name);
     m.addSeparator();
-    m.addItem (firstId - (int) Chain::effectTypes().size() + pluginItem, "Plugins...");
+    m.addItem (firstId + pluginItem, "Plugins...");
     return m;
 }
 

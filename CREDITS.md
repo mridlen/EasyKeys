@@ -29,6 +29,15 @@ whose squelch, slide and accent became acid house.
 
 **Duophonic Synth** and its sounds were made for EasyKeys, after the small two-note performance synths of the 1970s.
 
+**Binaural Poly** and its sounds were made for EasyKeys, after UDO Audio's Super Gemini and Super 6. What each control
+does is from UDO's own manual; the sound is in their neighbourhood and not a copy, and none of their code or sounds is here.
+Its digital waves are the Wavetable Synth's.
+
+**8-Bit Computer**, **8-Bit Console**, **16-Bit Console** and their sounds were made for EasyKeys, after the sound chips
+of the Commodore 64 (the SID, MOS 6581 and 8580, designed by Bob Yannes), the Nintendo Entertainment System (Ricoh 2A03)
+and the Sega Genesis or Mega Drive (Yamaha YM2612 and Texas Instruments SN76489). They were written from what is publicly
+known of how the chips work. No code from an emulator, and no sound or tune from a game, is here.
+
 **Atomic Galaxy** and its sounds were made for EasyKeys, after the Alesis Ion and Micron, so that their presets can be
 imported. What each setting does is from Alesis's Micron reference manual. Where each is in a preset is from the
 ion_program_decoder script kept with micronux (https://github.com/bergamote/micronux, copyright 2004 Alesis), used for

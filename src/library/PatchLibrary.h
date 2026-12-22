@@ -42,11 +42,15 @@ public:
         int pin = -1;      // factory, played by the Pin Synth
         int atomic = -1;      // factory, played by the Atomic Galaxy
         int duo = -1;      // factory, played by the Duophonic Synth
+        int binaural = -1; // factory, played by the Binaural Poly
+        int computerChip = -1; // factory, played by the 8-Bit Computer
+        int console8 = -1; // factory, played by the 8-Bit Console
+        int console16 = -1; // factory, played by the 16-Bit Console
         int player = -1;     // factory, for the player's own recordings
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
         bool isPreset = false; // the player's own, of one instrument only: file holds it
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && atomic < 0 && duo < 0 && player < 0 && plugin.isEmpty(); }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && atomic < 0 && duo < 0 && binaural < 0 && computerChip < 0 && console8 < 0 && console16 < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -58,11 +62,11 @@ public:
     juce::StringArray categories() const;
     int indexOf (const juce::String& name, const juce::String& category) const;
 
-    /** Everything that can be played, in the order to offer it. */
+    /** Everything that can be played, in the order to offer it: group by group, by name within each. */
     const juce::StringArray& instruments() const noexcept { return instrumentNames; }
-    /** Which of these the menu puts it under: "Synthesizers", "Samplers", "Organs and keys" or "Plugins". */
+    /** Which of these the menu puts it under: one of groups(). */
     juce::String groupOf (const juce::String& instrument) const;
-    static juce::StringArray groups() { return { "Synthesizers", "Samplers", "Organs and keys", pluginCategory }; }
+    static juce::StringArray groups() { return { "Chiptune synthesizers", "Organs and keys", pluginCategory, "Samplers", "Synthesizers" }; } // by name
     bool isPlugin (const juce::String& instrument) const { return pluginNames.contains (instrument); }
     int indexOfPlugin (const juce::PluginDescription&) const; // its entry, -1 if it isn't there
     int defaultSound (const juce::String& instrument) const; // an index, or -1
@@ -97,6 +101,10 @@ public:
     static constexpr const char* pinName = "Pin Synth";
     static constexpr const char* atomicName = "Atomic Galaxy";
     static constexpr const char* duoName = "Duophonic Synth";
+    static constexpr const char* binauralName = "Binaural Poly";
+    static constexpr const char* computerChipName = "8-Bit Computer";
+    static constexpr const char* console8Name = "8-Bit Console";
+    static constexpr const char* console16Name = "16-Bit Console";
     static constexpr const char* pipeName = "Pipe Organ";
     static constexpr const char* playerName = "Sample Player";
     static constexpr const char* pluginCategory = "Plugins";

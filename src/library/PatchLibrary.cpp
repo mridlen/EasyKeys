@@ -26,6 +26,10 @@
 #include "../instruments/PinSynthModule.h"
 #include "../instruments/AtomicModule.h"
 #include "../instruments/DuoSynthModule.h"
+#include "../instruments/BinauralModule.h"
+#include "../instruments/ComputerChipModule.h"
+#include "../instruments/Console8Module.h"
+#include "../instruments/Console16Module.h"
 #include "../instruments/PipeOrganModule.h"
 
 namespace ek
@@ -110,6 +114,10 @@ juce::String PatchLibrary::instrumentOf (const juce::XmlElement& module)
         if (m->getStringAttribute ("id") == "pin") return PatchLibrary::pinName;
         if (m->getStringAttribute ("id") == "atomic") return PatchLibrary::atomicName;
         if (m->getStringAttribute ("id") == "duo") return PatchLibrary::duoName;
+        if (m->getStringAttribute ("id") == "binaural") return PatchLibrary::binauralName;
+        if (m->getStringAttribute ("id") == "computer8") return PatchLibrary::computerChipName;
+        if (m->getStringAttribute ("id") == "console8") return PatchLibrary::console8Name;
+        if (m->getStringAttribute ("id") == "console16") return PatchLibrary::console16Name;
         if (m->getStringAttribute ("id") == "pipe") return PatchLibrary::pipeName;
         if (m->getStringAttribute ("id") == "plugin")  return m->getStringAttribute ("plugin");
         if (m->getStringAttribute ("id") == "player")  return PatchLibrary::playerName;
@@ -272,6 +280,34 @@ void PatchLibrary::rescan()
         e.duo = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < binauralSounds().size(); ++i)
+    {
+        Entry e { binauralSounds()[i].name, binauralSounds()[i].category };
+        e.instrument = binauralName;
+        e.binaural = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < computerChipSounds().size(); ++i)
+    {
+        Entry e { computerChipSounds()[i].name, computerChipSounds()[i].category };
+        e.instrument = computerChipName;
+        e.computerChip = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < console8Sounds().size(); ++i)
+    {
+        Entry e { console8Sounds()[i].name, console8Sounds()[i].category };
+        e.instrument = console8Name;
+        e.console8 = (int) i;
+        list.push_back (std::move (e));
+    }
+    for (size_t i = 0; i < console16Sounds().size(); ++i)
+    {
+        Entry e { console16Sounds()[i].name, console16Sounds()[i].category };
+        e.instrument = console16Name;
+        e.console16 = (int) i;
+        list.push_back (std::move (e));
+    }
     for (size_t i = 0; i < atomicSounds().size(); ++i)
     {
         Entry e { atomicSounds()[i].name, atomicSounds()[i].category };
@@ -338,7 +374,6 @@ void PatchLibrary::rescan()
 
     instrumentNames.clear();
     pluginNames.clear();
-    // In the order of the menu's groups
     instrumentNames.add (synthName);
     instrumentNames.add (ladderName);
     instrumentNames.add (polyName);
@@ -353,6 +388,10 @@ void PatchLibrary::rescan()
     instrumentNames.add (bassLineName);
     instrumentNames.add (monoName);
     instrumentNames.add (duoName);
+    instrumentNames.add (binauralName);
+    instrumentNames.add (computerChipName);
+    instrumentNames.add (console8Name);
+    instrumentNames.add (console16Name);
     instrumentNames.add (fmName);
     instrumentNames.add (fmMatrixName);
     instrumentNames.add (vocoderName);
@@ -372,6 +411,18 @@ void PatchLibrary::rescan()
         instrumentNames.add (e.name);
         pluginNames.add (e.name);
         list.push_back (std::move (e));
+    }
+
+    // As the menu has them: group by group, and by name within each, so that they are easy to find
+    {
+        std::vector<std::pair<int, juce::String>> sorted;
+        for (const auto& name : instrumentNames) sorted.emplace_back (groups().indexOf (groupOf (name)), name);
+        std::stable_sort (sorted.begin(), sorted.end(), [] (const auto& a, const auto& b)
+        {
+            return a.first != b.first ? a.first < b.first : a.second.compareNatural (b.second) < 0;
+        });
+        instrumentNames.clear();
+        for (const auto& s : sorted) instrumentNames.add (s.second);
     }
 
     std::stable_sort (list.begin(), list.end(), [] (const Entry& a, const Entry& b)
@@ -404,7 +455,7 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0 || e.fmMatrix == 0 || e.grand == 0 || e.morph == 0 || e.hyper == 0 || e.patch == 0 || e.pin == 0 || e.atomic == 0 || e.duo == 0 || e.pipe == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0 || e.fmMatrix == 0 || e.grand == 0 || e.morph == 0 || e.hyper == 0 || e.patch == 0 || e.pin == 0 || e.atomic == 0 || e.duo == 0 || e.binaural == 0 || e.computerChip == 0 || e.console8 == 0 || e.console16 == 0 || e.pipe == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
 }
 
@@ -412,6 +463,7 @@ juce::String PatchLibrary::groupOf (const juce::String& instrument) const
 {
     if (pluginNames.contains (instrument)) return pluginCategory;
     if (instrument == organName || instrument == pipeName || instrument == clavName) return "Organs and keys";
+    if (instrument == computerChipName || instrument == console8Name || instrument == console16Name) return "Chiptune synthesizers";
     if (instrument == playerName || std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.sampled >= 0 && e.instrument == instrument; }))
         return "Samplers";
     return "Synthesizers";
@@ -609,6 +661,42 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         auto& m = chain.duoSynth();
         m.apply (duoSynthSounds()[(size_t) e.duo].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.binaural >= 0)
+    {
+        auto& m = chain.binaural();
+        m.apply (binauralSounds()[(size_t) e.binaural].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.computerChip >= 0)
+    {
+        auto& m = chain.computerChip();
+        m.apply (computerChipSounds()[(size_t) e.computerChip].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.console8 >= 0)
+    {
+        auto& m = chain.console8();
+        m.apply (console8Sounds()[(size_t) e.console8].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.console16 >= 0)
+    {
+        auto& m = chain.console16();
+        m.apply (console16Sounds()[(size_t) e.console16].settings);
         m.enabled = true;
         chain.use (m);
         return true;

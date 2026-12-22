@@ -1488,8 +1488,10 @@ void MainView::chooseWhatToImport()
 {
     juce::PopupMenu menu;
     menu.addSectionHeader ("Which synth were they made for?");
-    for (const auto& f : preset::formats())
-        menu.addItem (1 + (int) f.kind, juce::String (f.madeFor) + "  (for " + f.instrument + ")");
+    std::vector<std::pair<juce::String, int>> byName;
+    for (const auto& f : preset::formats()) byName.emplace_back (juce::String (f.madeFor) + "  (for " + f.instrument + ")", 1 + (int) f.kind);
+    std::sort (byName.begin(), byName.end(), [] (const auto& a, const auto& b) { return a.first.compareNatural (b.first) < 0; });
+    for (const auto& [name, id] : byName) menu.addItem (id, name);
     juce::Component::SafePointer<MainView> self (this);
     const auto where = browser.localAreaToGlobal (browser.getLocalBounds().removeFromTop (44));
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (browser).withTargetScreenArea (where), [self] (int r)
