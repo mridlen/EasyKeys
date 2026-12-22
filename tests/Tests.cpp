@@ -47,6 +47,7 @@
 #include "instruments/PatchSynthModule.h"
 #include "instruments/PinSynthModule.h"
 #include "instruments/DuoSynthModule.h"
+#include "instruments/AtomicModule.h"
 #include "app/ControlServer.h"
 #if ! JUCE_WINDOWS
  #include <sys/stat.h>
@@ -520,11 +521,31 @@ static bool fits (Module& m, const Module::Settings& settings)
     return true;
 }
 
+/** An Ion or Micron program as it is sent: eight bytes for every seven, the first with the others' top bits. */
+static std::vector<juce::uint8> micron (std::vector<juce::uint8> program, const char* tag = "Q01SYNTH")
+{
+    std::vector<juce::uint8> m { 0xf0, 0x00, 0x00, 0x0e, 0x22, 0x01, 0x04, 0x00, 0x00 }, header (56, 0);
+    std::copy (tag, tag + 8, header.begin());
+    for (const auto* part : { &header, &program })
+        for (size_t i = 0; i < part->size(); i += 7)
+        {
+            const auto at = m.size();
+            m.push_back (0);
+            for (size_t k = 0; k < 7 && i + k < part->size(); ++k)
+            {
+                m[at] = (juce::uint8) (m[at] | ((*part)[i + k] >> 7) << (6 - k));
+                m.push_back ((*part)[i + k] & 127);
+            }
+        }
+    m.push_back (0xf7);
+    return m;
+}
+
 static Module* playerOf (Chain& c, preset::Kind kind)
 {
     using K = preset::Kind;
     return kind == K::nordLead || kind == K::nordLead3 || kind == K::nordLead4 || kind == K::synth1 ? (Module*) &c.morphLead() : kind == K::virus ? (Module*) &c.hyperSynth() : kind == K::prophet5 ? (Module*) &c.vintagePoly()
-         : kind == K::voyager ? (Module*) &c.ladder() : kind == K::fm8 ? (Module*) &c.fmMatrix() : nullptr;
+         : kind == K::micron ? (Module*) &c.atomic() : kind == K::voyager ? (Module*) &c.ladder() : kind == K::fm8 ? (Module*) &c.fmMatrix() : nullptr;
 }
 
 static void testPresetImport (const juce::File& where)
@@ -818,10 +839,35 @@ static void testPresetImport (const juce::File& where)
     }
 
     {
+        {
+            // A Micron program: a hard synced pulse, a filter that its envelope closes, and the wheel on the pitch
+            Data p (315, 0);
+            const char title[] = "Sync Test";
+            std::copy (title, title + 9, p.begin());
+            const auto put = [&p] (int at, int count, int value) { for (int b = 0; b < count; ++b) { auto& x = p[(size_t) (at / 8)]; const auto bit = (at % 8) + b; x = (juce::uint8) ((x & ~(1 << bit)) | ((value >> b) & 1) << bit); } };
+            const auto putWord = [&p] (int at, int value) { p[(size_t) (at / 8)] = (juce::uint8) value; p[(size_t) (at / 8 - 1)] = (juce::uint8) (value >> 8); };
+            put (284, 2, 2); put (248, 8, -40); put (296, 3, 4); put (300, 4, 14); putWord (216, -125); put (280, 1, 1); put (368, 8, 100); put (408, 8, 50);
+            put (608, 5, 3); putWord (512, 1023); putWord (528, 512); put (552, 8, -30); putWord (576, 150); put (664, 8, 100); put (784, 8, 50); put (456, 7, 100); put (463, 1, 1); put (128, 7, 40); // the noise colour and the glide switch share bytes with these
+            put (888, 8, 100); putWord (920, 256); put (896, 8, -100); put (840, 8, 255); put (1032, 2, 3); put (1040, 2, 1);
+            put (120, 1, 1); put (121, 1, 1); put (135, 1, 1); put (1200, 1, 1); put (1210, 1, 0); put (1224, 5, 9);
+            put (1336, 8, 4); put (1432, 8, 3); putWord (1536, 200); putWord (1728, -100); put (1344, 8, 12); put (1440, 8, 79); putWord (1552, 1000);
+            put (1352, 8, 10); put (1448, 8, 49); putWord (1568, 200);
+            put (1168, 8, 27); put (1912, 8, 27); put (1920, 1, 1); for (int k = -16; k <= 16; ++k) put (2056 + 8 * k, 8, k * 6);
+            auto message = micron (p);
+            const auto rhythm = micron (p, "Q01RHYTH");
+            message.insert (message.end(), rhythm.begin(), rhythm.end());
+            const auto at = lib.importPresets (K::micron, { save ("Micron.syx", block (message)) });
+            check (at >= 0 && lib.entries()[(size_t) at].name == "Sync Test" && lib.entries()[(size_t) at].instrument == PatchLibrary::atomicName && lib.load (at, c) && &c.instrument() == &c.atomic(), "a Micron program, and not the rhythm beside it");
+            const std::pair<const char*, float> wanted[] { { "wave2", 2 }, { "shape2", -40 }, { "octave2", 4 }, { "semi2", 7 }, { "fine2", -12.5f }, { "sync", 2 }, { "level2", 1 }, { "balance2", 1 }, { "filter1", 3 }, { "cutoff1", 20000 },
+                { "cutoff2", 634.6f }, { "envelope1", -30 }, { "keys1", 150 }, { "volume", -9.12f }, { "noise", 1 }, { "noiseColour", 1 }, { "unisonDetune", 0.4f }, { "sustain1", 100 }, { "fade1", 31000 }, { "sustain2", -100 }, { "attack1", 30000 }, { "loop1", 3 }, { "loop2", 1 }, { "mode", 0 }, { "unison", 0 },
+                { "glideWhen", 0 }, { "follow1", 0 }, { "follow2", 11 }, { "from1", AtomicModule::sWheel }, { "to1", AtomicModule::dPitch2 }, { "amount1", 20 }, { "offset1", -10 }, { "from2", AtomicModule::sLfo1 }, { "to2", AtomicModule::dPitchFine },
+                { "amount2", 100 }, { "from3", AtomicModule::sEnv2 }, { "to3", AtomicModule::dVolume }, { "amount3", 40 }, { "holdFrom", AtomicModule::sRandom }, { "curveFrom", AtomicModule::sHold }, { "curve0", -96 }, { "curve4", 0 }, { "curve6", 48 } };
+            for (const auto& [id, value] : wanted) check (std::abs (c.atomic().param (id).natural() - value) < 0.01f * std::abs (value) + 0.02f, juce::String ("Micron ") + id + ": " + juce::String (c.atomic().param (id).natural()));
+        }
         const auto other = save ("Test Brass.syx", block ([&] { auto q = p5; q[17] = 20; return prophet (q, 0); }()));
         const auto i = lib.importPresets (K::prophet5, { other });
         check (i >= 0 && lib.entries()[(size_t) i].category == "Test Brass 2", "another file of the same name is kept apart");
-        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::nordLead4, K::synth1, K::virus, K::obxf, K::voyager, K::fm8 })
+        for (const auto kind : { K::dx7, K::prophet5, K::nordLead, K::nordLead3, K::nordLead4, K::synth1, K::virus, K::obxf, K::voyager, K::fm8, K::micron })
             check (lib.importPresets (kind, { save ("nothing.bin", text ("nothing at all")) }) == -1, juce::String ("says when there is nothing for ") + preset::formatOf (kind).madeFor);
         check (lib.importPresets (K::virus, { other }) == -1 && lib.importPresets (K::nordLead, { other }) == -1, "one synth's file is not taken for another's");
         PatchLibrary again (where);
@@ -840,7 +886,8 @@ static void testPresetImport (const juce::File& where)
                                                        { K::voyager, block (voyager ({ [&] { std::array<juce::uint8, 128> v {}; const auto r = noise (128, 256); std::copy (r.begin(), r.end(), v.begin()); return v; }() }, false)) },
                                                        { K::fm8, [&] { auto f = fm8(); for (int i = 0; i < 2; ++i) f[(size_t) (16 + 33 * (4 + rnd.nextInt (30)) + 1 + rnd.nextInt (32))] = (juce::uint8) rnd.nextInt (256); return block (f); }() },
                                                        { K::nordLead3, block ([&] { Data d { 0xf0, 0x33, 0x00, 0x09, 0x20, 0x00, 0x00 }; const auto r = noise (252, 128); d.insert (d.end(), r.begin(), r.end()); d.push_back (0xf7); return d; }()) },
-                                                       { K::nordLead4, block (nl4 ({}, noise (343, 256))) } };
+                                                       { K::nordLead4, block (nl4 ({}, noise (343, 256))) },
+                                                       { K::micron, block (micron (noise (315, 256))) } };
         for (const auto& [kind, data] : made)
         {
             const auto banks = preset::read (kind, "x", data);
@@ -880,7 +927,7 @@ static int importFrom (const juce::ArgumentList& args)
 {
     const auto id = args.getValueForOption ("--import");
     const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
-    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
+    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, synth1, virus, micron, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
     juce::Array<juce::File> files;
     for (int i = 1; i < args.size(); ++i)
         if (! args[i].isOption())
@@ -958,7 +1005,7 @@ int main (int argc, char** argv)
     if (args.containsOption ("--list-settings"))
     {
         Chain c;
-        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo" })
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo", "atomic" })
             if (auto* m = c.instrumentWithId (id))
             for (auto* p : m->params())
                 std::cout << m->info.id << "\t" << p->spec.id << "\t" << p->spec.name << "\t" << (int) p->spec.kind << "\t"
@@ -1084,7 +1131,7 @@ int main (int argc, char** argv)
         EASYKEYS_COST (ObxfModule) EASYKEYS_COST (FmModule) EASYKEYS_COST (OrganModule) EASYKEYS_COST (LadderModule) EASYKEYS_COST (ClavModule)
         EASYKEYS_COST (SupersawModule) EASYKEYS_COST (BassLineModule) EASYKEYS_COST (MonoSynthModule) EASYKEYS_COST (VintagePolyModule)
         EASYKEYS_COST (FmMatrixModule) EASYKEYS_COST (GrandPolyModule) EASYKEYS_COST (MorphLeadModule) EASYKEYS_COST (HyperSynthModule)
-        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PinSynthModule) EASYKEYS_COST (DuoSynthModule) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
+        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PinSynthModule) EASYKEYS_COST (DuoSynthModule) EASYKEYS_COST (AtomicModule) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
         EASYKEYS_COST (SamplerModule) EASYKEYS_COST (PlayerModule) EASYKEYS_COST (Arpeggiator)
         cost ("PluginModule", [] { return std::make_unique<PluginModule>(); });
         cost ("drive", [] { return std::unique_ptr<juce::AudioProcessor> (createDrive().release()); });
@@ -1519,6 +1566,7 @@ int main (int argc, char** argv)
         for (int p = 0; p < 4; ++p) { view.show (c.patchSynth(), p); save ("patch" + juce::String (p)); }
         for (int p = 0; p < 3; ++p) { view.show (c.pinSynth(), p); save ("pin" + juce::String (p)); }
         for (int p = 0; p < (int) c.duoSynth().panel().size(); ++p) { view.show (c.duoSynth(), p); save ("duo" + juce::String (p)); }
+        for (int p = 0; p < (int) c.atomic().panel().size(); ++p) { view.show (c.atomic(), p); save ("atomic" + juce::String (p)); }
         for (int p = 0; p < 5; ++p) { view.show (c.pipeOrgan(), p); save ("pipe" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
         view.setSize (800, 600); view.show (c.wave()); save ("wave-small"); view.show (c.wave(), 1); save ("wave1-small"); view.setSize (1280, 800);
@@ -2933,8 +2981,8 @@ int main (int argc, char** argv)
         std::cout << "supersaw, eight notes of nine saws: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 50.0 << "% of one core" << std::endl;
     }
 
-    if (section ("bass line"))
     {
+        // The instruments that share these tools, each a section of its own
         Chain c; effectsOff (c);
         auto& m = c.bassLine();
         c.use (m);
@@ -2970,6 +3018,11 @@ int main (int argc, char** argv)
             return std::sqrt (sum / ((to - from) * sr));
         };
         using M = juce::MidiMessage;
+        juce::Random rnd (41);
+        int count = 0;
+
+        if (section ("bass line"))
+        {
 
         const Module::Settings plain { { "cutoff", 8000 }, { "resonance", 0 }, { "envMod", 0 }, { "loudDecay", 10000 } };
         for (double sr : { 44100.0, 48000.0, 96000.0 })
@@ -3018,7 +3071,6 @@ int main (int argc, char** argv)
         const auto r = render (c, 0.5, 1.5);
         check (r.peak > 0.05f && r.tail == 0.0f, "stops when let go: " + juce::String (r.tail));
 
-        juce::Random rnd (41);
         for (int k = 0; k < 60; ++k)
         {
             for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
@@ -3027,7 +3079,7 @@ int main (int argc, char** argv)
             check (q.finite && q.peak < 4.0f, "stable however it is set: " + juce::String (q.peak));
         }
 
-        int count = 0;
+        count = 0;
         for (int i = 0; i < (int) library.entries().size(); ++i)
         {
             const auto& e = library.entries()[(size_t) i];
@@ -3048,8 +3100,10 @@ int main (int argc, char** argv)
         const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
         render (c, 10.0, 10.0, 48000, 256, { 36 });
         std::cout << "bass line, one note: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 100.0 << "% of one core" << std::endl;
+        }
 
-        section ("mono synth"); // with the bass line's tools
+        if (section ("mono synth"))
+        {
         auto& mono = c.monoSynth();
         c.use (mono);
         check (&c.instrument() == &mono && mono.info.isInstrument, "an instrument of its own");
@@ -3170,8 +3224,10 @@ int main (int argc, char** argv)
             render (c, 10.0, 10.0, 48000, 256, { 36 });
             std::cout << "mono synth, one note: " << (juce::Time::getMillisecondCounterHiRes() - from) / 100.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("duophonic synth");
+        if (section ("duophonic synth"))
+        {
         auto& duo = c.duoSynth();
         c.use (duo);
         check (&c.instrument() == &duo && duo.info.isInstrument, "an instrument of its own");
@@ -3289,8 +3345,130 @@ int main (int argc, char** argv)
             render (c, 10.0, 10.0, 48000, 256, { 36 });
             std::cout << "duophonic synth: " << (juce::Time::getMillisecondCounterHiRes() - from) / 100.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("vintage poly");
+        if (section ("atomic galaxy"))
+        {
+        auto& atom = c.atomic();
+        c.use (atom);
+        check (&c.instrument() == &atom && atom.info.isInstrument, "an instrument of its own");
+        {
+            // Bare: one oscillator, nothing filtered, nothing moved
+            const auto clear = [&] (Module::Settings more)
+            {
+                Module::Settings all { { "filter1", 0 }, { "level2", 0 }, { "fine2", 0 }, { "drift", 0 }, { "width", 0 }, { "touch1", 0 }, { "touch2", 0 }, { "sustain1", 100 }, { "envelope1", 0 }, { "keys1", 0 }, { "resonance1", 0 } };
+                all.insert (all.end(), more.begin(), more.end());
+                atom.apply (all);
+            };
+            const auto play1 = [&] (int key, double sr = 48000) { return render (c, 1.0, 1.0, sr, 256, { key }).left; };
+            for (double sr : { 44100.0, 96000.0 })
+                for (int key : { 24, 48, 60, 76 })
+                    for (int w : { 0, 1, 2 })
+                        for (float shape : { 0.0f, 60.0f, -100.0f })
+                        {
+                            clear ({ { "wave1", (float) w }, { "shape1", shape } });
+                            const auto x = play1 (key, sr);
+                            const auto right = partOf (x, hz (key), sr);
+                            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                            check ((right > 0.03 || (w == 2 && shape < -90)) && worst < juce::jmax (0.02, right) * 0.012, "wave " + juce::String (w) + " bent to " + juce::String (shape) + ", key " + juce::String (key) + " at " + juce::String (sr) + ": " + juce::String (right) + ", " + juce::String (worst, 6));
+                        }
+            clear ({ { "shape1", 0 } });
+            const auto triangle = play1 (57);
+            clear ({ { "shape1", 100 } });
+            const auto sawn = play1 (57);
+            check (partOf (triangle, 440, 48000) < 0.02 * partOf (triangle, 220, 48000) && partOf (sawn, 440, 48000) > 0.35 * partOf (sawn, 220, 48000), "a triangle bends into a saw");
+
+            // 100% is ten octaves, or one for the fine kind; a route from the keyboard can undo it
+            clear ({ { "from1", AtomicModule::sWheel }, { "to1", AtomicModule::dPitch }, { "amount1", 10 }, { "offset1", 0 } });
+            auto x = play ({ { 0.0, M::controllerEvent (1, 1, 127) }, { 0.01, M::noteOn (1, 57, 0.8f) } }, 1.0);
+            check (partOf (x, 440, 48000) > 20 * partOf (x, 220, 48000), "a tenth of the wheel is an octave");
+            clear ({ { "from1", AtomicModule::sKey }, { "to1", AtomicModule::dPitch }, { "amount1", -100 } });
+            check (std::abs (pitchOf (play1 (48), 48000) - hz (60)) < 2.0 && std::abs (pitchOf (play1 (72), 48000) - hz (60)) < 2.0, "every key the same note");
+            clear ({ { "level1", 0 }, { "level2", 1 }, { "semi2", 7 }, { "sync", 2 } });
+            x = play1 (57);
+            check (partOf (x, 220, 48000) > 0.02 && partOf (x, 220 * 1.4983, 48000) < 0.05 * partOf (x, 220, 48000), "hard sync keeps to the first oscillator");
+            clear ({ { "wave1", 0 }, { "shape1", 0 }, { "wave2", 0 }, { "shape2", 0 }, { "fm", 0.03125f } });
+            x = play1 (57); // an index of 1: Bessel's 0.44 and 0.77 either side
+            check (partOf (x, 440, 48000) > 0.1 * partOf (x, 220, 48000), "FM adds what was not there");
+            clear ({ { "level1", 0 }, { "ring", 1 }, { "wave1", 0 }, { "shape1", 0 }, { "wave2", 0 }, { "shape2", 0 }, { "semi2", 7 } });
+            x = play1 (57);
+            check (partOf (x, 220 * 2.4983, 48000) > 0.05 && partOf (x, 220, 48000) < 0.01, "ring gives the sum and the difference");
+
+            // Every filter: heard, finite and of a sensible level, however resonant; the low-passes let less through above
+            for (int type = 0; type < AtomicModule::numFilterTypes; ++type)
+            {
+                float levels[2] {};
+                for (float res : { 0.0f, 1.0f })
+                {
+                    clear ({ { "filter1", (float) type }, { "cutoff1", 700 }, { "resonance1", res } });
+                    const auto q = render (c, 1.0, 1.0, 48000, 256, { 45 });
+                    levels[res > 0] = q.rms;
+                    check (q.finite && q.rms > 0.01f && q.peak < 1.6f, "filter " + juce::String (type) + " at " + juce::String (res) + ": rms " + juce::String (q.rms) + " peak " + juce::String (q.peak));
+                }
+                std::cout << "filter " << type << ": rms " << levels[0] << ", at full resonance " << levels[1] << std::endl;
+            }
+            for (int type : { AtomicModule::ladder4, AtomicModule::clean2, AtomicModule::clipped4, AtomicModule::silver3, AtomicModule::creamy4 })
+            {
+                clear ({ { "level1", 0 }, { "noise", 0.03f }, { "filter1", (float) type }, { "cutoff1", 700 }, { "resonance1", 1 } });
+                const auto sung = pitchOf (play1 (45), 48000);
+                check (std::abs (sung - 700.0) < 80.0, "filter " + juce::String (type) + " sings at its cutoff: " + juce::String (sung));
+            }
+            clear ({ { "level1", 0 }, { "noise", 0.3f }, { "filter1", AtomicModule::comb1 }, { "cutoff1", 261.63f }, { "keys1", 100 }, { "resonance1", 0.95f } });
+            const auto rung = pitchOf (play1 (69), 48000);
+            check (std::abs (rung - 440.0) < 12.0, "a comb rings at the key: " + juce::String (rung));
+            clear ({ { "out1", 0 }, { "series", 1 }, { "filter1", AtomicModule::clean2 }, { "cutoff1", 300 }, { "filter2", 0 }, { "out2", 1 }, { "balance1", 0 } });
+            x = play1 (45);
+            check (partOf (x, 110, 48000) > 0.02 && partOf (x, 1760, 48000) < 0.02 * partOf (x, 110, 48000), "one filter into the other");
+
+            // The first envelope: a sustain that falls away, and one that goes round until the key is let go
+            clear ({ { "fade1", 300 }, { "decay1", 10 } });
+            auto q = render (c, 2.0, 2.0, 48000, 256, { 60 });
+            check (q.tail == 0.0f, "a sustain that falls away ends the note");
+            clear ({ { "loop1", 1 }, { "attack1", 20 }, { "decay1", 100 }, { "sustain1", 0 }, { "release1", 50 }, { "runs1", 1 } });
+            q = render (c, 2.0, 2.6, 48000, 256, { 60 });
+            check (q.rms > 0.01f && q.tail < 1.0e-4f, "however it goes round, the loudness stops with the key: " + juce::String (q.tail));
+            clear ({ { "from1", AtomicModule::sPressure }, { "to1", AtomicModule::dVolume }, { "amount1", -100 } });
+            x = play ({ { 0.0, M::noteOn (1, 60, 0.8f) }, { 0.3, M::channelPressureChange (1, 127) } }, 0.9);
+            check (partOf (x, hz (60), 48000, 0.6) < 1.0e-3, "pressure can move the volume");
+            for (int kind = 0; kind <= 6; ++kind)
+                for (float a : { 0.0f, 1.0f })
+                {
+                    clear ({ { "drive", (float) kind }, { "driveAmount", a } });
+                    const auto d = render (c, 1.0, 1.0, 48000, 256, { 48, 55, 60 });
+                    check (d.finite && d.rms > 0.03f && d.rms < 0.6f && d.peak < 1.8f, "drive " + juce::String (kind) + " at " + juce::String (a) + ": rms " + juce::String (d.rms) + " peak " + juce::String (d.peak));
+                }
+        }
+        for (int k = 0; k < 90; ++k)
+        {
+            for (auto* p : atom.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.5, rates[k % 3], 64, { 20 + k, 60 }, [&] (int) { if (rnd.nextInt (6) == 0) atom.params()[(size_t) rnd.nextInt ((int) atom.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 8.0f, "stable however it is set: " + juce::String (q.peak));
+        }
+        count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.atomic < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::atomicName && library.load (i, c) && &c.instrument() == &atom, "loads " + e.name);
+            for (const auto& [id, value] : atomicSounds()[(size_t) e.atomic].settings) check (std::abs (atom.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (atom.param (id).natural()));
+            const auto single = render (c, 2.0, 7.0, 48000, 256, { 57 }), pair = render (c, 2.0, 7.0, 48000, 256, { 48, 60, 64, 67 });
+            std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << pair.rms << " peak " << pair.peak << std::endl;
+            check (single.finite && pair.finite && (single.rms > 0.02f || single.peak > 0.3f) && single.rms < 0.25f && single.peak > 0.08f && pair.peak < 1.4f && single.peak < 1.3f, "level of " + e.name);
+            check (single.tail < 1.0e-3f && pair.tail < 1.0e-3f, e.name + " stops: " + juce::String (pair.tail));
+        }
+        check (count == (int) atomicSounds().size() && count >= 24, "every sound is in the library");
+        {
+            check (library.load (library.indexOf ("Event Horizon", "Atomic Galaxy pads"), c), "a pad to time");
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 5.0, 5.0, 48000, 256, { 36, 40, 43, 48, 52, 55, 60, 64 });
+            std::cout << "atomic galaxy: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core, eight notes" << std::endl;
+        }
+        }
+
+        if (section ("vintage poly"))
+        {
         auto& poly = c.vintagePoly();
         c.use (poly);
         check (&c.instrument() == &poly && poly.info.isInstrument, "an instrument of its own");
@@ -3375,8 +3553,10 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74 });
             std::cout << "vintage poly, ten notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("fm matrix");
+        if (section ("fm matrix"))
+        {
         auto& fx = c.fmMatrix();
         c.use (fx);
         check (&c.instrument() == &fx && fx.info.isInstrument, "an instrument of its own");
@@ -3464,8 +3644,10 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
             std::cout << "fm matrix, eight notes of four operators: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("grand poly");
+        if (section ("grand poly"))
+        {
         auto& gp = c.grandPoly();
         c.use (gp);
         check (&c.instrument() == &gp && gp.info.isInstrument, "an instrument of its own");
@@ -3641,8 +3823,10 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
             std::cout << "grand poly, eight notes of two layers: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("morph lead");
+        if (section ("morph lead"))
+        {
         auto& ml = c.morphLead();
         c.use (ml);
         check (&c.instrument() == &ml && ml.info.isInstrument, "an instrument of its own");
@@ -3776,8 +3960,10 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74, 77, 79 });
             std::cout << "morph lead, twelve notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("hyper synth");
+        if (section ("hyper synth"))
+        {
         auto& hs = c.hyperSynth();
         c.use (hs);
         check (&c.instrument() == &hs && hs.info.isInstrument, "an instrument of its own");
@@ -4036,8 +4222,10 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
             std::cout << "hyper synth, eight notes of nine saws with effects: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("patch synth");
+        if (section ("patch synth"))
+        {
         auto& ps = c.patchSynth();
         c.use (ps);
         check (&c.instrument() == &ps && ps.info.isInstrument, "an instrument of its own");
@@ -4152,8 +4340,10 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60 });
             std::cout << "patch synth, six notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+        }
 
-        section ("pin synth");
+        if (section ("pin synth"))
+        {
         auto& pn = c.pinSynth();
         c.use (pn);
         check (&c.instrument() == &pn && pn.info.isInstrument, "an instrument of its own");
@@ -4294,8 +4484,10 @@ int main (int argc, char** argv)
                 check (! clicks, "and the stick is dragged as before");
             }
         }
+        }
 
-        section ("pipe organ");
+        if (section ("pipe organ"))
+        {
         auto& po = c.pipeOrgan();
         c.use (po);
         check (&c.instrument() == &po && po.info.isInstrument, "an instrument of its own");
@@ -4400,6 +4592,7 @@ int main (int argc, char** argv)
             render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 55, 60, 64, 67, 72 });
             std::cout << "pipe organ, full organ, eight keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
         }
+        }
     }
 
     if (section ("safe randomizer"))
@@ -4407,7 +4600,7 @@ int main (int argc, char** argv)
         juce::Random random (11);
         Chain c;
         int synths = 0;
-        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo" })
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo", "atomic" })
         {
             auto* m = c.instrumentWithId (id);
             if (m == nullptr) { check (false, juce::String ("there is a ") + id); continue; }
@@ -4465,7 +4658,7 @@ int main (int argc, char** argv)
             }
             check (loud.isEmpty(), name + ": no setting that may change runs away at either end " + loud.joinIntoString (" "));
         }
-        check (synths == 14, "all fourteen synths");
+        check (synths == 16, "all sixteen synths");
         auto& organ = c.organ();
         check (! randomizer::canChange (organ) && ! randomizer::canChange (c.player()) && ! randomizer::canChange (*createLimiter()),
                "not the organs, the sample player or the effects");
@@ -6618,7 +6811,7 @@ int main (int argc, char** argv)
         for (Module* m : std::initializer_list<Module*> { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(),
                                                          &c.wave(), &c.supersaw(), &c.bassLine(), &c.monoSynth(), &c.vintagePoly(),
                                                          &c.fmMatrix(), &c.grandPoly(), &c.morphLead(), &c.hyperSynth(), &c.patchSynth(),
-                                                         &c.pinSynth(), &c.duoSynth(), &c.pipeOrgan(), &c.player() })
+                                                         &c.pinSynth(), &c.duoSynth(), &c.atomic(), &c.pipeOrgan(), &c.player() })
             for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p);
         const auto before = c.saveState();
         while (c.numEffects() > 0) c.removeEffect (0);
@@ -9395,7 +9588,7 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.grandPoly(), &chain.morphLead(), &chain.hyperSynth(), &chain.patchSynth(), &chain.duoSynth(), &chain.pipeOrgan(), &chain.wave(), &chain.sampler() };
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.grandPoly(), &chain.morphLead(), &chain.hyperSynth(), &chain.patchSynth(), &chain.duoSynth(), &chain.atomic(), &chain.pipeOrgan(), &chain.wave(), &chain.sampler() };
                     chain.use (*any[r.nextInt ((int) std::size (any))]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());

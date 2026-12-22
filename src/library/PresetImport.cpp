@@ -1,4 +1,5 @@
 #include "PresetImport.h"
+#include "../instruments/AtomicModule.h"
 #include "PatchLibrary.h"
 #include "Synth1Legacy.h"
 #include "../instruments/DxVoice.h"
@@ -1354,6 +1355,157 @@ Module::Settings voyagerSettings (Bytes v)
     return s;
 }
 //==============================================================================
+// Ion and Micron: one program to a message, the same in both. After the header come 64 bytes that say what it is,
+// then the program, both with eight bytes for every seven, the first of which holds the others' top bits.
+
+constexpr size_t micronSize = 315;
+
+std::vector<juce::uint8> micronBytes (Bytes p, size_t size)
+{
+    std::vector<juce::uint8> out;
+    for (size_t i = 0; i < size; i += 8)
+        for (size_t k = 1; k < 8 && i + k < size; ++k) out.push_back ((juce::uint8) (p[i + k] | ((p[i] >> (7 - k)) & 1) << 7));
+    return out;
+}
+
+std::vector<Sound> readMicron (const juce::MemoryBlock& file)
+{
+    std::vector<Sound> sounds;
+    for (const auto& [m, size] : messagesIn (file))
+    {
+        if (size < 72 || m[0] != 0x00 || m[1] != 0x00 || m[2] != 0x0e || m[3] != 0x22) continue;
+        const auto header = micronBytes (m + 8, 64), v = micronBytes (m + 72, size - 72);
+        if (std::memcmp (header.data(), "Q01SYNTH", 8) != 0 || v.size() < 288) continue; // patterns, rhythms and setups are kept the same way
+        juce::MemoryBlock data (micronSize, true);
+        data.copyFrom (v.data(), 0, juce::jmin (v.size(), micronSize));
+        size_t length = 0;
+        while (length < 14 && v[length] != 0) ++length;
+        const auto name = textOf (v.data(), length);
+        sounds.push_back ({ name.isEmpty() ? "Program " + juce::String ((int) sounds.size() + 1) : name, data });
+    }
+    return sounds;
+}
+
+Module::Settings micronSettings (Bytes v)
+{
+    // Where things are is counted in bits, from the lowest of each byte. What takes more than one byte ends there
+    const auto bits = [v] (int at, int count) { const auto b = v[at / 8]; return count == 8 ? (int) b : (b >> (at % 8)) & ((1 << count) - 1); };
+    const auto whole = [v] (int at) { return (int) (juce::int8) v[at / 8]; };
+    const auto word = [v] (int at) { return (int) (juce::int16) ((v[at / 8 - 1] << 8) | v[at / 8]); };
+    const auto percent = [&] (int at) { return within ((float) whole (at) / 100.0f, 0.0f, 1.0f); };
+    const auto isOn = [&] (int at) { return bits (at, 1) == 0 ? 1.0f : 0.0f; }; // on comes first
+    const auto hz = [&] (int at) { return 0.01f * std::pow (100000.0f, within ((float) word (at) / 1023.0f, 0.0f, 1.0f)); };
+    const auto envelopeMs = [] (int n, float least) { return least * std::pow (30000.0f / least, within ((float) n / 255.0f, 0.0f, 1.0f)); };
+    // Of a beat, as times that it goes round in one, to the nearest of ours
+    const auto tempo = [&] (int at)
+    {
+        static constexpr float times[] { 16, 12, 10.667f, 8, 6, 5.333f, 4, 3, 2.667f, 2, 1.5f, 1.3333f, 1, 0.75f, 0.6667f, 0.5f, 0.375f, 0.3333f, 0.25f, 0.1875f, 0.1667f, 0.125f, 0.09375f, 0.08333f, 0.0625f };
+        static constexpr float beats[] { 16, 8, 4, 3, 2, 1.3333f, 1.5f, 1, 0.6667f, 0.75f, 0.5f, 0.3333f, 0.375f, 0.25f, 0.1667f, 0.125f, 0.0625f };
+        const auto want = 1.0f / times[juce::jlimit (0, 24, bits (at, 5))];
+        int best = 0;
+        for (int i = 1; i < 17; ++i) if (std::abs (std::log (beats[i] / want)) < std::abs (std::log (beats[best] / want))) best = i;
+        return (float) (best + 1);
+    };
+    using A = AtomicModule;
+    // Routes, sample and hold and the curve each number their sources a little differently
+    const auto sourceOf = [] (int n)
+    {
+        if (n <= 28) return n; // up to sample and hold they are in our order, the second slider being our pressure
+        switch (n)
+        {
+            case 29: return (int) A::sRandom;    case 30: return (int) A::sRandomAll;
+            case 31: case 32: return (int) A::sGlide;
+            case 33: case 34: return (int) A::sCurve;
+            case 35: case 36: return (int) A::sPressure;
+            case 37: return (int) A::sWheel;     case 40: case 45: return (int) A::sExpression; // controllers 1, 4 and 11
+            default: return (int) A::sNone;
+        }
+    };
+
+    Module::Settings s;
+    static const char* const ids[][11] {
+        { "wave1", "shape1", "octave1", "semi1", "fine1", "bend1", "level1", "balance1" }, { "wave2", "shape2", "octave2", "semi2", "fine2", "bend2", "level2", "balance2" },
+        { "wave3", "shape3", "octave3", "semi3", "fine3", "bend3", "level3", "balance3" } };
+    static constexpr int places[][8] { { 272, 240, 264, 268, 200, 274, 360, 400 }, { 284, 248, 296, 300, 216, 312, 368, 408 }, { 286, 256, 304, 308, 232, 316, 376, 416 } };
+    const auto balance = [&] (int at) { return within ((float) (whole (at) + 50) / 100.0f, 0.0f, 1.0f); };
+    for (int o = 0; o < 3; ++o)
+    {
+        const auto* at = places[o];
+        const auto* id = ids[o];
+        s.insert (s.end(), { { id[0], (float) juce::jmin (2, bits (at[0], 2)) }, { id[1], within ((float) whole (at[1]), -100.0f, 100.0f) }, { id[2], (float) juce::jmin (6, bits (at[2], 3)) },
+                             { id[3], (float) (juce::jmin (14, bits (at[3], 4)) - 7) }, { id[4], within ((float) word (at[4]) / 10.0f, -100.0f, 100.0f) },
+                             { id[5], (float) juce::jmin (12, bits (at[5], 4)) }, { id[6], percent (at[6]) }, { id[7], balance (at[7]) } });
+    }
+    const auto fmWay = juce::jmin (2, bits (282, 2));
+    s.insert (s.end(), {
+        { "sync", isOn (278) > 0.0f ? (float) (1 + bits (280, 1) + 2 * bits (279, 1)) : 0.0f },
+        { "fm", within ((float) word (328) / 1000.0f, 0.0f, 1.0f) }, { "fmWay", (float) fmWay }, { "fmKind", (float) bits (295, 1) },
+        { "ring", percent (384) }, { "ringBalance", balance (424) }, { "noise", within ((float) bits (456, 7) / 100.0f, 0.0f, 1.0f) }, { "noiseBalance", balance (440) }, { "noiseColour", (float) bits (463, 1) }, { "series", percent (448) },
+        { "follows", (float) bits (600, 1) }, { "apart", within ((float) word (632) / 100.0f, -4.0f, 4.0f) }, { "inverted", (float) bits (696, 1) },
+        { "preFrom", (float) juce::jmin (6, bits (688, 3)) }, { "preOut", percent (680) }, { "prePan", within ((float) whole (720), -100.0f, 100.0f) },
+        { "drive", (float) juce::jmin (6, bits (776, 3)) }, { "driveAmount", percent (768) },
+        { "volume", within (juce::Decibels::gainToDecibels (0.7f * percent (784), -24.0f), -24.0f, 0.0f) }, // together they come out louder than ours
+        { "mode", bits (120, 1) == 1 ? 0.0f : 1.0f }, { "unison", isOn (121) > 0.0f ? (float) (1 + juce::jmin (2, bits (122, 2))) : 0.0f }, { "unisonDetune", within ((float) bits (128, 7) / 100.0f, 0.0f, 1.0f) },
+        { "glideWhen", isOn (135) > 0.0f ? (float) (1 + bits (152, 1)) : 0.0f }, { "glideBy", (float) (bits (126, 2) % 2) }, { "glideSteps", (float) (bits (126, 2) / 2) },
+        { "glide", 10.0f * std::pow (1000.0f, (float) bits (136, 7) / 127.0f) }, { "drift", percent (160) }, { "width", 0.0f } });
+
+    for (int f = 0; f < 2; ++f)
+    {
+        static const char* const id[][7] { { "filter1", "cutoff1", "resonance1", "keys1", "envelope1", "out1", "pan1" }, { "filter2", "cutoff2", "resonance2", "keys2", "envelope2", "out2", "pan2" } };
+        s.insert (s.end(), { { id[f][0], (float) juce::jmin (20, bits (608 + 8 * f, 5)) }, { id[f][1], 20.0f * std::pow (1000.0f, within ((float) word (512 + 16 * f) / 1023.0f, 0.0f, 1.0f)) },
+                             { id[f][2], percent (536 + 8 * f) }, { id[f][3], within ((float) word (576 + 16 * f), -100.0f, 200.0f) }, { id[f][4], within ((float) whole (552 + 8 * f), -100.0f, 100.0f) },
+                             { id[f][5], percent (664 + 8 * f) }, { id[f][6], within ((float) whole (704 + 8 * f), -100.0f, 100.0f) } });
+    }
+
+    static const char* const envIds[][13] {
+        { "attack1", "decay1", "fade1", "sustain1", "release1", "touch1", "attackShape1", "decayShape1", "releaseShape1", "loop1", "legato1", "runs1", "pedal1" },
+        { "attack2", "decay2", "fade2", "sustain2", "release2", "touch2", "attackShape2", "decayShape2", "releaseShape2", "loop2", "legato2", "runs2", "pedal2" },
+        { "attack3", "decay3", "fade3", "sustain3", "release3", "touch3", "attackShape3", "decayShape3", "releaseShape3", "loop3", "legato3", "runs3", "pedal3" } };
+    for (int e = 0; e < 3; ++e)
+    {
+        const auto* id = envIds[e];
+        const auto fade = word (920 + 16 * e), release = word (968 + 16 * e), slopes = 1056 + 8 * e, how = 1032 + 8 * e;
+        s.insert (s.end(), { { id[0], envelopeMs (bits (840 + 8 * e, 8), 0.5f) }, { id[1], envelopeMs (bits (864 + 8 * e, 8), 0.5f) }, { id[2], fade > 255 ? 31000.0f : envelopeMs (fade, 0.5f) },
+                             { id[3], within ((float) whole (888 + 8 * e), e == 0 ? 0.0f : -100.0f, 100.0f) }, { id[4], envelopeMs (release, 2.0f) }, { id[5], percent (1008 + 8 * e) },
+                             { id[6], (float) juce::jmin (2, bits (slopes, 2)) }, { id[7], (float) juce::jmin (2, bits (slopes + 4, 2)) }, { id[8], (float) juce::jmin (2, bits (slopes + 6, 2)) },
+                             { id[9], (float) bits (how, 2) }, { id[10], (float) bits (how + 4, 1) }, { id[11], (float) bits (how + 6, 1) }, { id[12], isOn (how + 3) } });
+    }
+
+    // Starting: shared, each voice, shared by the key, each by its key, or by the arpeggiator, whose keys ours are
+    static constexpr float starts[] { 0, 1, 2, 3, 2, 2, 2, 2 };
+    s.insert (s.end(), {
+        { "rate1", within (hz (1128), 0.01f, 1000.0f) }, { "follow1", isOn (1200) > 0.0f ? tempo (1216) : 0.0f }, { "start1", starts[bits (1240, 3)] }, { "wheel1", percent (1152) },
+        { "rate2", within (hz (1144), 0.01f, 1000.0f) }, { "follow2", isOn (1210) > 0.0f ? tempo (1224) : 0.0f }, { "start2", starts[bits (1244, 3)] }, { "wheel2", percent (1160) },
+        { "holdRate", within (hz (1184), 0.01f, 1000.0f) }, { "holdFollow", isOn (1214) > 0.0f ? tempo (1232) : 0.0f }, { "holdLag", 0.5f * within ((float) bits (1201, 7) / 100.0f, 0.0f, 1.0f) } });
+    const auto heldFrom = bits (1168, 8) + 1, bentFrom = bits (1912, 8) + 1;
+    s.push_back ({ "holdFrom", (float) (heldFrom <= 27 ? heldFrom : sourceOf (heldFrom + 1)) });
+    s.push_back ({ "curveFrom", (float) (bentFrom <= 32 ? sourceOf (bentFrom) : sourceOf (bentFrom + 2)) });
+
+    // The curve: 12 or 16 points each way, of which we keep nine
+    static const char* const points[] { "curve0", "curve1", "curve2", "curve3", "curve4", "curve5", "curve6", "curve7", "curve8" };
+    const auto each = bits (1920, 1) == 0 ? 12 : 16;
+    for (int p = 0; p < 9; ++p) s.push_back ({ points[p], within ((float) whole (2056 + 8 * ((p - 4) * each / 4)), -100.0f, 100.0f) });
+
+    static const char* const routeIds[][4] {
+        { "from1", "to1", "amount1", "offset1" }, { "from2", "to2", "amount2", "offset2" }, { "from3", "to3", "amount3", "offset3" }, { "from4", "to4", "amount4", "offset4" },
+        { "from5", "to5", "amount5", "offset5" }, { "from6", "to6", "amount6", "offset6" }, { "from7", "to7", "amount7", "offset7" }, { "from8", "to8", "amount8", "offset8" },
+        { "from9", "to9", "amount9", "offset9" }, { "from10", "to10", "amount10", "offset10" }, { "from11", "to11", "amount11", "offset11" }, { "from12", "to12", "amount12", "offset12" } };
+    const auto level = juce::jmax (0.1f, percent (784));
+    for (int r = 0; r < 12; ++r)
+    {
+        const auto from = sourceOf (bits (1336 + 8 * r, 8)), n = bits (1432 + 8 * r, 8);
+        // They are in our order too, but for the fine tuning of all three oscillators, which is their last
+        const auto ours = n <= 4 ? n : n <= 16 ? n + 1 : n >= 18 && n <= 22 ? n : n >= 24 && n <= 49 ? n - 1 : n == 51 ? (int) A::dPan : n >= 52 && n <= 72 ? n - 52 + (int) A::dEnv
+                        : n == 79 ? (int) A::dPitchFine : (int) A::dNone;
+        const auto scale = ours == A::dVolume ? 0.1f / level : 0.1f;
+        const auto works = from != A::sNone && ours != A::dNone;
+        s.insert (s.end(), { { routeIds[r][0], works ? (float) from : 0.0f }, { routeIds[r][1], works ? (float) ours : 0.0f },
+                             { routeIds[r][2], works ? within ((float) word (1536 + 16 * r) * scale, -100.0f, 100.0f) : 0.0f }, { routeIds[r][3], works ? within ((float) word (1728 + 16 * r) * scale, -100.0f, 100.0f) : 0.0f } });
+    }
+    return s;
+}
+
+//==============================================================================
 // FM8 (.nfm8). The file is the plugin's own saved state: a tree of tagged chunks, and in it one block packed
 // with FastLZ (level 1) that holds the sound. Its fields sit at fixed places, measured by Hans Baier's
 // nfm8-format (MIT): before the envelopes they move only with the length of the four names at its start,
@@ -1656,6 +1808,7 @@ const std::vector<Format>& formats()
         { Kind::synth1,   "synth1",   PatchLibrary::morphName,   "Synth1",                     "*.sy1" },
         { Kind::fm8,      "fm8",      PatchLibrary::fmMatrixName, "FM8",                     "*.nfm8" },
         { Kind::virus,    "virus",    PatchLibrary::hyperName,   "Access Virus A, B, C, TI",   "*.syx;*.mid" },
+        { Kind::micron,   "micron",   PatchLibrary::atomicName,  "Alesis Ion, Micron",         "*.syx;*.mid" },
         { Kind::prophet5, "prophet5", PatchLibrary::polyName,    "Prophet-5 and 10, Rev4",     "*.syx;*.mid" },
         { Kind::dx7,      "dx7",      PatchLibrary::fmName,      "DX7",                        "*.syx;*.mid" },
         { Kind::obxf,     "obxf",     "OB Analog",               "OB-Xf",                      "*.fxp" },
@@ -1684,6 +1837,7 @@ std::vector<Bank> read (Kind kind, const juce::String& fileName, const juce::Mem
         case Kind::nordLead: sounds = readNord (data); break;
         case Kind::nordLead3: sounds = readNord3 (data); break;
         case Kind::voyager:  sounds = readVoyager (data); break;
+        case Kind::micron:   sounds = readMicron (data); break;
         case Kind::fm8:      sounds = readFm8 (name, data); break;
         case Kind::nordLead4: sounds = readNord4 (name, data); break;
         case Kind::virus:    sounds = readVirus (data); break;
@@ -1718,6 +1872,7 @@ Module::Settings settingsOf (Kind kind, const juce::MemoryBlock& data)
         case Kind::nordLead: return data.getSize() == nordSize ? nordSettings (b) : Module::Settings();
         case Kind::nordLead3: return data.getSize() == nord3Size ? nord3Settings (b) : Module::Settings();
         case Kind::nordLead4: return data.getSize() == nord4Size ? nord4Settings (b) : Module::Settings();
+        case Kind::micron:   return data.getSize() == micronSize ? micronSettings (b) : Module::Settings();
         case Kind::voyager:  return data.getSize() == voyagerSize ? voyagerSettings (b) : Module::Settings();
         case Kind::fm8:
         {

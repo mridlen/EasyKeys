@@ -24,6 +24,7 @@
 #include "../instruments/HyperSynthModule.h"
 #include "../instruments/PatchSynthModule.h"
 #include "../instruments/PinSynthModule.h"
+#include "../instruments/AtomicModule.h"
 #include "../instruments/DuoSynthModule.h"
 #include "../instruments/PipeOrganModule.h"
 
@@ -107,6 +108,7 @@ juce::String PatchLibrary::instrumentOf (const juce::XmlElement& module)
         if (m->getStringAttribute ("id") == "hyper") return PatchLibrary::hyperName;
         if (m->getStringAttribute ("id") == "patch") return PatchLibrary::patchName;
         if (m->getStringAttribute ("id") == "pin") return PatchLibrary::pinName;
+        if (m->getStringAttribute ("id") == "atomic") return PatchLibrary::atomicName;
         if (m->getStringAttribute ("id") == "duo") return PatchLibrary::duoName;
         if (m->getStringAttribute ("id") == "pipe") return PatchLibrary::pipeName;
         if (m->getStringAttribute ("id") == "plugin")  return m->getStringAttribute ("plugin");
@@ -270,6 +272,13 @@ void PatchLibrary::rescan()
         e.duo = (int) i;
         list.push_back (std::move (e));
     }
+    for (size_t i = 0; i < atomicSounds().size(); ++i)
+    {
+        Entry e { atomicSounds()[i].name, atomicSounds()[i].category };
+        e.instrument = atomicName;
+        e.atomic = (int) i;
+        list.push_back (std::move (e));
+    }
     for (size_t i = 0; i < pipeOrganSounds().size(); ++i)
     {
         Entry e { pipeOrganSounds()[i].name, pipeOrganSounds()[i].category };
@@ -334,6 +343,7 @@ void PatchLibrary::rescan()
     instrumentNames.add (polyName);
     instrumentNames.add (grandName);
     instrumentNames.add (morphName);
+    instrumentNames.add (atomicName);
     instrumentNames.add (waveName);
     instrumentNames.add (supersawName);
     instrumentNames.add (hyperName);
@@ -393,7 +403,7 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
         return it == list.end() ? -1 : (int) (it - list.begin());
     };
     if (const auto i = first ([&] (const Entry& e) { return ! e.isUser() && e.name == instrument; }); i >= 0) return i;
-    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0 || e.fmMatrix == 0 || e.grand == 0 || e.morph == 0 || e.hyper == 0 || e.patch == 0 || e.pin == 0 || e.duo == 0 || e.pipe == 0; }); i >= 0) return i;
+    if (const auto i = first ([] (const Entry& e) { return e.category == "Pads" || e.fm == 0 || e.vocoder == 0 || e.organ == 0 || e.ladder == 0 || e.wave == 0 || e.supersaw == 0 || e.bassLine == 0 || e.mono == 0 || e.poly == 0 || e.fmMatrix == 0 || e.grand == 0 || e.morph == 0 || e.hyper == 0 || e.patch == 0 || e.pin == 0 || e.atomic == 0 || e.duo == 0 || e.pipe == 0; }); i >= 0) return i;
     return first ([] (const Entry&) { return true; });
 }
 
@@ -454,6 +464,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
             case preset::Kind::virus:    m = &chain.hyperSynth(); break;
             case preset::Kind::voyager:  m = &chain.ladder(); break;
             case preset::Kind::fm8:      m = &chain.fmMatrix(); break;
+            case preset::Kind::micron:   m = &chain.atomic(); break;
             case preset::Kind::prophet5: m = &chain.vintagePoly(); break;
             case preset::Kind::obxf:
                 if (! chain.synth().loadFxp (sound.data.getData(), sound.data.getSize())) return false;
@@ -588,6 +599,15 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         auto& m = chain.duoSynth();
         m.apply (duoSynthSounds()[(size_t) e.duo].settings);
+        m.enabled = true;
+        chain.use (m);
+        return true;
+    }
+
+    if (e.atomic >= 0)
+    {
+        auto& m = chain.atomic();
+        m.apply (atomicSounds()[(size_t) e.atomic].settings);
         m.enabled = true;
         chain.use (m);
         return true;

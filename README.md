@@ -30,6 +30,10 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - **Duophonic Synth**, in the style of the two-note performance synths of the 1970s: hold two keys and each of its
   two oscillators plays one. Sync, a ring modulator, sample and hold with a mixer of its own, a choice of the three
   filters those synths had over the years, a high-pass, and two envelopes that the LFO can start. Twenty-five sounds
+- **Atomic Galaxy**, a deep virtual analog in the style of the Alesis Ion and Micron: three oscillators whose waves
+  bend from one shape into another, with sync, FM and ring; two filters out of twenty, from ladders to combs and
+  vowels, side by side or one into the other; three envelopes, two LFOs, sample and hold and a curve you draw, and
+  twelve routes from anything to nearly anything. It loads Ion and Micron presets
 - **Vintage Poly**, in the style of the late-70s five-voice classics: two oscillators with sync, noise and
   a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
   envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
@@ -190,8 +194,8 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   how it was* returns to the sound before the surprises; keep one you like with *Presets* or *Save*
 - Import Presets: *Import Presets...* in the menu of the sounds list reads the preset banks of the real synths. It asks
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
-  Clavia Nord Lead 2, 2X, 3 and 4 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager
-  (3-Osc Analog), Sequential Prophet-5 and Prophet-10 Rev4 (Vintage Poly), Native Instruments FM8 (FM Matrix), Yamaha DX7
+  Clavia Nord Lead 2, 2X, 3 and 4 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Alesis Ion and Micron
+  (Atomic Galaxy), Minimoog Voyager (3-Osc Analog), Sequential Prophet-5 and Prophet-10 Rev4 (Vintage Poly), Native Instruments FM8 (FM Matrix), Yamaha DX7
   (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.nl4s`, `.nl4sbundle`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
@@ -232,6 +236,7 @@ needed afterwards. To take a bank away, delete its file there.
 | Clavia Nord Lead 4 | Morph Lead | `.nl4s`, `.nl4sbundle` |
 | Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
 | Access Virus A, B, C, TI, TI2, Snow | Hyper Synth | `.syx`, `.mid` |
+| Alesis Ion, Micron | Atomic Galaxy | `.syx`, `.mid`: single programs, or a file of many |
 | Minimoog Voyager | 3-Osc Analog | `.syx`, `.mid`: a bank of 128 or single presets |
 | Native Instruments FM8 | FM Matrix | `.nfm8` |
 | Sequential Prophet-5 and Prophet-10 (Rev4) | Vintage Poly | `.syx`, `.mid` |
@@ -250,6 +255,11 @@ the mod envelope and the LFO that does most where ours can follow, mono, legato,
 Performances (`.nl4p`), the morphs, the arpeggiator and the effects are left out. The places are from daneos's
 nlconvert notes, checked against 976 real programs; of the 1273 sounds in the downloadable banks all load, and about
 one in forty, dark bells with the filter nearly shut that open further on a Nord, comes out very quiet.
+
+Ion and Micron programs bring nearly everything: oscillators, both filters, the mix, drive, envelopes, LFOs, sample and
+hold, the tracking generator (as a curve of nine points) and the twelve routes. The second slider is pressure here.
+They do not bring the effects, the arpeggiator or what an external input did, and the filters are ours, in the style
+of theirs.
 
 Voyager presets bring their oscillators (with sync, FM and the waveform knob), both filters, both envelopes, glide,
 release and which key wins. The mod wheel's bus moves pitch and the filter, as the 3-Osc Analog's wheel does; the

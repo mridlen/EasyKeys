@@ -40,12 +40,13 @@ public:
         int patch = -1;    // factory, played by the Patch Synth
         int pipe = -1;     // factory, played by the Pipe Organ
         int pin = -1;      // factory, played by the Pin Synth
+        int atomic = -1;      // factory, played by the Atomic Galaxy
         int duo = -1;      // factory, played by the Duophonic Synth
         int player = -1;     // factory, for the player's own recordings
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
         bool isPreset = false; // the player's own, of one instrument only: file holds it
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && duo < 0 && player < 0 && plugin.isEmpty(); }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && atomic < 0 && duo < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -94,6 +95,7 @@ public:
     static constexpr const char* hyperName = "Hyper Synth";
     static constexpr const char* patchName = "Patch Synth";
     static constexpr const char* pinName = "Pin Synth";
+    static constexpr const char* atomicName = "Atomic Galaxy";
     static constexpr const char* duoName = "Duophonic Synth";
     static constexpr const char* pipeName = "Pipe Organ";
     static constexpr const char* playerName = "Sample Player";
