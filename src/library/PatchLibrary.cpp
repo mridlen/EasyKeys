@@ -311,7 +311,8 @@ void PatchLibrary::rescan()
                 Entry e { names[i], f.getFileNameWithoutExtension() };
                 for (int n = 2; ! taken.insert (e.name).second; ++n) e.name = names[i] + " (" + juce::String (n) + ")";
                 e.file = f;
-                e.instrument = format.instrument;
+                e.isKeysplit = preset::isKeysplit (format.kind);
+                if (! e.isKeysplit) e.instrument = format.instrument;
                 e.imported = i;
                 list.push_back (std::move (e));
             }
@@ -440,6 +441,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
             case preset::Kind::nordLead:
             case preset::Kind::nordLead3:
             case preset::Kind::nordLead4:
+            case preset::Kind::nordLead4Set:
             case preset::Kind::synth1:   m = &chain.morphLead(); break;
             case preset::Kind::virus:    m = &chain.hyperSynth(); break;
             case preset::Kind::voyager:  m = &chain.ladder(); break;
@@ -468,6 +470,14 @@ bool PatchLibrary::load (int index, Chain& chain) const
         }
         m->enabled = true;
         chain.use (*m);
+        if (const auto own = preset::effectsOf (format->kind, sound.data))
+        {
+            // They take the place of those there were, as with a sound of the player's own; a limiter at the end stays
+            for (int i = chain.numEffects(); --i >= 0;)
+                if (i < chain.numEffects() - 1 || chain.effectAt (i).info.id != "limiter") chain.removeEffect (i);
+            for (const auto& effect : *own)
+                if (auto* fx = chain.addEffect (effect.id, chain.numEffects())) fx->apply (effect.settings);
+        }
         return true;
     }
 
@@ -734,6 +744,39 @@ bool PatchLibrary::removeBank (const juce::String& category)
 bool PatchLibrary::load (int index, Keysplit& k) const
 {
     if (! juce::isPositiveAndBelow (index, (int) list.size()) || ! list[(size_t) index].isKeysplit) return false;
+    if (const auto& e = list[(size_t) index]; e.imported >= 0)
+    {
+        juce::MemoryBlock data;
+        preset::Sound sound;
+        const auto id = e.file.getParentDirectory().getFileName();
+        const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
+        if (format == preset::formats().end() || ! e.file.loadFileAsData (data) || ! preset::unpack (data, e.imported, sound)) return false;
+        const auto places = preset::partsOf (format->kind, sound.data);
+        if (places.empty()) return false;
+
+        // As a keysplit saved like this would be, so that nothing of what was there stays behind
+        juce::XmlElement whole ("Keysplit");
+        for (const auto& place : places)
+        {
+            auto* part = whole.createNewChildElement ("Module");
+            part->setAttribute ("id", "part");
+            part->setAttribute ("soundName", e.name + " " + place.name);
+            part->setAttribute ("soundCategory", e.category);
+            part->createNewChildElement ("Chain"); // empty: no effects
+        }
+        if (! k.loadState (whole)) return false;
+        for (size_t i = 0; i < places.size() && i < k.parts().size(); ++i)
+        {
+            auto& part = *k.parts()[i];
+            auto& m = part.chain.morphLead();
+            part.setRange (places[i].low, places[i].high);
+            m.apply (places[i].settings);
+            m.enabled = true;
+            part.chain.use (m);
+            part.markClean();
+        }
+        return true;
+    }
     const auto xml = juce::parseXML (list[(size_t) index].file);
     return xml != nullptr && k.loadState (*xml);
 }

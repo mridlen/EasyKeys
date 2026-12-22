@@ -187,7 +187,7 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
   Clavia Nord Lead 2, 2X, 3 and 4 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Minimoog Voyager
   (3-Osc Analog), Sequential Prophet-5 and Prophet-10 Rev4 (Vintage Poly), Native Instruments FM8 (FM Matrix), Yamaha DX7
-  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.nl4s`, `.nl4sbundle`, `.fxp`
+  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.nl4s`, `.nl4sbundle`, `.nl4p`, `.nl4pbundle`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
   instrument here doesn't have is left out. See *Importing presets* below
@@ -225,6 +225,7 @@ needed afterwards. To take a bank away, delete its file there.
 | Clavia Nord Lead 2, 2X | Morph Lead | `.syx`, `.mid` |
 | Clavia Nord Lead 3 | Morph Lead | `.syx`, `.mid` |
 | Clavia Nord Lead 4 | Morph Lead | `.nl4s`, `.nl4sbundle` |
+| Clavia Nord Lead 4 performances | up to four parts of Morph Lead | `.nl4p`, `.nl4pbundle` |
 | Synth1 | Morph Lead | `.sy1`, or the zips that its banks come in |
 | Access Virus A, B, C, TI, TI2, Snow | Hyper Synth | `.syx`, `.mid` |
 | Minimoog Voyager | 3-Osc Analog | `.syx`, `.mid`: a bank of 128 or single presets |
@@ -242,9 +243,16 @@ places used are the ones that fit 1280 real programs, as jstefani's go-nordlead3
 Nord Lead 4 programs (`.nl4s`, alone, in a program bundle, or in zips of those as the downloadable banks come) bring
 both oscillators (the wavetable waves as a saw, the narrow pulses narrow), FM and sync, the filter and both envelopes,
 the mod envelope and the LFO that does most where ours can follow, mono, legato, glide, unison, octave and bend range.
-Performances (`.nl4p`), the morphs, the arpeggiator and the effects are left out. The places are from daneos's
-nlconvert notes, checked against 976 real programs; of the 1273 sounds in the downloadable banks all load, and about
-one in forty, dark bells with the filter nearly shut that open further on a Nord, comes out very quiet.
+The mod wheel's morph comes along too, and so does the one by touch in programs that don't use the wheel: some Nord
+programs have their filter nearly shut until one of these opens it. (Where a program uses both, the wheel moves and touch
+is set as for a key struck well.) The impulse morph buttons, the arpeggiator and the effects are left out. The places are
+from daneos's nlconvert notes, checked against real programs; those of the morphs and performances, which the notes don't
+have, were worked out from 1044 programs and 493 performances in the downloadable banks. All 1273 sounds in those banks
+load; about one in forty can hardly be heard with the wheel down, and a third of those come up with it.
+
+Nord Lead 4 performances (`.nl4p`, alone, in a performance bundle or in zips) become a keysplit: a part for each of the
+four slots that sounds, layered, or with the first two to the left and the others to the right where the Nord's keyboard is
+split. Loading one replaces the parts you have, as loading a keysplit of your own does.
 
 Voyager presets bring their oscillators (with sync, FM and the waveform knob), both filters, both envelopes, glide,
 release and which key wins. The mod wheel's bus moves pitch and the filter, as the 3-Osc Analog's wheel does; the
@@ -259,7 +267,11 @@ operator's switch (F's too), touch and offset in Hz (an operator with no ratio p
 both LFOs and how much they change the operators and the pitch, and the pitch envelope, played by the mod envelope.
 These are best guesses checked against real presets: FM8's 32 waves are named nowhere we could read, so its sine
 stays a sine and the others become the richer sine, and its LFO speeds, from 0 to 100, are taken as 0.05 to 30 Hz.
-Pan, key scaling, envelope curves, the effects, morphing and the arpeggiator are left out.
+An operator's place, its key scaling and how bent its envelope is come across, and its effects take the place of the
+part's own, as when you load a sound you saved yourself (a limiter at the end stays): both overdrives, both EQs (the peak
+that does most), phaser, flanger, tremolo, delays and reverb, each by the nearest of ours. Its noise (X), the cabinet, talk wah,
+the envelopes' tempo and stages, morphing and the arpeggiator are left out. FM8 sounds imported by earlier versions keep
+what was read then; import the file again to get the rest.
 
 The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
 the originals had no memories that could be sent to a computer.

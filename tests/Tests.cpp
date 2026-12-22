@@ -403,12 +403,19 @@ namespace madeUp
         };
         for (int e = 0; e < 9; ++e) if (e == 0) record ({ 10, 200, 300 }); else if (e == 8) record ({ 1, 80, 300 }); else record ({ 1, 500, 1 });
         for (int e = 0; e < 9; ++e) if (e == 0) record ({ 1, 0.5f, 0 }); else if (e == 8) record ({ 1, 0, -1 }); else record ({ 1, 1, 0 });
-        for (int e = 0; e < 9; ++e) record ({ 0.5f, 0.5f, 0.5f });
-        for (int e = 0; e < 9 + 9 + 6; ++e) record ({ 0 });
+        for (int e = 0; e < 9; ++e) if (e == 1) record ({ 0.5f, 0.5f }); else record ({ 0.5f, 0.9f, 0.9f }); // B's envelope is straight
+        for (int e = 0; e < 9; ++e) record ({ 0, 60, 127 });
+        for (int e = 0; e < 9; ++e) if (e == 0) record ({ 0, 0, -33.5f }); else record ({ 0, 0, 0 }); // A is quieter above middle C
+        for (int e = 0; e < 6; ++e) record ({ 0.5f, 0.5f, 0.5f });
         const auto envelopeEnd = (long) (inner.size() - (he + 1505));
         const auto place = [&] (long offset) { return (size_t) ((long) pay + offset - 28 + (offset >= 1561 ? envelopeEnd - 651 : 0)); };
         inner.resize (place (2600), 0);
         inner[place (1201)] = 1; inner[place (1202)] = 1; inner[place (1208)] = 1; // A, B and Z on
+        inner[place (1183)] = 1;                              // A is held while its key is, B isn't
+        inner[place (2248)] = (juce::uint8) (256 - 50);       // A is to the left
+        putFloat (place (672), 100.0f);                       // the effects are all the way up
+        putFloat (place (432), 1.0f); putFloat (place (436), 0.5f); putFloat (place (440), 0.5f); putFloat (place (444), 0.8f); putFloat (place (448), 0.5f); // reverb
+        putFloat (place (520), 1.0f); putFloat (place (492), 50.0f); putFloat (place (504), 40.0f); putFloat (place (508), 100.0f); putFloat (place (524), 40.0f); // delay
         putFloat (place (1219), 1.0f); putFloat (place (1223), 2.0f); putFloat (place (1227), 1.0f);
         inner[place (2212 + 44 * 1 + 4 * 0)] = 50;          // B changes A
         inner[place (2212 + 44 * 0 + 4 * 7)] = 100;         // A into Z
@@ -641,6 +648,78 @@ static void testPresetImport (const juce::File& where)
         check (lib.importPresets (K::nordLead4, { save ("Other.nl4s", block ([&] { auto d = nl4 (sound); d[9] = 'x'; return d; }())) }) < 0
                    && lib.importPresets (K::nordLead4, { save ("Short.nl4s", block ([&] { auto d = nl4 (sound); d.resize (300); return d; }())) }) < 0,
                "a file of another kind or size is turned away");
+
+        // Its morphs: 19 bits each, after how many there are. The wheel opens the filter and brings the LFO in; touch shortens the attack
+        auto morphing = sound;
+        auto morph = [&morphing, count = 0] (int knob, int from, int by) mutable
+        {
+            const auto first = 603 + 19 * count++;
+            morphing.insert (morphing.end(), { { 596, 7, count }, { first, 7, knob }, { first + 7, 4, from }, { first + 11, 8, by & 255 } });
+        };
+        morphing.insert (morphing.end(), { { 409, 3, 1 }, { 423, 7, 10 }, { 437, 7, 60 }, { 237, 7, 60 }, { 352, 7, 50 } });
+        morph (9, 0, 40); morph (36, 1, -40); morph (50, 0, 60); morph (50, 3, 90);
+        check (lib.importPresets (K::nordLead4, { save ("Morphing.nl4s", block (nl4 (morphing))) }) >= 0 && lib.load (lib.indexOf ("Morphing", "Morphing"), c), "a program with morphs");
+        check (m.param ("morphFrom").choiceIndex() == 0 && std::abs (m.param ("morphCutoff").natural() - 94.5f) < 2.0f && m.param ("morphLfoAmount").natural() > 30.0f
+                   && m.param ("lfoAmount").get() < 0.01f && m.param ("lfoTo").choiceIndex() == 1, "brings what the wheel does, also from nothing");
+        check (m.param ("morphAttack").natural() == 0.0f && m.param ("loudAttack").natural() < 5.0f, "with touch as it is for a key struck well");
+        const auto shut = render (c, 0.5, 1.0).rms;
+        check (m.param ("cutoff").natural() < 40.0f && shut < 0.05f, "a filter nearly shut, as it is until then: " + juce::String (shut));
+
+        auto byTouch = sound;
+        byTouch.insert (byTouch.end(), { { 423, 7, 10 }, { 596, 7, 1 }, { 603, 7, 50 }, { 610, 4, 1 }, { 614, 8, 60 } });
+        check (lib.importPresets (K::nordLead4, { save ("Touchy.nl4s", block (nl4 (byTouch))) }) >= 0 && lib.load (lib.indexOf ("Touchy", "Touchy"), c)
+                   && m.param ("morphFrom").choiceIndex() == 1 && m.param ("morphCutoff").natural() > 90.0f && m.param ("cutoff").natural() < 40.0f, "touch moves it where the wheel doesn't");
+
+        // A performance: four programs in one file, here with the first, third and fourth on, split at middle C
+        auto four = Data (1295, 0);
+        const char* head = "CBIN\x02\0\0\0nl4p";
+        std::copy (head, head + 12, four.begin());
+        for (int i = 0; i < 4; ++i)
+        {
+            auto one = sound;
+            one.push_back ({ 321, 7, 60 + i });
+            const auto p = nl4 (one);
+            std::copy (p.begin() + 20, p.begin() + 335, four.begin() + 27 + 315 * i);
+        }
+        const auto setBits = [&four] (int bit, int bits, int value)
+        {
+            for (int i = 0; i < bits; ++i)
+            {
+                auto& b = four[(size_t) ((bit + i) / 8)];
+                const auto mask = 0x80 >> ((bit + i) % 8);
+                b = (juce::uint8) (((value >> (bits - 1 - i)) & 1) != 0 ? b | mask : b & ~mask);
+            }
+        };
+        setBits (210, 4, 0b1101); setBits (223, 1, 1); setBits (224, 7, 60);
+        const auto at = lib.importPresets (K::nordLead4Set, { save ("Sets.zip", zip ({ { "Sets.nl4pbundle", zip ({ { "Performance/Bank A/Two   Hands.nl4p", block (four) } }) } })) });
+        check (at >= 0 && lib.entries()[(size_t) at].isKeysplit && lib.entries()[(size_t) at].name == "Two Hands" && ! lib.load (at, c), "imports a Nord Lead 4 performance, as a keysplit");
+        Keysplit k;
+        k.prepare (48000, 256);
+        k.parts().front()->chain.addEffect ("wah", 0);
+        k.addPart(); k.addPart(); k.addPart(); k.addPart();
+        check (lib.load (at, k) && k.parts().size() == 3, "it has a part for each program that sounds");
+        if (k.parts().size() == 3)
+        {
+            const auto& p = k.parts();
+            check (p[0]->lowKey() == 0 && p[0]->highKey() == 59 && p[1]->lowKey() == 60 && p[1]->highKey() == 127 && p[2]->lowKey() == 60, "the first two to the left of the split");
+            check (std::round (p[0]->chain.morphLead().param ("semi2").natural()) == 0.0f && std::round (p[1]->chain.morphLead().param ("semi2").natural()) == 2.0f
+                       && std::round (p[2]->chain.morphLead().param ("semi2").natural()) == 3.0f && &p[2]->chain.instrument() == &p[2]->chain.morphLead(), "each with its own program");
+            check (p[0]->chain.numEffects() == 0 || p[0]->chain.effectAt (0).info.id != "wah", "and nothing of what was there");
+            check (! p[0]->isEdited() && p[0]->soundName == "Two Hands A", "named for it");
+        }
+        setBits (210, 4, 0);
+        check (preset::read (K::nordLead4Set, "x.nl4p", block (four)).empty() && preset::read (K::nordLead4, "x.nl4p", block (four)).empty(), "one with nothing on is turned away");
+        for (int t = 0; t < 60; ++t)
+        {
+            juce::Random any (t);
+            for (size_t i = 20; i < four.size(); ++i) four[i] = (juce::uint8) any.nextInt (256);
+            four[26] |= 0x04;
+            for (const auto& b : preset::read (K::nordLead4Set, "x.nl4p", block (four)))
+                for (const auto& s : b.sounds)
+                    for (const auto& place : preset::partsOf (K::nordLead4Set, s.data))
+                        check (fits (m, place.settings) && place.low >= 0 && place.low <= place.high && place.high <= 127, "whatever a performance holds, it can be played");
+        }
+        check (preset::partsOf (K::nordLead4Set, block (Data (100, 1))).empty(), "and a short one is not read");
     }
 
     // Minimoog Voyager: two oscillators an octave apart, synced, two low-pass filters, vibrato on the wheel
@@ -704,6 +783,17 @@ static void testPresetImport (const juce::File& where)
                     return m.param ("route" + juce::String (k) + "amount").natural();
             return 0.0f;
         };
+        check (m.param ("op1pan").get() < 0.4f && std::abs (m.param ("op2pan").get() - 0.5f) < 0.01f, "each operator's place");
+        check (std::abs (m.param ("op1keyScale").natural() - 60.0f) < 12.0f && m.param ("op2keyScale").natural() == 0.0f, "its key scaling: " + juce::String (m.param ("op1keyScale").natural()));
+        check (m.param ("op2sustain").get() == 0.0f && m.param ("op2release").natural() > 1.5f, "an operator that isn't held, and a straighter envelope");
+        {
+            std::vector<juce::String> ids;
+            for (int i = 0; i < c.numEffects(); ++i) ids.push_back (c.effectAt (i).info.id);
+            check (ids == std::vector<juce::String> { "delay", "reverb", "limiter" }, "its effects take the place of those there were, before the limiter");
+            check (ids.size() == 3 && std::abs (c.effectAt (0).param ("time").natural() - 375.0f) < 5.0f && std::abs (c.effectAt (1).param ("mix").get() - 0.3f) < 0.02f
+                       && c.effectAt (1).param ("size").get() > 0.75f && c.effectAt (0).enabled && c.effectAt (1).enabled, "set as they were");
+            check (lib.load (at, c) && c.numEffects() == 3, "and loading it again adds no more");
+        }
         check (std::abs (routeOf (3, 0) - 50.0f) < 0.5f && std::abs (m.param ("modDecay").natural() - 80.0f) < 2.0f && m.param ("modSustain").get() < 0.01f,
                "the pitch envelope, through the mod envelope");
         check (std::abs (routeOf (1, 1) + 40.0f) < 0.5f && std::abs (routeOf (2, 0) - 5.0f) < 0.5f, "what the LFOs change");
@@ -712,6 +802,8 @@ static void testPresetImport (const juce::File& where)
             // A sound kept before these were read: a shorter record, which still loads, without them
             const auto banks = preset::read (K::fm8, "x", block (file));
             auto older = banks.at (0).sounds.at (0).data;
+            older.setSize (older.getSize() - (6 * 7 + 1 + 87) * sizeof (float));
+            check (! preset::settingsOf (K::fm8, older).empty() && ! preset::effectsOf (K::fm8, older), "a sound kept before its effects were read still loads");
             older.setSize (older.getSize() - (6 * 5 + 11) * sizeof (float));
             const auto was = preset::settingsOf (K::fm8, older);
             check (! was.empty() && std::none_of (was.begin(), was.end(), [] (const auto& v) { const juce::String id (v.first); return id.startsWith ("route") || id.endsWith ("touch"); }),
@@ -878,7 +970,7 @@ static int importFrom (const juce::ArgumentList& args)
 {
     const auto id = args.getValueForOption ("--import");
     const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
-    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
+    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, nordlead4set, synth1, virus, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
     juce::Array<juce::File> files;
     for (int i = 1; i < args.size(); ++i)
         if (! args[i].isOption())
@@ -888,8 +980,11 @@ static int importFrom (const juce::ArgumentList& args)
             else files.add (f);
         }
     const auto quick = args.containsOption ("--quick"); // without playing them
+    const auto morphed = args.containsOption ("--morphed"); // the Morph Lead's with the wheel up
     Chain c;
     effectsOff (c);
+    Keysplit k; // for those that are several sounds at once
+    k.prepare (48000, 256);
     int sounds = 0, silent = 0, loud = 0, wrong = 0;
     std::vector<float> levels;
     for (const auto& f : files)
@@ -900,10 +995,46 @@ static int importFrom (const juce::ArgumentList& args)
             for (const auto& s : bank.sounds)
             {
                 ++sounds;
+                if (preset::isKeysplit (format->kind))
+                {
+                    const auto places = preset::partsOf (format->kind, s.data);
+                    auto isWrong = places.empty();
+                    for (const auto& p : places) isWrong = ! fits (c.morphLead(), p.settings) || isWrong;
+                    wrong += isWrong;
+                    if (quick || isWrong) continue;
+                    while (k.parts().size() > places.size()) k.removePart (*k.parts().back());
+                    while (k.parts().size() < places.size()) k.addPart();
+                    for (size_t i = 0; i < places.size(); ++i)
+                    {
+                        auto& part = *k.parts()[i];
+                        part.setRange (places[i].low, places[i].high);
+                        part.chain.morphLead().apply (places[i].settings);
+                        part.chain.use (part.chain.morphLead());
+                        while (part.chain.numEffects() > 0) part.chain.removeEffect (0);
+                    }
+                    juce::AudioBuffer<float> block (2, 256);
+                    float sum = 0.0f, peak = 0.0f;
+                    const auto blocks = 48000 * 5 / 2 / 256;
+                    for (int n = 0; n < blocks; ++n)
+                    {
+                        juce::MidiBuffer midi;
+                        if (n == 0) for (int key : { 36, 60, 64, 67 }) midi.addEvent (juce::MidiMessage::noteOn (1, key, 0.8f), 0);
+                        if (n == blocks * 2 / 5) for (int key : { 36, 60, 64, 67 }) midi.addEvent (juce::MidiMessage::noteOff (1, key), 0);
+                        k.render (block, midi);
+                        peak = juce::jmax (peak, block.getMagnitude (0, 256));
+                        sum += juce::square (block.getRMSLevel (0, 0, 256));
+                    }
+                    const auto rms = std::sqrt (sum / (float) blocks);
+                    levels.push_back (rms);
+                    silent += rms < 0.01f; loud += peak > 1.3f;
+                    std::cout << bank.name << ": " << s.name << ": " << places.size() << " parts, rms " << rms << " peak " << peak << std::endl;
+                    continue;
+                }
                 auto* m = playerOf (c, format->kind);
                 if (m == nullptr) continue;
                 if (! fits (*m, preset::settingsOf (format->kind, s.data))) { ++wrong; std::cout << "does not fit: " << bank.name << ": " << s.name << std::endl; }
                 if (quick) continue;
+                if (morphed) if (auto* p = m->findParam ("morphFrom")) p->set (1.0f / 3.0f); // touch, which is as good as the wheel up
                 m->enabled = true;
                 c.use (*m);
                 // One key for those that play one note; the 3-Osc Analog and FM Matrix call it Voices
@@ -5307,7 +5438,7 @@ int main (int argc, char** argv)
             if (byPlaying != nullptr)
             {
                 byPlaying->triggerClick();
-                juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+                check (waitFor ([&] { return byPlaying->getButtonText() != "Set by playing"; }), "it asks for the first"); // however slow the computer is
                 host.heardFrom ("Kurzweil PC3 MIDI 1", juce::MidiMessage::noteOff (1, 40)); // only a key going down counts
                 juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
                 check (host.numberOf ("KeyStudio MIDI 1") == 1, "not by letting go of one");
