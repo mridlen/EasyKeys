@@ -1,5 +1,4 @@
 #include "LadderModule.h"
-#include <complex>
 #include <numeric>
 
 namespace ek
@@ -75,56 +74,59 @@ LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s 
     for (auto& k : kernel) k /= sum;
 }
 
-float LadderModule::response (float x) const
-{
-    const auto hz = 20.0f * std::pow (900.0f, x);
-    const std::complex<float> s (1.0f, hz / cutoff->natural());
-    const auto k = 4.1f * resonance->get();
-    const auto h = (1.0f + 0.5f * k) / std::abs (s * s * s * s + k);
-    return juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (h, -60.0f) + 36.0f) / 60.0f);
-}
-
 std::vector<Page> LadderModule::panel()
 {
-    Graph filter;
-    filter.type = Graph::Type::curve;
-    filter.curve = [this] (float x) { return response (x); };
-    filter.dragX = "cutoff";
-    filter.dragY = "resonance";
-    filter.watched = { "cutoff", "resonance" };
-    const auto envelope = [] (const juce::String& id)
+    const auto one = [] (Control c) { Cell cell; cell.controls = { std::move (c) }; return cell; };
+    const auto two = [] (Control a, Control b) { Cell cell; cell.controls = { std::move (a), std::move (b) }; return cell; };
+    const auto text = [] (const char* t) { Cell cell; cell.text = t; return cell; };
+    const auto envelope = [] (const juce::String& id, const juce::String& name)
     {
-        Graph g;
-        g.type = Graph::Type::envelope;
-        g.adsr = { id + "Attack", id + "Decay", id + "Sustain", id + "Release" };
-        g.watched = g.adsr;
-        return g;
+        Cell cell;
+        cell.text = name;
+        cell.span = 2;
+        cell.graph.type = Graph::Type::envelope;
+        cell.graph.adsr = { id + "Attack", id + "Decay", id + "Sustain", id + "Release" };
+        cell.graph.watched = cell.graph.adsr;
+        return cell;
     };
-    const auto knobs = [] (const juce::String& id) -> std::vector<Control>
-    {
-        return { { id + "Attack", "Attack" }, { id + "Decay", "Decay" }, { id + "Sustain", "Sustain" }, { id + "Release", "Release" } };
-    };
-    return {
-        { "Sound", {
-            { { "Oscillator 1", 1.0f, { { { "range1", "" } }, { { "wave1", "" } }, { { "level1", "Level" } } } },
-              { "Oscillator 2", 1.0f, { { { "range2", "" } }, { { "wave2", "" } }, { { "tune2", "Tune" }, { "level2", "Level" } } } },
-              { "Oscillator 3", 1.0f, { { { "range3", "" }, { "follow3", "Keys" } }, { { "wave3", "" } }, { { "tune3", "Tune" }, { "level3", "Level" } } } },
-              { "Noise and growl", 0.9f, { { { "noiseColour", "" } }, {}, { { "noise", "Noise" }, { "feedback", "Growl" } } } } },
-            { { "Filter", 1.1f, { { { "cutoff", "Cutoff" }, { "resonance", "Resonance" }, { "contour", "Envelope" }, { "track", "Key track" } } }, filter },
-              { "Filter envelope", 1.0f, { knobs ("filter") }, envelope ("filter") },
-              { "Loudness envelope", 1.0f, { knobs ("loud") }, envelope ("loud") } } } },
-        { "Voices", {
-            { { "Voices: spread is for unison and chords", 1.0f, { { { "voices", "" } }, {}, { { "spread", "Spread" }, { "glide", "Glide" }, { "touch", "Touch" } } } },
-              { "One note and unison: which key wins", 1.0f, { { { "priority", "" } }, { { "retrigger", "Restart envelopes with every key" } } } },
-              { "Character", 0.6f, { {}, {}, { { "drift", "Drift" }, { "volume", "Volume" } } } } },
-            { { "Movement: the mod wheel brings it in", 1.0f, { { { "modSource", "" }, { "lfoShape", "" } },
-                                                              { { "lfoRate", "LFO speed" }, { "modPitch", "To pitch" }, { "modFilter", "To filter" }, { "modBase", "Without wheel" } } } } } } },
-        { "More", {
-            { { "Oscillators: sync, FM and the variable wave", 1.0f, { { { "sync", "Sync 2 to 1" } },
-                                                                       { { "fm", "3 to 1 FM" }, { "sweep1", "Wave 1" }, { "sweep2", "Wave 2" }, { "sweep3", "Wave 3" } } } },
-              { "Filters: side by side, or a band", 1.0f, { { { "filterMode", "" } }, { { "slope", "" } }, { { "spacing", "Spacing" } } } } },
-            { { "Second bus, always on", 1.0f, { { { "bus2Source", "" } }, { { "bus2To", "" } }, { { "bus2Amount", "Amount" } } } } } } }
-    };
+    const juce::StringArray waves { "Triangle", "Shark", "Saw", "Square", "Wide", "Narrow", "Variable" };
+    const auto wave = [&] (const juce::String& n) { return one ({ "wave" + n, "", waves }); };
+    const auto sweep = [&] (const juce::String& n) { return one ({ "sweep" + n, "Variable", {}, "wave" + n, waves.indexOf ("Variable") }); };
+
+    // As on the classic: a line for each oscillator, and the sound going from left to right
+    Section oscillators { "Oscillators", 416.0f, {} }, mixer { "Mixer", 158.0f, {} }, filter { "Filter and envelopes", 416.0f, {} };
+    oscillators.ruled = true;
+    oscillators.columns = { 18, 78, 62, 102, 62, 72 };
+    oscillators.grid = {
+        { text ("1"), one ({ "range1", "" }), text ("-"), wave ("1"), sweep ("1"), {} },
+        { text ("2"), one ({ "range2", "" }), one ({ "tune2", "Tune" }), wave ("2"), sweep ("2"), one ({ "sync", "Sync" }) },
+        { text ("3"), two ({ "range3", "" }, { "follow3", "Keys" }), one ({ "tune3", "Tune" }), wave ("3"), sweep ("3"), one ({ "fm", "FM to 1" }) } };
+    mixer.columns = { 58, 84 };
+    mixer.grid = { { one ({ "level1", "Level 1" }), one ({ "noise", "Noise" }) },
+                   { one ({ "level2", "Level 2" }), one ({ "noiseColour", "" }) },
+                   { one ({ "level3", "Level 3" }), one ({ "feedback", "Growl" }) } };
+    filter.columns = { 106, 58, 59, 59, 59, 59 };
+    filter.corner = { "retrigger", "Restart every key" };
+    filter.grid = {
+        { two ({ "filterMode", "", { "1 low-pass", "2, stereo", "Band" } }, { "slope", "", { "24 dB", "18 dB", "12 dB", "6 dB" } }), one ({ "spacing", "Spacing" }),
+          one ({ "cutoff", "Cutoff" }), one ({ "resonance", "Resonance" }), one ({ "contour", "Envelope" }), one ({ "track", "Key track" }) },
+        { envelope ("filter", "Filter envelope"), one ({ "filterAttack", "Attack" }), one ({ "filterDecay", "Decay" }), one ({ "filterSustain", "Sustain" }), one ({ "filterRelease", "Release" }) },
+        { envelope ("loud", "Loudness envelope"), one ({ "loudAttack", "Attack" }), one ({ "loudDecay", "Decay" }), one ({ "loudSustain", "Sustain" }), one ({ "loudRelease", "Release" }) } };
+
+    Section movement { "Movement, with the mod wheel", 358.0f, {} }, second { "Second movement", 186.0f, {} }, voicing { "Voices", 310.0f, {} }, output { "Output", 128.0f, {} };
+    movement.columns = { 110, 58, 58, 58, 58 };
+    movement.grid = { { two ({ "modSource", "", { "LFO", "Osc 3", "Noise", "S & H" } }, { "lfoShape", "", { "Smooth", "Square" } }),
+                        one ({ "lfoRate", "LFO speed" }), one ({ "modPitch", "To pitch" }), one ({ "modFilter", "To filter" }), one ({ "modBase", "No wheel" }) } };
+    second.columns = { 110, 60 };
+    second.grid = { { two ({ "bus2Source", "", { "Off", "LFO", "Osc 3", "Noise", "S & H", "Filter env" } },
+                           { "bus2To", "", { "Pitch", "Osc 2", "Osc 3", "Filter", "Variable", "LFO speed" } }), one ({ "bus2Amount", "Amount" }) } };
+    voicing.columns = { 117, 59, 59, 59 };
+    voicing.grid = { { two ({ "voices", "", { "One note", "Unison", "Chords" } }, { "priority", "", { "Newest key", "Lowest key", "Highest key" } }),
+                       one ({ "spread", "Spread" }), one ({ "glide", "Glide" }), one ({ "touch", "Touch" }) } };
+    output.columns = { 56, 56 };
+    output.grid = { { one ({ "drift", "Drift" }), one ({ "volume", "Volume" }) } };
+
+    return { { "Sound", { { oscillators, mixer, filter }, { movement, second, voicing, output } } } };
 }
 
 //==============================================================================

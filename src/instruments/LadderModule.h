@@ -80,7 +80,6 @@ private:
     void rest (Voice&);
     void updateContours();
     void clean();
-    float response (float x) const; // of the filter, for the panel
 
     Param *range[3], *wave[3], *level[3], *tune[3] {}, *follow3;
     Param *noise, *noiseColour, *feedback;
