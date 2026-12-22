@@ -25,6 +25,20 @@ trademark in the app and no code copied from other clones. What makes it that sy
 
 Sliders suit it better than knobs, as on the original. Presets as for every synth, and Surprise too.
 
+### 3-Osc Analog: one panel, laid out like a Minimoog
+Asked for because today's panel isn't as intuitive as the classic single one. It has three pages (Sound, Voices, More),
+the oscillators stand side by side, and what belongs to one oscillator is spread out: its variable wave, sync and FM are
+on More, away from its range and wave on Sound. Wanted:
+- The three oscillators as three lines, one under the other, with the same control in the same column: range, tune,
+  wave, variable wave and level. Oscillator 2's sync, and oscillator 3's keys switch and FM, sit on their own line.
+- The sound read from left to right, as on the original: movement and glide, oscillators, mixer, then the filter and
+  loudness envelopes.
+- Everything on one page if it fits, or two at most: then the second holds only what was added beyond the
+  Minimoog (voices and spread, the filter modes, slope and spacing, the second bus).
+
+Knobs stay full size (the panel tests check it) and easy to touch; the graphs can shrink or go to make room.
+Only the layout changes: the same controls and ids, so sounds, presets and saved songs stay as they are.
+
 ### FM8 import: what PR #20 left out
 PR #20 brought FM8 imports nearer the ballpark (operator switches, touch, Hz offsets, both LFOs, the pitch envelope).
 Still left out: operator pan, key scaling, envelope curves and loops, Z's filter, and FM8's effects (an imported
