@@ -67,7 +67,7 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   - **16-Bit Console**: six voices of four-operator FM in eight arrangements, with the roughness of the chip's
     converter, and square waves and noise from its little helper. Twenty-three sounds
 
-  They can play chords, one note, or share a single chip's channels among the keys
+  They can play chords or one note, and the two 8-bit ones can share one chip's channels among the keys
 - **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
   pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
   cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
