@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../core/Module.h"
+#include "VocoderBands.h"
 
 namespace ek
 {
@@ -42,19 +42,6 @@ public:
     void reset() override; // silence
 
 private:
-    using Bands = std::array<float, maxBands>;
-
-    /** Two band-pass filters in a row for every band. */
-    struct Filters
-    {
-        Bands a1 {}, a2 {}, a3 {}, peak {};
-        void tune (int band, float hz, float q, float sampleRate);
-    };
-    struct Memory
-    {
-        Bands s1 {}, s2 {}, s3 {}, s4 {};
-        void run (const Filters&, float in, Bands& out, int count);
-    };
     struct Note
     {
         int key = -1, channel = 0;
@@ -67,8 +54,6 @@ private:
     void handle (const juce::MidiMessage&);
     void playNotes (float* left, float* right, int n);
     void setBands (int count);
-    void tuneSynth();
-    void drawBands (juce::Graphics&, juce::Rectangle<float>) const;
     static int bandsFor (int choice) { return choice == 0 ? 10 : choice == 1 ? 16 : 24; }
 
     Param *input, *bands, *smooth, *formant, *consonants, *shape, *thick, *low, *breath, *bright, *attack, *release, *volume;
@@ -79,16 +64,11 @@ private:
     // Audio thread
     VoiceFeed feed;
     float rate = 48000.0f;
-    int count = 16;
-    float quality = 1.0f;
-    Bands hz {}, gain {}, rise {}, follow {}, level {};
-    Filters hearing, speaking;
-    Memory ear, mouthL, mouthR;
+    VocoderBands<maxBands> voiceBands;
     std::array<Note, numVoices> notes;
     juce::uint32 clock = 0;
     bool pedal = false;
     float bend = 0.0f, wheel = 0.0f, vibrato = 0.0f;
-    float shift = 0.0f, tilt = 0.5f;                    // as the filters are tuned now
     float shapeNow = 0.0f, thickNow = 0.0f, lowNow = 0.0f, breathNow = 0.0f, hissNow = 0.0f; // gliding to the knobs
     float hiss1 = 0.0f, hiss2 = 0.0f, presence = 0.0f;
     juce::uint32 seed = 1;

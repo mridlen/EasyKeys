@@ -1,5 +1,6 @@
 #include "Song.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/VocoderEffect.h"
 
 namespace ek
 {
@@ -266,7 +267,12 @@ void Song::removeInput (AudioInput& in)
     dropInput (in);
     for (auto* l : order)
         for (auto* p : l->keysplit.parts())
-            if (auto& v = p->chain.vocoder(); v.voice() > gone) v.setVoice (v.voice() - 1);
+        {
+            auto& c = p->chain;
+            if (auto& v = c.vocoder(); v.voice() > gone) v.setVoice (v.voice() - 1);
+            for (int i = 0; i < c.numEffects(); ++i)
+                if (auto* v = dynamic_cast<VocoderEffect*> (&c.effectAt (i)); v != nullptr && v->voice() > gone) v->setVoice (v->voice() - 1);
+        }
 }
 
 void Song::dropInput (AudioInput& in)

@@ -3,8 +3,7 @@
 namespace ek
 {
 
-static constexpr float lowest = 120.0f, highest = 7600.0f; // where words are
-static constexpr int chunk = 16;                           // samples between updates of slow things
+static constexpr int chunk = 16; // samples between updates of slow things
 
 VocoderModule::VocoderModule() : Module ({ "vocoder", "Vocoder", "Sing or talk while you play: the keys get your words", 0xffff7fa8, true })
 {
@@ -33,32 +32,33 @@ VocoderModule::VocoderModule() : Module ({ "vocoder", "Vocoder", "Sing or talk w
     attack = &add (Param::logarithmic ("attack", "Attack", 2.0f, 2000.0f, 5.0f, "ms"));
     release = &add (Param::logarithmic ("release", "Release", 10.0f, 4000.0f, 120.0f, "ms"));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
-    setBands (count);
+    voiceBands.set (voiceBands.count, rate);
 }
 
-juce::String VocoderModule::status() const
+juce::String vocoderStatus (int h, int voice, const juce::String& voiceName)
 {
-    const auto h = heard.load();
     if (h < 0) return {};
-    if (h / 2 == 0)       return "It needs a voice to listen to";
-    if (voice() >= h / 2) return "This song has no " + input->text();
+    if (h / 2 == 0)     return "It needs a voice to listen to";
+    if (voice >= h / 2) return "This song has no " + voiceName;
     return h % 2 == 0 ? "Inputs are off. Keep the speakers low if a microphone is near them." : juce::String();
 }
 
-Module::Remedy VocoderModule::remedy() const
+Module::Remedy vocoderRemedy (int h, int voice)
 {
-    const auto h = heard.load();
-    if (h < 0) return Remedy::none;
-    if (h / 2 == 0) return Remedy::addVoice;
-    return voice() < h / 2 && h % 2 == 0 ? Remedy::inputsLive : Remedy::none;
+    if (h < 0) return Module::Remedy::none;
+    if (h / 2 == 0) return Module::Remedy::addVoice;
+    return voice < h / 2 && h % 2 == 0 ? Module::Remedy::inputsLive : Module::Remedy::none;
 }
+
+juce::String VocoderModule::status() const { return vocoderStatus (heard, voice(), input->text()); }
+Module::Remedy VocoderModule::remedy() const { return vocoderRemedy (heard, voice()); }
 
 std::vector<Page> VocoderModule::panel()
 {
     Graph g;
     g.type = Graph::Type::picture;
     g.live = true;
-    g.picture = [this] (juce::Graphics& to, juce::Rectangle<float> r) { drawBands (to, r); };
+    g.picture = [this] (juce::Graphics& to, juce::Rectangle<float> r) { drawVocoderBands (to, r, shown.data(), numShown, juce::Colour (info.accent)); };
     return { { "Vocoder", {
         { { "Your voice: deep to bright", 1.0f, { { { "voice", "" }, { "bands", "" } },
                                                   { { "smooth", "Smoothness" }, { "formant", "Voice shift" }, { "consonants", "Consonants" } } }, g } },
@@ -66,77 +66,23 @@ std::vector<Page> VocoderModule::panel()
           { "Shape and level", 1.35f, { { { "attack", "Attack" }, { "release", "Release" }, { "bright", "Brightness" }, { "volume", "Volume" } } } } } } } };
 }
 
-void VocoderModule::drawBands (juce::Graphics& g, juce::Rectangle<float> r) const
+void drawVocoderBands (juce::Graphics& g, juce::Rectangle<float> r, const std::atomic<float>* shown, int n, juce::Colour colour)
 {
-    const auto n = numShown.load();
     const auto w = r.getWidth() / (float) n;
     for (int b = 0; b < n; ++b)
     {
-        const auto db = juce::Decibels::gainToDecibels (shown[(size_t) b].load (std::memory_order_relaxed), -60.0f);
+        const auto db = juce::Decibels::gainToDecibels (shown[b].load (std::memory_order_relaxed), -60.0f);
         const auto h = juce::jmax (2.0f, r.getHeight() * juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 54.0f));
-        g.setColour (juce::Colour (info.accent).withAlpha (h > 2.0f ? 0.9f : 0.3f));
+        g.setColour (colour.withAlpha (h > 2.0f ? 0.9f : 0.3f));
         g.fillRoundedRectangle (r.getX() + w * (float) b + 2.0f, r.getBottom() - h, w - 4.0f, h, 2.0f);
     }
 }
 
 //==============================================================================
-void VocoderModule::Filters::tune (int band, float f, float q, float sampleRate)
-{
-    const auto b = (size_t) band;
-    const auto g = std::tan (juce::MathConstants<float>::pi * juce::jlimit (30.0f, sampleRate * 0.45f, f) / sampleRate);
-    const auto k = 1.0f / q;
-    a1[b] = 1.0f / (1.0f + g * (g + k));
-    a2[b] = g * a1[b];
-    a3[b] = g * a2[b];
-    peak[b] = k; // brings the middle of the band to a gain of one
-}
-
-void VocoderModule::Memory::run (const Filters& f, float in, Bands& out, int n)
-{
-    for (size_t b = 0; b < (size_t) n; ++b)
-    {
-        const auto v3 = in - s2[b];
-        const auto v1 = f.a1[b] * s1[b] + f.a2[b] * v3, v2 = s2[b] + f.a2[b] * s1[b] + f.a3[b] * v3;
-        s1[b] = 2.0f * v1 - s1[b];
-        s2[b] = 2.0f * v2 - s2[b];
-
-        const auto w3 = v1 * f.peak[b] - s4[b];
-        const auto w1 = f.a1[b] * s3[b] + f.a2[b] * w3, w2 = s4[b] + f.a2[b] * s3[b] + f.a3[b] * w3;
-        s3[b] = 2.0f * w1 - s3[b];
-        s4[b] = 2.0f * w2 - s4[b];
-        out[b] = w1 * f.peak[b];
-    }
-}
-
 void VocoderModule::setBands (int n)
 {
-    count = n;
+    voiceBands.set (n, rate);
     numShown = n;
-    const auto step = std::pow (highest / lowest, 1.0f / (float) (n - 1));
-    quality = 0.75f * std::sqrt (step) / (step - 1.0f); // so that neighbours just meet
-    for (int b = 0; b < n; ++b)
-    {
-        const auto f = hz[(size_t) b] = lowest * std::pow (step, (float) b);
-        hearing.tune (b, f, quality, rate);
-        rise[(size_t) b] = 1.0f - std::exp (-1.0f / (juce::jmax (0.0015f, 0.5f / f) * rate)); // deep bands need longer, or they buzz
-    }
-    ear = mouthL = mouthR = {};
-    follow.fill (0.0f);
-    level.fill (0.0f);
-    tuneSynth();
-}
-
-void VocoderModule::tuneSynth()
-{
-    const auto moved = std::pow (2.0f, shift / 12.0f);
-    for (int b = 0; b < count; ++b)
-    {
-        const auto i = (size_t) b;
-        speaking.tune (b, hz[i] * moved, quality, rate);
-        // Both a voice and a synth get weaker towards the top, and multiplied they would do so
-        // twice. Every other band is turned over because neighbours are out of step where they meet.
-        gain[i] = (b % 2 == 0 ? 1.0f : -1.0f) * 9.0f * std::pow (hz[i] / 700.0f, 0.1f + 0.9f * tilt);
-    }
 }
 
 void VocoderModule::prepareToPlay (double sr, int)
@@ -145,8 +91,8 @@ void VocoderModule::prepareToPlay (double sr, int)
     for (auto* s : { &duck, &loud }) s->reset (sr, s == &duck ? 0.008 : 0.03);
     duck.setCurrentAndTargetValue (1.0f);
     loud.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (volume->natural()));
-    shift = formant->natural();
-    tilt = bright->get();
+    voiceBands.shift = formant->natural();
+    voiceBands.tilt = bright->get();
     shapeNow = shape->get(); thickNow = thick->get(); lowNow = low->get(); breathNow = breath->get(); hissNow = consonants->get();
     pedal = false;
     bend = wheel = 0.0f;
@@ -157,9 +103,7 @@ void VocoderModule::prepareToPlay (double sr, int)
 void VocoderModule::reset()
 {
     for (auto& n : notes) n = {};
-    ear = mouthL = mouthR = {};
-    follow.fill (0.0f);
-    level.fill (0.0f);
+    voiceBands.clear();
     hiss1 = hiss2 = presence = 0.0f;
 }
 
@@ -260,16 +204,17 @@ void VocoderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
     // Another number of bands means other filters, so dip to silence in between
     const auto wanted = bandsFor (bands->choiceIndex());
-    if (wanted != count)
+    auto& v = voiceBands;
+    if (wanted != v.count)
     {
         if (duck.getTargetValue() > 0.0f) duck.setTargetValue (0.0f);
         else if (! duck.isSmoothing())    setBands (wanted);
     }
-    if (wanted == count && duck.getTargetValue() == 0.0f) duck.setTargetValue (1.0f);
+    if (wanted == v.count && duck.getTargetValue() == 0.0f) duck.setTargetValue (1.0f);
     loud.setTargetValue (juce::Decibels::decibelsToGain (volume->natural()));
 
-    const auto fall = 1.0f - std::exp (-1.0f / (smooth->natural() * 0.001f * rate));
-    const auto settle = 1.0f - std::exp (-1.0f / (juce::jlimit (0.002f, 0.03f, smooth->natural() * 0.00025f) * rate));
+    const auto fall = v.falling (smooth->natural(), rate);
+    const auto settle = v.settling (smooth->natural(), rate);
     const auto glide = 1.0f - std::exp (-(float) chunk / (0.02f * rate));
     const auto hissHz = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 3500.0f / rate);
 
@@ -285,11 +230,11 @@ void VocoderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         for (auto [now, to] : std::initializer_list<std::pair<float*, Param*>> { { &shapeNow, shape }, { &thickNow, thick }, { &lowNow, low },
                                                                                 { &breathNow, breath }, { &hissNow, consonants } })
             *now += (to->get() - *now) * glide;
-        if (const auto f = formant->natural(), t = bright->get(); std::abs (f - shift) > 1.0e-3f || std::abs (t - tilt) > 1.0e-4f)
+        if (const auto f = formant->natural(), t = bright->get(); std::abs (f - v.shift) > 1.0e-3f || std::abs (t - v.tilt) > 1.0e-4f)
         {
-            shift += (f - shift) * glide;
-            tilt += (t - tilt) * glide;
-            tuneSynth();
+            v.shift += (f - v.shift) * glide;
+            v.tilt += (t - v.tilt) * glide;
+            v.tune();
         }
 
         float left[chunk], right[chunk];
@@ -300,9 +245,9 @@ void VocoderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
 
         for (int i = 0; i < n; ++i)
         {
-            Bands heardIn, outL, outR;
+            VocoderBands<maxBands>::Bands outL, outR;
             const auto in = voiceIn != nullptr && std::isfinite (voiceIn[done + i]) ? voiceIn[done + i] : 0.0f;
-            ear.run (hearing, in, heardIn, count);
+            v.listen (in, fall, settle);
 
             // Notes have nothing to make an S or a T from, so the top bands get some hiss. It is
             // only heard while the voice has something up there.
@@ -314,19 +259,13 @@ void VocoderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             presence += (playing - presence) * 0.005f;
             const auto tone = 1.0f - 0.9f * breathNow;
             const auto hiss = presence * ((high - hiss2) * 0.5f * hissNow + white * 0.5f * breathNow);
-            mouthL.run (speaking, left[i] * tone + hiss, outL, count);
-            mouthR.run (speaking, right[i] * tone + hiss, outR, count);
+            v.mouthL.run (v.speaking, left[i] * tone + hiss, outL, v.count);
+            v.mouthR.run (v.speaking, right[i] * tone + hiss, outR, v.count);
 
             float sumL = 0.0f, sumR = 0.0f;
-            for (size_t b = 0; b < (size_t) count; ++b)
+            for (size_t b = 0; b < (size_t) v.count; ++b)
             {
-                const auto x = std::abs (heardIn[b]);
-                follow[b] += (x - follow[b]) * (x > follow[b] ? rise[b] : fall);
-                level[b] += (follow[b] - level[b]) * settle;
-            }
-            for (size_t b = 0; b < (size_t) count; ++b)
-            {
-                const auto g = level[b] * gain[b];
+                const auto g = v.level[b] * v.gain[b];
                 sumL += outL[b] * g;
                 sumR += outR[b] * g;
             }
@@ -337,7 +276,7 @@ void VocoderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
         done += n;
     }
     for (; event != midi.end(); ++event) handle ((*event).getMessage());
-    for (size_t b = 0; b < (size_t) count; ++b) shown[b].store (level[b] * std::sqrt (hz[b] / lowest), std::memory_order_relaxed);
+    for (size_t b = 0; b < (size_t) v.count; ++b) shown[b].store (v.shown (b), std::memory_order_relaxed);
 }
 
 //==============================================================================

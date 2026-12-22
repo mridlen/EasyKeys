@@ -12,6 +12,7 @@
 #include "../instruments/PluginModule.h"
 #include "../instruments/SamplerModule.h"
 #include "../instruments/VocoderModule.h"
+#include "../effects/VocoderEffect.h"
 #include "../instruments/WaveModule.h"
 #include "../instruments/SupersawModule.h"
 #include "../instruments/BassLineModule.h"
@@ -23,6 +24,8 @@
 #include "../instruments/HyperSynthModule.h"
 #include "../instruments/PatchSynthModule.h"
 #include "../instruments/PinSynthModule.h"
+#include "../instruments/AtomicModule.h"
+#include "../instruments/DuoSynthModule.h"
 #include "../instruments/PipeOrganModule.h"
 #include "../effects/Arpeggiator.h"
 
@@ -58,6 +61,8 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<PatchSynthModule>());
         instruments.push_back (std::make_unique<PipeOrganModule>());
         instruments.push_back (std::make_unique<PinSynthModule>());
+        instruments.push_back (std::make_unique<DuoSynthModule>());
+        instruments.push_back (std::make_unique<AtomicModule>());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -72,7 +77,7 @@ Chain::Chain (Source source)
     heard = announced = playingOrder = order;
 }
 
-static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createEq, createPhaser,
+static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createEq, createVocoder, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
                                                          createConvolution, createLimiter };
 
@@ -94,6 +99,8 @@ std::unique_ptr<Module> Chain::makeSynth (const juce::String& id)
     if (id == "hyper")    return std::make_unique<HyperSynthModule>();
     if (id == "patch")    return std::make_unique<PatchSynthModule>();
     if (id == "pin")      return std::make_unique<PinSynthModule>();
+    if (id == "atomic")    return std::make_unique<AtomicModule>();
+    if (id == "duo")       return std::make_unique<DuoSynthModule>();
     return {};
 }
 
@@ -156,6 +163,8 @@ HyperSynthModule& Chain::hyperSynth() const noexcept { return static_cast<HyperS
 PatchSynthModule& Chain::patchSynth() const noexcept { return static_cast<PatchSynthModule&> (*instruments[18]); }
 PipeOrganModule& Chain::pipeOrgan() const noexcept { return static_cast<PipeOrganModule&> (*instruments[19]); }
 PinSynthModule& Chain::pinSynth() const noexcept { return static_cast<PinSynthModule&> (*instruments[20]); }
+AtomicModule& Chain::atomic() const noexcept { return static_cast<AtomicModule&> (*instruments[22]); }
+DuoSynthModule& Chain::duoSynth() const noexcept { return static_cast<DuoSynthModule&> (*instruments[21]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 Module* Chain::instrumentWithId (const juce::String& id) const
@@ -365,6 +374,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
             e.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
             e.clock.beat.store (voices.beat, std::memory_order_relaxed);
         }
+        if (e.info.id == "vocoder-effect") static_cast<VocoderEffect&> (e).listenTo (voices, instruments.size() > 1);
         e.process (buffer, midi);
         if (! isFinite (buffer)) { buffer.clear(); e.reset(); }
     }
