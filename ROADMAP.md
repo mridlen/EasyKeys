@@ -12,16 +12,24 @@ How work goes in:
 
 ## Next
 
-### FM8 import: what PR #20 left out
-PR #20 brought FM8 imports nearer the ballpark (operator switches, touch, Hz offsets, both LFOs, the pitch envelope).
-Still left out: operator pan, key scaling, envelope curves and loops, Z's filter, and FM8's effects (an imported
-sound could bring EasyKeys effects with it). FM8's waves are best guesses (the sine stays a sine, the others become
-the richer sine); confirm their place in the file and map them more closely, if presets made for the purpose turn up.
-Same rules: FM Matrix's own sounds and saved songs must sound the same.
+### Atomic Galaxy: Andromeda import, and a real Ion bank
+PR #23 brought the synth and Ion and Micron import. Still open:
+- **Andromeda import** (messages that start `F0 00 00 0E 1D`, 2350 bytes for each program). Alesis's "A6 MIDI Sysex
+  Specification" gives the places, but no units for most values, so it needs a real bank to check against. The one the
+  user downloaded, `alesis_andromeda_g.syx`, is a mislabelled Roland JV/XP-series bank.
+- **A real Ion bank** to try the import on; so far only the Micron's 578 programs were. `alesis_ion_DivIssues(v2).syx`
+  is a mislabelled Roland D-50 bank.
+- Of the Micron's programs, 32 come out nearly silent (4 need an audio input) and 13 loud with four-note chords.
+- The Micron's effects could bring EasyKeys effects with them.
 
-### Nord Lead 4: 31 quiet bells and performances
-From PR #20's import: 31 dark bell programs come out very quiet; check whether that is the import or the sound.
-Performances (`.nl4pbundle`, four slots with splits and layers) could come in later as layered parts.
+### FM8 and Nord Lead 4 imports: what PR #24 leaves
+PR #24 brings FM8's operator places, key scaling, envelope curves and effects, and the Nord's morphs and performances.
+What is left after it:
+- FM8: its noise operator (X), which the FM Matrix has nothing for (sounds made only of noise are silent); the loops
+  inside envelopes (where they start and end in the file isn't known); cabinet and talk wah; its waves, which are still
+  best guesses. The FM Matrix's own sounds and saved songs must sound the same.
+- Nord Lead 4: the impulse morph buttons, the arpeggiator and the effects. 22 of 1273 programs can hardly be heard
+  even with the wheel up.
 
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
@@ -46,6 +54,9 @@ sound file before touching it.
 
 ## Done
 
+- **PR #23**: the 3-Osc Analog on one panel, oscillators line by line; the vocoder as an effect for any sound; the
+  Duophonic Synth, in the style of the ARP Odyssey, with 25 sounds; Atomic Galaxy, in the style of the Ion and Micron,
+  with import of their programs; instrument tests that can each be run on their own.
 - **PR #21**: a new layer starts as a copy of the sound it's layered on, its effects included; drag a sound's tab
   to another place in the sound bar (it keeps its colour; held still first while the bar scrolls), and right-click
   or long-press it to delete that sound; drag a layout's tab to another place (its number follows the place);
