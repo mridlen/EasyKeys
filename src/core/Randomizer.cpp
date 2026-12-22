@@ -8,7 +8,7 @@ namespace ek::randomizer
 
 namespace
 {
-const juce::StringArray synths { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin" };
+const juce::StringArray synths { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "atomic", "duo" };
 
 std::mutex patternsLock; // the randomizer may work on another thread than the screen's
 

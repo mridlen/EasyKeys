@@ -23,6 +23,8 @@ class MorphLeadModule;
 class HyperSynthModule;
 class PatchSynthModule;
 class PinSynthModule;
+class AtomicModule;
+class DuoSynthModule;
 class PipeOrganModule;
 class PlayerModule;
 class PluginModule;
@@ -57,6 +59,8 @@ public:
     HyperSynthModule& hyperSynth() const noexcept;
     PatchSynthModule& patchSynth() const noexcept;
     PinSynthModule& pinSynth() const noexcept;
+    AtomicModule& atomic() const noexcept;
+    DuoSynthModule& duoSynth() const noexcept;
     PipeOrganModule& pipeOrgan() const noexcept;
     PlayerModule& player() const noexcept;
     PluginModule& plugin() const noexcept;

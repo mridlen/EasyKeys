@@ -27,6 +27,13 @@ synths made famous.
 **Bass Line** and its sounds were made for EasyKeys, after the little bass line machines of the early 1980s
 whose squelch, slide and accent became acid house.
 
+**Duophonic Synth** and its sounds were made for EasyKeys, after the small two-note performance synths of the 1970s.
+
+**Atomic Galaxy** and its sounds were made for EasyKeys, after the Alesis Ion and Micron, so that their presets can be
+imported. What each setting does is from Alesis's Micron reference manual. Where each is in a preset is from the
+ion_program_decoder script kept with micronux (https://github.com/bergamote/micronux, copyright 2004 Alesis), used for
+the layout alone: none of its code is here. Checked against 578 Micron programs.
+
 **Mono Synth** and its sounds were made for EasyKeys, after the small, bright one-oscillator mono synths of
 the early 1980s.
 

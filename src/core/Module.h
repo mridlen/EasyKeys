@@ -13,6 +13,9 @@ namespace ek
 struct Control
 {
     juce::String param, label; // how it is drawn follows from the parameter's Kind
+    juce::StringArray brief {}; // shorter names for the choices, in a menu that shows the whole ones when it opens
+    juce::String onlyWhen {};   // dimmed unless this other choice...
+    int is = 0;                 // ...is this one
 };
 
 struct Graph
@@ -46,12 +49,27 @@ struct Graph
     bool live = false;         // redrawn all the time, for showing what is being heard
 };
 
+/** A place in a section whose controls line up in columns. */
+struct Cell
+{
+    std::vector<Control> controls {}; // one, or two on top of each other
+    juce::String text {};             // the number of a line; the name of a graph, above it
+    Graph graph {};
+    int span = 1;                     // how many columns it takes
+};
+
 struct Section
 {
     juce::String title;
     float width = 1.0f;                       // relative to the others in its row
     std::vector<std::vector<Control>> lines;  // rows of controls, top to bottom
     Graph graph {};
+
+    // Instead of lines and a graph: rows of cells under each other, for panels with a lot on them
+    std::vector<float> columns {}; // how wide each is, in pixels when the section is at its smallest
+    std::vector<std::vector<Cell>> grid {};
+    bool ruled = false;            // with a line between the rows
+    Control corner {};             // a switch beside the title
 };
 
 struct Page
