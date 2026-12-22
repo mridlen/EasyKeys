@@ -44,7 +44,7 @@ One new built-in synth that covers all three and loads their presets "in the bal
 suggested name (the user's ideas were "Atomic Synth" and "Spiral Galaxy Engine"). An original instrument, with no
 trademark in the app and no code copied.
 - **One engine is realistic.** The Ion and Micron share theirs: three oscillators with waves that bend continuously,
-  sync, FM and a ring modulator; two filters, each one of 17 types (low, band and high-pass of several
+  sync, FM and a ring modulator; two filters, each one of 20 types (low, band and high-pass of several
   characters, comb, vocal, phase warp); three envelopes, two LFOs, sample and hold, a tracking generator and 12
   modulation routes. The Andromeda (two oscillators with subs, two filters, three LFOs) mostly fits inside that, but
   adds much longer envelopes (delay, two decays, two releases, loops, a choice of curves) and more modulation.
@@ -54,6 +54,13 @@ trademark in the app and no code copied.
   2. Andromeda: Alesis's "A6 MIDI Sysex Specification" (5/23/02) gives the program byte by byte.
 
   Try both on real banks, not just the documents. Leave out what isn't trusted, as for the Nord Lead 3.
+- **Banks to test with** (in the user's Downloads, looked at 2026-12-21):
+  - Micron: `micron_presets_v102.zip`, the real thing. 578 programs (and 679 other items: patterns, rhythms, setups),
+    which unpack to the 315 bytes Alesis's script expects, with names and the filter and wave values in range.
+  - Ion: still needed. `alesis_ion_DivIssues(v2).syx` is a mislabelled Roland D-50 bank. The Micron's programs cover
+    nearly all of the work, but Alesis's script fills in some Micron-only settings for Ion programs.
+  - Andromeda: still needed. `alesis_andromeda_g.syx` is a mislabelled Roland JV/XP-series bank. A real one has
+    messages that start `F0 00 00 0E 1D`, 2350 bytes for each program.
 - **Effects** aren't part of the synth. An imported sound could bring EasyKeys effects with it where they match;
   otherwise it comes in dry.
 - The Andromeda's sequencer and arpeggiator, and the Micron's patterns and rhythms, are left out at first.
