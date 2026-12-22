@@ -47,6 +47,10 @@
 #include "instruments/PatchSynthModule.h"
 #include "instruments/PinSynthModule.h"
 #include "instruments/DuoSynthModule.h"
+#include "instruments/BinauralModule.h"
+#include "instruments/ComputerChipModule.h"
+#include "instruments/Console8Module.h"
+#include "instruments/Console16Module.h"
 #include "instruments/AtomicModule.h"
 #include "app/ControlServer.h"
 #if ! JUCE_WINDOWS
@@ -1105,6 +1109,320 @@ static int importFrom (const juce::ArgumentList& args)
     return wrong > 0 ? 1 : 0;
 }
 
+//==============================================================================
+/** The synths after old sound chips, and the one with a synth for each ear. */
+static void testChipsAndBinaural (const PatchLibrary& library)
+{
+    using M = juce::MidiMessage;
+    using Event = std::pair<double, M>;
+    using Sound = std::array<std::vector<float>, 2>;
+    const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
+    const auto play = [] (Chain& c, std::vector<Event> events, double total, double sr = 48000.0)
+    {
+        const int block = 256;
+        c.prepare (sr, block);
+        juce::AudioBuffer<float> b (2, block);
+        Sound x;
+        for (int at = 0; at < (int) (total * sr); at += block)
+        {
+            juce::MidiBuffer midi;
+            for (auto& [when, msg] : events)
+                if (const auto i = (int) (when * sr) - at; i >= 0 && i < block) midi.addEvent (msg, i);
+            c.render (b, midi);
+            for (int ch = 0; ch < 2; ++ch) x[(size_t) ch].insert (x[(size_t) ch].end(), b.getReadPointer (ch), b.getReadPointer (ch) + block);
+        }
+        return x;
+    };
+    const auto partOf = [] (const std::vector<float>& x, double f, double from = 0.3, double sr = 48000.0, int n = 8192)
+    {
+        std::complex<double> sum;
+        for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (from * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
+        return 4.0 * std::abs (sum) / n;
+    };
+    const auto rmsOf = [] (const std::vector<float>& x, double from, double to, double sr = 48000.0)
+    {
+        double sum = 0; for (auto i = (size_t) (from * sr); i < (size_t) (to * sr); ++i) sum += x[i] * x[i];
+        return std::sqrt (sum / ((to - from) * sr));
+    };
+    const auto on = [] (int key, float v = 0.8f) { return M::noteOn (1, key, v); };
+
+    /** What is asked of each: in the library, loud enough and not too loud, silent when let go, and stable. */
+    const auto common = [&] (Chain& c, Module& m, const char* name, int PatchLibrary::Entry::* which, const auto& sounds)
+    {
+        juce::Random rnd (21);
+        c.use (m);
+        check (&c.instrument() == &m && m.info.isInstrument && m.info.name == name, juce::String (name) + ": an instrument of its own");
+        int count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.*which < 0) continue;
+            ++count;
+            check (e.instrument == name && library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
+            for (const auto& [id, value] : sounds[(size_t) (e.*which)].settings)
+                check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.011f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
+            const auto single = render (c, 1.5, 7.0, 48000, 256, { 57 }), chord = render (c, 1.5, 7.0, 48000, 256, { 48, 55, 60, 64 });
+            std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << chord.rms << " peak " << chord.peak << std::endl;
+            check (single.finite && chord.finite && single.rms > 0.004f && single.peak > 0.08f && single.peak < 1.0f && chord.peak < 1.3f, "level of " + e.name);
+            check (single.tail < 1.0e-3f && chord.tail < 1.0e-3f, e.name + " stops: " + juce::String (juce::jmax (single.tail, chord.tail)));
+        }
+        check (count == (int) sounds.size() && count >= 20, juce::String (name) + ": every sound is in the library");
+        for (int k = 0; k < 40; ++k)
+        {
+            for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.5, rates[k % 3], 64, { 20 + k, 50 + k, 90 }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 6.0f, juce::String (name) + ": stable however it is set: " + juce::String (q.peak));
+        }
+        m.apply ({});
+        {
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 });
+            std::cout << name << ", ten keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        }
+        // Set back, and played as it was, it sounds as it did
+        const auto once = play (c, { { 0.0, on (60) } }, 0.4), again = play (c, { { 0.0, on (60) } }, 0.4);
+        check (once == again, juce::String (name) + " is the same each time it is played");
+        c.arpeggiator()->enabled = false;
+    };
+
+    if (section ("8-bit computer"))
+    {
+        Chain c; effectsOff (c);
+        auto& m = c.computerChip();
+        common (c, m, PatchLibrary::computerChipName, &PatchLibrary::Entry::computerChip, computerChipSounds());
+        const auto set = [&] (Module::Settings more)
+        {
+            Module::Settings all { { "sustain1", 1 }, { "sustain2", 1 }, { "sustain3", 1 }, { "filtered1", 0 }, { "filtered2", 0 }, { "filtered3", 0 }, { "touch", 0 }, { "tune3", 0 } };
+            all.insert (all.end(), more.begin(), more.end());
+            m.apply (all);
+        };
+        for (int w : { 0, 1, 2 })
+            for (int key : { 33, 57, 81 })
+            {
+                set ({ { "wave1", (float) w } });
+                const auto x = play (c, { { 0.0, on (key) } }, 0.6)[0];
+                const auto right = partOf (x, hz (key));
+                double worst = 0; for (double k : { 1.41, 2.37, 3.43 }) worst = juce::jmax (worst, partOf (x, hz (key) * k));
+                check (right > 0.05 && (key < 40 || worst < 0.01 * right), "wave " + juce::String (w) + " is in tune and clean at " + juce::String (key) + ": " + juce::String (right) + ", " + juce::String (worst / right, 5));
+            }
+        // A triangle rung by another oscillator has the sum and the difference, and hardly itself
+        set ({ { "wave1", 0 }, { "ring1", 1 }, { "tune3", 7 } });
+        auto x = play (c, { { 0.0, on (60) } }, 0.6)[0];
+        check (partOf (x, hz (67) - hz (60)) > 3 * partOf (x, hz (60)), "ring modulation");
+        // Synced, it keeps to the pitch of the one that syncs it
+        set ({ { "wave1", 1 }, { "sync1", 1 }, { "tune1", 7 } });
+        x = play (c, { { 0.0, on (60) } }, 0.6)[0];
+        check (partOf (x, hz (60)) > 0.03 && partOf (x, hz (67)) < 0.1 * partOf (x, hz (60)), "sync");
+        for (int chip : { 0, 1 })
+        {
+            set ({ { "wave1", 1 }, { "filtered1", 1 }, { "model", (float) chip }, { "cutoff", 300 }, { "keyFollow", 0 } });
+            const auto low = play (c, { { 0.0, on (45) } }, 0.6)[0];
+            set ({ { "wave1", 1 }, { "filtered1", 1 }, { "model", (float) chip }, { "cutoff", 1500 }, { "keyFollow", 0 }, { "filterType", 2 } });
+            const auto high = play (c, { { 0.0, on (45) } }, 0.6)[0];
+            check (partOf (low, 110) > 15 * partOf (low, 1760) && partOf (high, 110) < partOf (high, 1760), "the filter lets the low or the high through");
+        }
+        // Three keys on one chip have an oscillator each
+        set ({ { "mode", 3 }, { "wave1", 2 }, { "level2", 0.8f }, { "wave2", 1 }, { "fine2", 0 }, { "level3", 0.8f }, { "tune3", 12 }, { "wave3", 0 } });
+        x = play (c, { { 0.0, on (48) }, { 0.0, on (55) }, { 0.0, on (64) } }, 0.6)[0];
+        check (partOf (x, hz (48)) > 0.03 && partOf (x, hz (55)) > 0.03 && partOf (x, hz (76)) > 0.03 && partOf (x, hz (64)) < 0.01, "three keys, an oscillator each");
+    }
+
+    if (section ("ornaments"))
+    {
+        Chain c; effectsOff (c);
+        auto& m = c.console8();
+        c.use (m);
+        const auto heard = [&] (const std::vector<float>& x, double at, int key) // whether this key, and none beside it, sounds then
+        {
+            const auto it = partOf (x, hz (key), at, 48000.0, 4096);
+            for (int other = key - 13; other <= key + 13; ++other)
+                if (std::abs (other - key) > 1 && partOf (x, hz (other), at, 48000.0, 4096) > 0.5 * it) return false;
+            return it > 0.03;
+        };
+        const auto called = [] (const char* name) { const auto& all = ChipModule::ornaments(); for (size_t i = 0; i < all.size(); ++i) if (juce::String (all[i].name) == name) return (float) i; return -1.0f; };
+        m.apply ({ { "ornament", called ("From above") }, { "ornamentSpeed", 5 }, { "sustain", 1 } });
+        auto x = play (c, { { 0.0, on (69) } }, 1.0)[0];
+        check (heard (x, 0.05, 71) && heard (x, 0.3, 69) && heard (x, 0.8, 69), "a key starts with its ornament and then stays on its own note");
+        m.apply ({ { "ornament", called ("Major chord") }, { "ornamentLoops", 1 }, { "ornamentSpeed", 5 }, { "sustain", 1 } });
+        x = play (c, { { 0.0, on (69) } }, 1.6)[0];
+        check (heard (x, 0.05, 69) && heard (x, 0.25, 73) && heard (x, 0.45, 76) && heard (x, 0.65, 69) && heard (x, 0.85, 73), "going round, it is a chord of one voice");
+        m.apply ({ { "ornament", (float) ChipModule::ornaments().size() }, { "ornamentLength", 2 }, { "ornament1", -7 }, { "ornament2", 12 }, { "ornamentSpeed", 5 }, { "sustain", 1 } });
+        x = play (c, { { 0.0, on (69) }, { 1.0, M::noteOff (1, 69) }, { 1.0, on (74) } }, 1.6)[0];
+        check (heard (x, 0.05, 62) && heard (x, 0.25, 81) && heard (x, 0.6, 69) && heard (x, 1.05, 67), "the player's own, for every key again");
+        m.apply ({ { "mode", 2 }, { "ornament", called ("From above") }, { "ornamentSpeed", 5 }, { "sustain", 1 } });
+        x = play (c, { { 0.0, on (69) }, { 0.6, on (74) } }, 1.2)[0];
+        check (heard (x, 0.65, 76) && heard (x, 0.9, 74), "joined notes have theirs too");
+        // As fast as the song says: at 120, an eighth is a quarter of a second
+        m.apply ({ { "ornament", called ("Octave flick") }, { "ornamentFollow", 1 }, { "sustain", 1 } });
+        m.clock.tempo = 120.0;
+        x = play (c, { { 0.0, on (69) } }, 0.8)[0];
+        check (heard (x, 0.12, 81) && heard (x, 0.3, 69), "or in time with the song");
+        for (Module* other : std::initializer_list<Module*> { &c.computerChip(), &c.console16() })
+        {
+            c.use (*other);
+            other->apply ({ { "ornament", called ("Octave flick") }, { "ornamentSpeed", 5 } });
+            x = play (c, { { 0.0, on (69) } }, 0.8)[0];
+            check (partOf (x, hz (69), 0.03, 48000.0, 4096) < 0.1 * partOf (x, hz (81), 0.03, 48000.0, 4096) && partOf (x, hz (69), 0.4) > 0.03, other->info.name + " has them too");
+        }
+    }
+
+    if (section ("8-bit console"))
+    {
+        Chain c; effectsOff (c);
+        auto& m = c.console8();
+        common (c, m, PatchLibrary::console8Name, &PatchLibrary::Entry::console8, console8Sounds());
+        // A pulse has no harmonic where its width divides the turn
+        m.apply ({ { "duty1", 2 }, { "sustain", 1 } });
+        auto x = play (c, { { 0.0, on (57) } }, 0.6)[0];
+        check (partOf (x, 220) > 0.1 && partOf (x, 440) < 0.01 * partOf (x, 220), "a half pulse has no second harmonic");
+        m.apply ({ { "duty1", 1 }, { "sustain", 1 } });
+        x = play (c, { { 0.0, on (57) } }, 0.6)[0];
+        check (partOf (x, 440) > 0.3 * partOf (x, 220) && partOf (x, 880) < 0.01 * partOf (x, 220), "a quarter pulse has it, and no fourth");
+        double worst = 0; for (double k : { 1.37, 2.41, 5.43 }) worst = juce::jmax (worst, partOf (x, 220 * k));
+        check (worst < 0.01 * partOf (x, 220), "no whistles: " + juce::String (worst / partOf (x, 220), 5));
+        m.apply ({ { "level1", 0 }, { "triangle", 1 }, { "triangleTune", 0 } });
+        x = play (c, { { 0.0, on (69) }, { 0.7, M::noteOff (1, 69) } }, 1.0)[0];
+        check (partOf (x, 440) > 0.1 && partOf (x, 1320) > 0.05 * partOf (x, 440) && partOf (x, 1320) < 0.2 * partOf (x, 440), "a triangle");
+        check (partOf (x, 440 * 31) > 0.01 * partOf (x, 440), "made of steps: " + juce::String (partOf (x, 440 * 31) / partOf (x, 440), 4));
+        check (rmsOf (x, 0.75, 1.0) < 1.0e-3, "that stops with the key");
+        // The echo comes after its key has gone
+        m.apply ({ { "level2", 0.8f }, { "echo", 300 }, { "sustain", 1 }, { "release", 10 } });
+        x = play (c, { { 0.0, on (69) }, { 0.2, M::noteOff (1, 69) } }, 1.0)[0];
+        check (rmsOf (x, 0.24, 0.29) < 0.1 * rmsOf (x, 0.05, 0.15) && rmsOf (x, 0.35, 0.45) > 0.5 * rmsOf (x, 0.05, 0.15) && rmsOf (x, 0.8, 0.95) < 1.0e-3, "pulse 2 echoes pulse 1");
+        // Metallic noise repeats every 93 steps, so it has a pitch
+        const auto same = [&] (bool isShort)
+        {
+            m.apply ({ { "level1", 0 }, { "noise", 1 }, { "noiseShort", isShort ? 1.0f : 0.0f }, { "noisePitch", 10 }, { "noiseDecay", 3000 } });
+            const auto y = play (c, { { 0.0, on (60) } }, 0.6)[0];
+            const auto lag = 93.0 * 96.0 / 1789773.0 * 48000.0; // 96 ticks of the clock for each
+            double both = 0, power = 0;
+            for (size_t i = 10000; i < 20000; ++i) { const auto at = (double) i + lag; const auto k = (size_t) at; both += y[i] * (y[k] + (at - (double) k) * (y[k + 1] - y[k])); power += y[i] * y[i]; }
+            return both / power;
+        };
+        check (same (true) > 0.7 && same (false) < 0.3, "metallic noise: " + juce::String (same (true)) + ", " + juce::String (same (false)));
+        m.apply ({ { "mode", 3 }, { "duty1", 2 }, { "duty2", 2 }, { "level2", 0.8f }, { "triangle", 1 }, { "triangleTune", -12 }, { "sustain", 1 } });
+        x = play (c, { { 0.0, on (60) }, { 0.0, on (64) }, { 0.0, on (55) } }, 0.6)[0];
+        check (partOf (x, hz (60)) > 0.05 && partOf (x, hz (64)) > 0.05 && partOf (x, hz (43)) > 0.05 && partOf (x, hz (55)) < 0.02, "three keys, a channel each");
+        // The chip's own tuning is off at the top, where its steps are wide
+        m.apply ({ { "chipTuning", 1 }, { "sustain", 1 } });
+        x = play (c, { { 0.0, on (103) } }, 0.6)[0];
+        const auto nearest = 1789773.0 / 16.0 / std::round (1789773.0 / 16.0 / hz (103));
+        check (partOf (x, nearest) > 2 * partOf (x, hz (103)), "the chip's own tuning");
+    }
+
+    if (section ("16-bit console"))
+    {
+        Chain c; effectsOff (c);
+        auto& m = c.console16();
+        common (c, m, PatchLibrary::console16Name, &PatchLibrary::Entry::console16, console16Sounds());
+        const Module::Settings plain { { "algorithm", 7 }, { "feedback", 0 }, { "grit", 0 }, { "level1", 0.9f }, { "level2", 0 }, { "level3", 0 }, { "level4", 0 }, { "sustain1", 1 }, { "sustain2", 1 }, { "sustain3", 1 }, { "sustain4", 1 } };
+        const auto set = [&] (Module::Settings more) { auto all = plain; all.insert (all.end(), more.begin(), more.end()); m.apply (all); };
+        set ({});
+        auto x = play (c, { { 0.0, on (69) } }, 0.6)[0];
+        check (partOf (x, 440) > 0.03 && partOf (x, 880) < 0.005 * partOf (x, 440), "an operator is a sine");
+        set ({ { "grit", 1 } });
+        x = play (c, { { 0.0, on (69) } }, 0.6)[0];
+        check (partOf (x, 1320) > 0.01 * partOf (x, 440), "and the converter roughens it");
+        set ({ { "ratio2", 3 }, { "level2", 0.9f } });
+        x = play (c, { { 0.0, on (69) } }, 0.6)[0];
+        check (partOf (x, 1320) > 0.8 * partOf (x, 440), "side by side, each is heard");
+        for (int a = 0; a < 7; ++a)
+        {
+            // Operator 1 bends another in all but the last: turning it up changes what is heard, but not into its own pitch alone
+            set ({ { "algorithm", (float) a }, { "level1", 0.0f }, { "level2", 0.8f }, { "level3", 0.8f }, { "level4", 0.8f } });
+            const auto without = play (c, { { 0.0, on (57) } }, 0.6)[0];
+            set ({ { "algorithm", (float) a }, { "level1", 0.85f }, { "ratio1", 2 }, { "level2", 0.8f }, { "level3", 0.8f }, { "level4", 0.8f } });
+            const auto with = play (c, { { 0.0, on (57) } }, 0.6)[0];
+            double apart = 0; for (int h = 1; h < 12; ++h) apart += std::abs (partOf (with, 220.0 * h) - partOf (without, 220.0 * h));
+            check (apart > 0.03, "arrangement " + juce::String (a + 1) + ": operator 1 bends: " + juce::String (apart));
+        }
+        set ({ { "place", 1 } });
+        const auto both = play (c, { { 0.0, on (60) }, { 0.0, on (67) } }, 0.6);
+        check (std::abs (partOf (both[0], hz (60)) - partOf (both[1], hz (60))) > 0.03 && std::abs (partOf (both[0], hz (67)) - partOf (both[1], hz (67))) > 0.03
+               && (partOf (both[0], hz (60)) > partOf (both[1], hz (60))) != (partOf (both[0], hz (67)) > partOf (both[1], hz (67))), "channels in turn are on one side each");
+        set ({ { "level1", 0 }, { "square", 1 }, { "squareSustain", 1 }, { "squareDetune", 0 } });
+        x = play (c, { { 0.0, on (69) } }, 0.6)[0];
+        check (partOf (x, 440) > 0.05 && partOf (x, 880) < 0.01 * partOf (x, 440) && partOf (x, 1320) > 0.2 * partOf (x, 440) && partOf (x, 603) < 0.01 * partOf (x, 440), "the squares are clean");
+        set ({ { "fade1", 300 } });
+        x = play (c, { { 0.0, on (69) } }, 1.5)[0];
+        check (rmsOf (x, 1.2, 1.4) < 0.1 * rmsOf (x, 0.05, 0.1), "an operator can fade while its key is held");
+    }
+
+    if (section ("binaural poly"))
+    {
+        Chain c; effectsOff (c);
+        auto& m = c.binaural();
+        common (c, m, PatchLibrary::binauralName, &PatchLibrary::Entry::binaural, binauralSounds());
+        const auto set = [&] (Module::Settings more)
+        {
+            Module::Settings all { { "super", 0 }, { "mix", 0 }, { "cutoff", 18000 }, { "resonance", 0 }, { "envelope", 0 }, { "keyFollow", 0 }, { "touch", 0 }, { "tune2", 0 }, { "drift", 0 }, { "sustain2", 1 }, { "spread", 0 } };
+            all.insert (all.end(), more.begin(), more.end());
+            m.apply (all);
+        };
+        const auto apart = [&] (const Sound& x) { double sum = 0, all = 0; for (size_t i = 4800; i < x[0].size(); ++i) { const double d = x[0][i] - x[1][i]; sum += d * d; all += x[0][i] * x[0][i]; } return std::sqrt (sum / juce::jmax (1.0e-12, all)); };
+        for (int w : { 0, 1, 2, 3, 5 })
+            for (int key : { 33, 57, 81 })
+            {
+                set ({ { "wave1", (float) w } });
+                const auto x = play (c, { { 0.0, on (key) } }, 0.6)[0];
+                double most = 0; for (int h = 1; h < 6; ++h) most = juce::jmax (most, partOf (x, hz (key) * h));
+                double worst = 0; for (double k : { 1.41, 2.37, 3.43 }) worst = juce::jmax (worst, partOf (x, hz (key) * k));
+                check (most > (w == 5 ? 0.015 : 0.05) && (key < 40 || worst < 0.01 * most), "oscillator 1, wave " + juce::String (w) + " at " + juce::String (key) + ": " + juce::String (most) + ", " + juce::String (worst / most, 5));
+                set ({ { "wave2", (float) w }, { "mix", 1 } });
+                const auto y = play (c, { { 0.0, on (key) } }, 0.6)[0];
+                check (partOf (y, hz (key)) > 0.05, "oscillator 2, wave " + juce::String (w));
+            }
+        // Both ears hear the same until something is different between them
+        set ({});
+        check (apart (play (c, { { 0.0, on (57) } }, 0.6)) < 1.0e-3, "one oscillator is in the middle");
+        set ({ { "super", 2 }, { "detune", 0.5f } });
+        check (apart (play (c, { { 0.0, on (57) } }, 0.6)) > 0.3, "its sisters are on either side");
+        set ({ { "cutoff", 800 }, { "filterLfo", 0.5f }, { "lfoRate", 3 }, { "lfoPhase", 0 } });
+        check (apart (play (c, { { 0.0, on (57) } }, 0.8)) < 1.0e-3, "an LFO in step moves both ears alike");
+        set ({ { "cutoff", 800 }, { "filterLfo", 0.5f }, { "lfoRate", 3 }, { "lfoPhase", 0.5f } });
+        check (apart (play (c, { { 0.0, on (57) } }, 0.8)) > 0.2, "and half a turn apart, each on its own");
+        set ({ { "cutoff", 800 }, { "filterLfo", 0.5f }, { "lfoRate", 3 }, { "lfoPhase", 0.5f }, { "super", 2 }, { "binaural", 0 } });
+        check (apart (play (c, { { 0.0, on (57) } }, 0.8)) < 1.0e-3, "switched off, it is mono");
+        set ({ { "wave2", 1 }, { "relation", 2 }, { "tune2", 7 }, { "mix", 1 } });
+        auto x = play (c, { { 0.0, on (60) } }, 0.6)[0];
+        check (partOf (x, hz (60)) > 0.03 && partOf (x, hz (67)) < 0.1 * partOf (x, hz (60)), "sync");
+        set ({ { "wave1", 0 }, { "wave2", 0 }, { "relation", 1 }, { "tune2", 7 }, { "mix", 1 } });
+        x = play (c, { { 0.0, on (60) } }, 0.6)[0];
+        check (partOf (x, hz (67) - hz (60)) > 5 * partOf (x, hz (60)), "ring modulation");
+        set ({ { "wave1", 4 }, { "cutoff", 700 }, { "resonance", 1 } });
+        x = play (c, { { 0.0, on (45) } }, 0.8)[0];
+        check (std::abs (pitchOf (x, 48000) - 700) < 60, "the filter sings: " + juce::String (pitchOf (x, 48000)));
+        set ({ { "cutoff", 500 }, { "m46", 60 } }); // touch to the low-pass
+        const auto soft = play (c, { { 0.0, on (45, 0.1f) } }, 0.6)[0], hard = play (c, { { 0.0, on (45, 1.0f) } }, 0.6)[0];
+        check (partOf (hard, 1760) > 4 * partOf (soft, 1760), "the matrix: touch opens the filter");
+        set ({ { "cutoff", 1500 }, { "m46", -60 } });
+        const auto down = play (c, { { 0.0, on (45, 1.0f) } }, 0.6)[0];
+        set ({ { "cutoff", 1500 } });
+        check (partOf (down, 1760) < 0.3 * partOf (play (c, { { 0.0, on (45, 1.0f) } }, 0.6)[0], 1760), "or closes it");
+        set ({ { "wave1", 0 }, { "ribbonRange", 12 } });
+        m.param ("ribbon").set (1.0f);
+        x = play (c, { { 0.0, on (57) } }, 0.6)[0];
+        check (partOf (x, 440) > 10 * partOf (x, 220), "the ribbon bends");
+        set ({ { "wave1", 0 }, { "mode", 2 }, { "unison", 3 }, { "unisonDetune", 0 } });
+        x = play (c, { { 0.0, on (57) } }, 0.6)[0];
+        check (partOf (x, 220) > 0.03 && partOf (x, 440) > 0.03, "unison in octaves");
+        // Round and round, envelope 1 opens the filter again and again
+        set ({ { "cutoff", 200 }, { "envelope", 60 }, { "mode1", 2 }, { "attack1", 60 }, { "decay1", 150 }, { "sustain1", 0 } });
+        x = play (c, { { 0.0, on (45) } }, 2.0)[0];
+        int opened = 0; auto was = false;
+        for (double t = 0.2; t < 1.9; t += 0.01) { double jumps = 0; for (auto i = (size_t) (t * 48000); i < (size_t) (t * 48000) + 480; ++i) jumps += std::abs (x[i + 1] - x[i]); const auto isOpen = jumps / 480 > 0.0015; opened += isOpen && ! was; was = isOpen; }
+        check (opened >= 4, "envelope 1 goes round: " + juce::String (opened));
+        // More keys than voices: it takes the oldest, and all stop
+        set ({});
+        std::vector<Event> many;
+        for (int k = 0; k < 16; ++k) many.push_back ({ 0.02 * k, on (48 + k) });
+        for (int k = 0; k < 16; ++k) many.push_back ({ 0.8, M::noteOff (1, 48 + k) });
+        x = play (c, many, 3.0)[0];
+        check (rmsOf (x, 0.5, 0.7) > 0.05 && rmsOf (x, 2.5, 2.9) < 1.0e-4, "more keys than voices");
+    }
+}
+
 int main (int argc, char** argv)
 {
     const juce::ScopedJuceInitialiser_GUI juceInit;
@@ -1136,7 +1454,7 @@ int main (int argc, char** argv)
     if (args.containsOption ("--list-settings"))
     {
         Chain c;
-        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo", "atomic" })
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo", "atomic", "binaural", "computer8", "console8", "console16" })
             if (auto* m = c.instrumentWithId (id))
             for (auto* p : m->params())
                 std::cout << m->info.id << "\t" << p->spec.id << "\t" << p->spec.name << "\t" << (int) p->spec.kind << "\t"
@@ -1262,7 +1580,7 @@ int main (int argc, char** argv)
         EASYKEYS_COST (ObxfModule) EASYKEYS_COST (FmModule) EASYKEYS_COST (OrganModule) EASYKEYS_COST (LadderModule) EASYKEYS_COST (ClavModule)
         EASYKEYS_COST (SupersawModule) EASYKEYS_COST (BassLineModule) EASYKEYS_COST (MonoSynthModule) EASYKEYS_COST (VintagePolyModule)
         EASYKEYS_COST (FmMatrixModule) EASYKEYS_COST (GrandPolyModule) EASYKEYS_COST (MorphLeadModule) EASYKEYS_COST (HyperSynthModule)
-        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PinSynthModule) EASYKEYS_COST (DuoSynthModule) EASYKEYS_COST (AtomicModule) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
+        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PinSynthModule) EASYKEYS_COST (DuoSynthModule) EASYKEYS_COST (AtomicModule) EASYKEYS_COST (BinauralModule) EASYKEYS_COST (ComputerChipModule) EASYKEYS_COST (Console8Module) EASYKEYS_COST (Console16Module) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
         EASYKEYS_COST (SamplerModule) EASYKEYS_COST (PlayerModule) EASYKEYS_COST (Arpeggiator)
         cost ("PluginModule", [] { return std::make_unique<PluginModule>(); });
         cost ("drive", [] { return std::unique_ptr<juce::AudioProcessor> (createDrive().release()); });
@@ -1697,6 +2015,8 @@ int main (int argc, char** argv)
         for (int p = 0; p < 4; ++p) { view.show (c.patchSynth(), p); save ("patch" + juce::String (p)); }
         for (int p = 0; p < 3; ++p) { view.show (c.pinSynth(), p); save ("pin" + juce::String (p)); }
         for (int p = 0; p < (int) c.duoSynth().panel().size(); ++p) { view.show (c.duoSynth(), p); save ("duo" + juce::String (p)); }
+        for (Module* m : std::initializer_list<Module*> { &c.binaural(), &c.computerChip(), &c.console8(), &c.console16() })
+            for (int p = 0; p < (int) m->panel().size(); ++p) { view.show (*m, p); save (m->info.id + "-" + juce::String (p)); }
         for (int p = 0; p < (int) c.atomic().panel().size(); ++p) { view.show (c.atomic(), p); save ("atomic" + juce::String (p)); }
         for (int p = 0; p < 5; ++p) { view.show (c.pipeOrgan(), p); save ("pipe" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
@@ -2308,14 +2628,18 @@ int main (int argc, char** argv)
             check (library.groupOf (PatchLibrary::vocoderName) == "Synthesizers" && library.groupOf (PatchLibrary::bassLineName) == "Synthesizers"
                    && library.groupOf (PatchLibrary::organName) == "Organs and keys" && library.groupOf (PatchLibrary::clavName) == "Organs and keys"
                    && library.groupOf (PatchLibrary::playerName) == "Samplers", "the menu groups them");
+            for (auto* name : { PatchLibrary::computerChipName, PatchLibrary::console8Name, PatchLibrary::console16Name })
+                check (library.groupOf (name) == "Chiptune synthesizers", juce::String (name) + " is with the chips");
             int last = 0; bool inOrder = true;
+            juce::String before;
             for (const auto& name : library.instruments())
             {
                 const auto g = PatchLibrary::groups().indexOf (library.groupOf (name));
-                inOrder = inOrder && g >= last;
+                inOrder = inOrder && (g > last || (g == last && before.compareNatural (name) <= 0));
                 last = g;
+                before = name;
             }
-            check (inOrder, "in the order of the groups");
+            check (inOrder, "group by group, and by name in each");
             if (menu != nullptr)
             {
                 juce::StringArray top;
@@ -2328,7 +2652,7 @@ int main (int argc, char** argv)
                         check (inside > 0, item.text + " pops out a menu of its own");
                     }
                     else if (item.itemID != 0) top.add (item.text);
-                check (top.joinIntoString (",") == "All instruments,Synthesizers,Samplers,Organs and keys,Plugins", "the menu is the groups, each opening out: " + top.joinIntoString (","));
+                check (top.joinIntoString (",") == "All instruments,Chiptune synthesizers,Organs and keys,Plugins,Samplers,Synthesizers", "the menu is the groups, each opening out: " + top.joinIntoString (","));
             }
         }
     }
@@ -4726,12 +5050,14 @@ int main (int argc, char** argv)
         }
     }
 
+    testChipsAndBinaural (library);
+
     if (section ("safe randomizer"))
     {
         juce::Random random (11);
         Chain c;
         int synths = 0;
-        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo", "atomic" })
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo", "atomic", "binaural", "computer8", "console8", "console16" })
         {
             auto* m = c.instrumentWithId (id);
             if (m == nullptr) { check (false, juce::String ("there is a ") + id); continue; }
@@ -4789,7 +5115,7 @@ int main (int argc, char** argv)
             }
             check (loud.isEmpty(), name + ": no setting that may change runs away at either end " + loud.joinIntoString (" "));
         }
-        check (synths == 16, "all sixteen synths");
+        check (synths == 20, "all twenty synths");
         auto& organ = c.organ();
         check (! randomizer::canChange (organ) && ! randomizer::canChange (c.player()) && ! randomizer::canChange (*createLimiter()),
                "not the organs, the sample player or the effects");
@@ -6942,7 +7268,7 @@ int main (int argc, char** argv)
         for (Module* m : std::initializer_list<Module*> { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(),
                                                          &c.wave(), &c.supersaw(), &c.bassLine(), &c.monoSynth(), &c.vintagePoly(),
                                                          &c.fmMatrix(), &c.grandPoly(), &c.morphLead(), &c.hyperSynth(), &c.patchSynth(),
-                                                         &c.pinSynth(), &c.duoSynth(), &c.atomic(), &c.pipeOrgan(), &c.player() })
+                                                         &c.pinSynth(), &c.duoSynth(), &c.atomic(), &c.binaural(), &c.computerChip(), &c.console8(), &c.console16(), &c.pipeOrgan(), &c.player() })
             for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p);
         const auto before = c.saveState();
         while (c.numEffects() > 0) c.removeEffect (0);
@@ -9719,7 +10045,7 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.grandPoly(), &chain.morphLead(), &chain.hyperSynth(), &chain.patchSynth(), &chain.duoSynth(), &chain.atomic(), &chain.pipeOrgan(), &chain.wave(), &chain.sampler() };
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.grandPoly(), &chain.morphLead(), &chain.hyperSynth(), &chain.patchSynth(), &chain.duoSynth(), &chain.atomic(), &chain.binaural(), &chain.computerChip(), &chain.console8(), &chain.console16(), &chain.pipeOrgan(), &chain.wave(), &chain.sampler() };
                     chain.use (*any[r.nextInt ((int) std::size (any))]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());

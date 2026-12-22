@@ -153,7 +153,9 @@ void PatchBrowser::refresh()
         if (group == "Synthesizers") sub.addItem (importId, "Import Presets...");
         if (group == "Samplers")
         {
-            for (const auto& p : SamplePack::all())
+            auto packs = SamplePack::all();
+            std::sort (packs.begin(), packs.end(), [] (const auto& a, const auto& b) { return a.name.compareNatural (b.name) < 0; });
+            for (const auto& p : packs)
                 if (! p.isInstalled()) { sub.addItem (++id, p.name + " (download)"); anyMissing = true; }
             sub.addItem (downloadId, "Downloaded instruments...");
         }

@@ -24,9 +24,6 @@ public:
     enum FilterType { twoPole, ladder, late };
     enum Starts { newNotes, everyKey, byLfo };
 
-private:
-    struct Held { int key = 0, velocity = 0; bool down = false; };
-
     /** A saw and a pulse from one phase. Their steps are rounded over the sample before and the one after, so
         both come out a sample late, and so that sync, which makes steps of any height anywhere, doesn't whistle. */
     struct Oscillator
@@ -38,6 +35,9 @@ private:
         /** `sync`: how long ago it was made to start again, or below 0. */
         void next (float step, float width, float sync);
     };
+
+private:
+    struct Held { int key = 0, velocity = 0; bool down = false; };
 
     void handle (const juce::MidiMessage&);
     void follow (bool pressed);

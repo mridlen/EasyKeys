@@ -8,7 +8,7 @@ namespace ek::randomizer
 
 namespace
 {
-const juce::StringArray synths { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "atomic", "duo" };
+const juce::StringArray synths { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "atomic", "duo", "binaural", "computer8", "console8", "console16" };
 
 std::mutex patternsLock; // the randomizer may work on another thread than the screen's
 
@@ -34,6 +34,10 @@ bool leftAlone (const juce::String& synth, const juce::String& id)
     for (auto* p : everywhere) if (matches (id, p)) return true;
     // Frequency modulation: what each operator is tuned to makes the note; only the depths and shapes change
     if ((synth == "fm" || synth == "fmmatrix") && matches (id, "coarse|fine|detune")) return true;
+    // The sound chips' ornaments are notes, and so are their operators' and oscillators' tunings
+    if ((synth == "computer8" || synth == "console8" || synth == "console16") && matches (id, "^ornament|^ratio|^fine|detune|^place$|^startTime$")) return true;
+    // The board from the two-eared synth's sources to its places can take any of it anywhere
+    if (synth == "binaural" && matches (id, "^m\\d\\d$|^range|^binaural$|^lforange$|^cross$|^wait|^top|^lfomode$|^lfolevel$")) return true;
     // The pin board: nothing that turns the level or the envelope's start down from the board
     if (synth == "pin" && matches (id, "tolevel$|totrigger$|toenvelope$")) return true;
     return false;
@@ -45,7 +49,7 @@ void limits (const juce::String& id, float& lowest, float& highest)
     lowest = 0.0f; highest = 1.0f;
     if (matches (id, "res(onance)?\\d*$|^filter\\dpolepush$|peak$|feedback")) highest = 0.65f;
     if (matches (id, "^(filter)?cutoff\\d*$|^(one|two)low$|brightness$")) lowest = 0.35f;
-    if (matches (id, "^(one|two)high$")) highest = 0.4f; // high-passes: not so high that little is left
+    if (matches (id, "^(one|two)high$|^highpass$")) highest = 0.4f; // high-passes: not so high that little is left
     if (matches (id, "attack")) highest = 0.45f;
     if (matches (id, "release")) highest = 0.65f;
     if (matches (id, "drive|saturation|bite|crossmod|^fm$")) highest = 0.6f;

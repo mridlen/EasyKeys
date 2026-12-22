@@ -30,6 +30,12 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
 - **Duophonic Synth**, in the style of the two-note performance synths of the 1970s: hold two keys and each of its
   two oscillators plays one. Sync, a ring modulator, sample and hold with a mixer of its own, a choice of the three
   filters those synths had over the years, a high-pass, and two envelopes that the LFO can start. Twenty-five sounds
+- **Binaural Poly**, in the style of the big binaural hybrids of the 2020s: every one of its ten voices is a pair, a
+  synth for the left ear and one for the right, each with its own oscillators, filter and loudness. The first oscillator
+  is a stack of seven, spread over both ears, and can blend one wave into the next; the second follows it, rings with it
+  or syncs to it. LFO 1 can be somewhere else in its turn for each ear, which makes sounds circle around you in
+  headphones. A drive, a high-pass and a filter that sings, two envelopes (one can go round and round), a matrix from
+  eight sources to eight places, unison, a ribbon and a chorus. Twenty-five sounds
 - **Atomic Galaxy**, a deep virtual analog in the style of the Alesis Ion and Micron: three oscillators whose waves
   bend from one shape into another, with sync, FM and ring; two filters out of twenty, from ladders to combs and
   vowels, side by side or one into the other; three envelopes, two LFOs, sample and hold and a curve you draw, and
@@ -51,6 +57,17 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   noise, a ring modulator, a filter that sings on its own, a trapezoid envelope that can repeat, a joystick and a
   spring that can be fed back into the board. A Drone switch keeps it sounding when let go. Twenty-four sounds,
   many of them drones and effects
+- Three **chiptune synthesizers**, each after the sound chip of an old machine. All three play *ornaments*: a few quick
+  notes that each key starts with before it stays on its own, or that go round while it is held, the way one voice
+  played whole chords in those games. Eighteen are ready made, one more is yours to draw, and they can follow the tempo:
+  - **8-Bit Computer**: three oscillators with seven waves, ring modulation and sync, an envelope each, pulse widths
+    that sweep, and the one gritty filter they share, as the early or the later chip had it. Twenty-three sounds
+  - **8-Bit Console**: two pulses, a triangle made of steps, and noise that can turn metallic. The second pulse can be
+    the first one's echo, and loudness can go in sixteen steps. Twenty-five sounds
+  - **16-Bit Console**: six voices of four-operator FM in eight arrangements, with the roughness of the chip's
+    converter, and square waves and noise from its little helper. Twenty-three sounds
+
+  They can play chords or one note, and the two 8-bit ones can share one chip's channels among the keys
 - **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
   pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
   cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,

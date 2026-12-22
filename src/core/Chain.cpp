@@ -26,6 +26,10 @@
 #include "../instruments/PinSynthModule.h"
 #include "../instruments/AtomicModule.h"
 #include "../instruments/DuoSynthModule.h"
+#include "../instruments/BinauralModule.h"
+#include "../instruments/ComputerChipModule.h"
+#include "../instruments/Console8Module.h"
+#include "../instruments/Console16Module.h"
 #include "../instruments/PipeOrganModule.h"
 #include "../effects/Arpeggiator.h"
 
@@ -63,6 +67,10 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<PinSynthModule>());
         instruments.push_back (std::make_unique<DuoSynthModule>());
         instruments.push_back (std::make_unique<AtomicModule>());
+        instruments.push_back (std::make_unique<BinauralModule>());
+        instruments.push_back (std::make_unique<ComputerChipModule>());
+        instruments.push_back (std::make_unique<Console8Module>());
+        instruments.push_back (std::make_unique<Console16Module>());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -101,6 +109,10 @@ std::unique_ptr<Module> Chain::makeSynth (const juce::String& id)
     if (id == "pin")      return std::make_unique<PinSynthModule>();
     if (id == "atomic")    return std::make_unique<AtomicModule>();
     if (id == "duo")       return std::make_unique<DuoSynthModule>();
+    if (id == "binaural") return std::make_unique<BinauralModule>();
+    if (id == "computer8") return std::make_unique<ComputerChipModule>();
+    if (id == "console8") return std::make_unique<Console8Module>();
+    if (id == "console16") return std::make_unique<Console16Module>();
     return {};
 }
 
@@ -165,6 +177,10 @@ PipeOrganModule& Chain::pipeOrgan() const noexcept { return static_cast<PipeOrga
 PinSynthModule& Chain::pinSynth() const noexcept { return static_cast<PinSynthModule&> (*instruments[20]); }
 AtomicModule& Chain::atomic() const noexcept { return static_cast<AtomicModule&> (*instruments[22]); }
 DuoSynthModule& Chain::duoSynth() const noexcept { return static_cast<DuoSynthModule&> (*instruments[21]); }
+BinauralModule& Chain::binaural() const noexcept { return static_cast<BinauralModule&> (*instruments[23]); }
+ComputerChipModule& Chain::computerChip() const noexcept { return static_cast<ComputerChipModule&> (*instruments[24]); }
+Console8Module& Chain::console8() const noexcept { return static_cast<Console8Module&> (*instruments[25]); }
+Console16Module& Chain::console16() const noexcept { return static_cast<Console16Module&> (*instruments[26]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 Module* Chain::instrumentWithId (const juce::String& id) const
