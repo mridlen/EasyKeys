@@ -91,7 +91,8 @@ class Selector final : public juce::Component, public ParamControl
 {
 public:
     Param& controlled() override { return param; }
-    Selector (Param&, juce::String name, juce::Colour accent);
+    /** With brief names it is always a menu, which shows the whole ones when it opens. */
+    Selector (Param&, juce::String name, juce::Colour accent, const juce::StringArray& brief = {});
     int idealWidth() const;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -212,7 +213,7 @@ private:
     ParamWatcher watcher;
 };
 
-std::unique_ptr<juce::Component> makeControl (Param&, const juce::String& label, juce::Colour accent);
+std::unique_ptr<juce::Component> makeControl (Param&, const juce::String& label, juce::Colour accent, const juce::StringArray& brief = {});
 
 /** A button that does something once for each press, and can be connected to a pedal or pad. */
 class StepButton final : public juce::TextButton, public ParamControl

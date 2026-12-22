@@ -132,7 +132,31 @@ void Switch::paintButton (juce::Graphics& g, bool over, bool down)
 }
 
 //==============================================================================
-Selector::Selector (Param& p, juce::String n, juce::Colour c)
+/** Shows the brief name of what is chosen, and the whole names to choose from. */
+class BriefMenu final : public juce::ComboBox
+{
+public:
+    explicit BriefMenu (juce::StringArray w) : whole (std::move (w)) {}
+
+    void showPopup() override
+    {
+        juce::PopupMenu m;
+        m.setLookAndFeel (&getLookAndFeel());
+        for (int i = 0; i < whole.size(); ++i) m.addItem (i + 1, whole[i], true, i + 1 == getSelectedId());
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withItemThatMustBeVisible (getSelectedId()).withMinimumWidth (getWidth()),
+                         [box = juce::Component::SafePointer<BriefMenu> (this)] (int chosen)
+        {
+            if (box == nullptr) return;
+            box->hidePopup(); // it isn't open any more, as far as the box knows
+            if (chosen > 0) box->setSelectedId (chosen);
+        });
+    }
+
+private:
+    const juce::StringArray whole;
+};
+
+Selector::Selector (Param& p, juce::String n, juce::Colour c, const juce::StringArray& brief)
     : param (p), name (std::move (n)), accent (c),
       watcher ({ &p }, [this]
       {
@@ -141,10 +165,14 @@ Selector::Selector (Param& p, juce::String n, juce::Colour c)
       })
 {
     setTitle (p.spec.name);
-    if (p.spec.steps > 4)
+    if (p.spec.steps > 4 || ! brief.isEmpty())
     {
-        menu = std::make_unique<juce::ComboBox>();
-        for (int i = 0; i < p.spec.steps; ++i) menu->addItem (p.spec.toText (valueAt (i)), i + 1);
+        juce::StringArray whole;
+        for (int i = 0; i < p.spec.steps; ++i) whole.add (p.spec.toText (valueAt (i)));
+        jassert (brief.isEmpty() || brief.size() == whole.size());
+        if (brief.isEmpty()) menu = std::make_unique<juce::ComboBox>();
+        else                 menu = std::make_unique<BriefMenu> (whole);
+        menu->addItemList (brief.isEmpty() ? whole : brief, 1);
         menu->setSelectedId (p.choiceIndex() + 1, juce::dontSendNotification);
         menu->setWantsKeyboardFocus (false);
         menu->setTitle (p.spec.name);
@@ -197,12 +225,12 @@ void Selector::paint (juce::Graphics& g)
 }
 
 //==============================================================================
-std::unique_ptr<juce::Component> makeControl (Param& p, const juce::String& label, juce::Colour accent)
+std::unique_ptr<juce::Component> makeControl (Param& p, const juce::String& label, juce::Colour accent, const juce::StringArray& brief)
 {
     switch (p.spec.kind)
     {
         case Param::Kind::toggle:     return std::make_unique<Switch> (p, label, accent);
-        case Param::Kind::choice:     return std::make_unique<Selector> (p, label, accent);
+        case Param::Kind::choice:     return std::make_unique<Selector> (p, label, accent, brief);
         case Param::Kind::continuous: break;
     }
     return std::make_unique<Knob> (p, label, accent);

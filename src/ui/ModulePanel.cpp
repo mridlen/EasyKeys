@@ -1,5 +1,6 @@
 #include "ModulePanel.h"
 #include "PatternGrid.h"
+#include <numeric>
 
 namespace ek
 {
@@ -7,8 +8,28 @@ namespace ek
 class ModulePanel::SectionView final : public juce::Component
 {
 public:
-    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix), accent (m.info.accent)
+    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix), accent (m.info.accent),
+                                                  columns (s.columns), ruled (s.ruled)
     {
+        for (const auto& line : s.grid)
+        {
+            auto& row = grid.emplace_back();
+            for (const auto& c : line)
+            {
+                auto& cell = row.emplace_back();
+                cell.text = c.text;
+                cell.span = c.span;
+                if (c.graph.type != Graph::Type::none)
+                {
+                    cell.graph = std::make_unique<GraphView> (m, c.graph, accent);
+                    addAndMakeVisible (*cell.graph);
+                }
+                for (const auto& k : c.controls)
+                    if (auto control = make (m, k)) cell.controls.push_back (std::move (control));
+            }
+        }
+        if (s.corner.param.isNotEmpty()) corner = make (m, s.corner);
+
         if (s.graph.type != Graph::Type::none)
         {
             if (auto* arp = dynamic_cast<Arpeggiator*> (&m); arp != nullptr && s.graph.type == Graph::Type::arpeggio)
@@ -32,6 +53,7 @@ public:
     /** Height without the graph, which takes whatever is left. */
     int fixedHeight() const
     {
+        if (! grid.empty()) return gridTop + (int) grid.size() * cellHeight + 6;
         int h = padding * 2 + titleHeight;
         for (const auto& l : lines) h += lineHeight (l) + lineGap;
         return h;
@@ -44,10 +66,31 @@ public:
         g.setColour (theme::text);
         g.setFont (theme::label (16.0f, true));
         g.drawText (title, getLocalBounds().reduced (padding + 2, padding).removeFromTop (titleHeight - 4), juce::Justification::centredLeft);
+        for (size_t y = 0; y < grid.size(); ++y)
+        {
+            if (ruled && y > 0)
+            {
+                g.setColour (theme::line.withAlpha (0.6f));
+                g.fillRect (padding + 1, rowTop (y) - 3, getWidth() - 2 * padding - 2, 1);
+            }
+            size_t column = 0;
+            for (auto& c : grid[y])
+            {
+                const auto r = place (y, column, c.span);
+                column += (size_t) c.span;
+                if (c.text.isEmpty()) continue;
+                const auto isNumber = c.graph == nullptr && c.text.containsOnly ("0123456789");
+                g.setColour (isNumber ? accent : theme::dim);
+                g.setFont (isNumber ? theme::label (22.0f, true) : theme::label (14.5f));
+                if (c.graph != nullptr) g.drawText (c.text, r.reduced (2, 0).withHeight (graphNameHeight), juce::Justification::centredLeft);
+                else                    g.drawText (c.text, r.withHeight (2 * dialCentre), isNumber ? juce::Justification::centredLeft : juce::Justification::centred);
+            }
+        }
     }
 
     void resized() override
     {
+        if (! grid.empty()) return layGrid();
         auto r = getLocalBounds().reduced (padding);
         r.removeFromTop (titleHeight);
         if (graph)
@@ -93,9 +136,80 @@ private:
         return dynamic_cast<Knob*> (&c) != nullptr ? 92 : 60;
     }
 
+    //==============================================================================
+    struct Place
+    {
+        std::vector<std::unique_ptr<juce::Component>> controls;
+        std::unique_ptr<GraphView> graph;
+        juce::String text;
+        int span = 1;
+    };
+
+    std::unique_ptr<juce::Component> make (Module& m, const Control& k)
+    {
+        auto* p = m.findParam (k.param);
+        if (p == nullptr) return {};
+        auto control = makeControl (*p, k.label, accent, k.brief);
+        addAndMakeVisible (*control);
+        if (auto* other = m.findParam (k.onlyWhen))
+        {
+            const auto dim = [other, is = k.is, c = control.get()] { c->setAlpha (other->choiceIndex() == is ? 1.0f : 0.4f); };
+            dim();
+            watchers.push_back (std::make_unique<ParamWatcher> (std::vector<Param*> { other }, dim));
+        }
+        return control;
+    }
+
+    int rowHeight() const { return (getHeight() - gridTop - 6) / (int) grid.size(); }
+    int rowTop (size_t row) const { return gridTop + (int) row * rowHeight(); }
+
+    /** Where a cell is. The columns are at the same places in every row. */
+    juce::Rectangle<int> place (size_t row, size_t column, int span) const
+    {
+        const auto upTo = [this] (size_t n) { return std::accumulate (columns.begin(), columns.begin() + (std::ptrdiff_t) juce::jmin (n, columns.size()), 0.0f); };
+        const auto scale = (float) (getWidth() - 2 * gridPadding) / upTo (columns.size());
+        const auto left = gridPadding + juce::roundToInt (scale * upTo (column)), right = gridPadding + juce::roundToInt (scale * upTo (column + (size_t) span));
+        const auto spare = (rowHeight() - cellHeight) / 2; // what is in a row stays together in the middle of it
+        return { left, rowTop (row) + spare, right - left, cellHeight - 3 };
+    }
+
+    void layGrid()
+    {
+        for (size_t y = 0; y < grid.size(); ++y)
+        {
+            size_t column = 0;
+            for (auto& c : grid[y])
+            {
+                const auto r = place (y, column, c.span);
+                column += (size_t) c.span;
+                if (c.graph != nullptr) c.graph->setBounds (r.reduced (2, 0).withTrimmedTop (graphNameHeight).withTrimmedBottom (3));
+                const auto stacked = c.controls.size() > 1;
+                auto top = r.getY() + (stacked ? 2 : dialCentre - controlHeight / 2);
+                for (auto& k : c.controls)
+                {
+                    if (dynamic_cast<Knob*> (k.get()) != nullptr) { k->setBounds (r); continue; }
+                    k->setBounds (r.reduced (2, 0).withY (top).withHeight (controlHeight));
+                    top += controlHeight + 5;
+                }
+            }
+        }
+        if (auto* s = dynamic_cast<Switch*> (corner.get()))
+            s->setBounds (getLocalBounds().removeFromTop (gridTop - 1).withTrimmedTop (3).withTrimmedRight (gridPadding).removeFromRight (s->idealWidth()));
+    }
+
     static constexpr int padding = 9, titleHeight = 24, lineGap = 6;
+    static constexpr int gridTop = 28, gridPadding = 8, cellHeight = Knob::height + 3, controlHeight = 30, graphNameHeight = 17,
+                         dialCentre = (Knob::height - 20) / 2; // where a knob's dial has its middle, for what is beside it
     juce::Colour accent;
     std::vector<Line> lines;
+    const std::vector<float> columns;
+    const bool ruled;
+    std::vector<std::vector<Place>> grid;
+    std::unique_ptr<juce::Component> corner;
+    std::vector<std::unique_ptr<ParamWatcher>> watchers; // after the controls they dim
+
+public:
+    int gridRows() const { return (int) grid.size(); }
 };
 
 ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel()) 
@@ -231,13 +345,17 @@ void ModulePanel::resized()
     auto area = getLocalBounds().withTrimmedTop (headerHeight);
 
     // Rows get the height they need; what remains is shared by rows that contain a graph
-    std::vector<int> heights;
-    int graphRows = 0, used = gap * ((int) rows.size() - 1);
+    std::vector<int> heights, gridLines;
+    int graphRows = 0, gridRows = 0, used = gap * ((int) rows.size() - 1);
     for (auto& row : rows)
     {
         int h = 0;
         bool hasGraph = false;
         for (auto& s : row) { h = juce::jmax (h, s->fixedHeight()); hasGraph |= s->graph != nullptr; }
+        int lines = 0; // of a grid, which grow with the window, but not so far that they fall apart
+        for (auto& s : row) lines = juce::jmax (lines, s->gridRows());
+        gridLines.push_back (lines);
+        gridRows += lines;
         heights.push_back (hasGraph ? -h : h);
         graphRows += hasGraph;
         used += h;
@@ -245,6 +363,10 @@ void ModulePanel::resized()
     // A matrix alone on its page has all of it, so that its cells are big enough to touch
     const auto alone = rows.size() == 1 && std::any_of (rows[0].begin(), rows[0].end(), [] (auto& s) { return s->isMatrix; });
     const auto spare = graphRows > 0 ? juce::jlimit (50, alone ? juce::jmax (260, area.getHeight()) : 260, (area.getHeight() - used) / graphRows) : 0;
+
+    if (graphRows == 0 && gridRows > 0)
+        for (size_t i = 0; i < rows.size(); ++i)
+            heights[i] += gridLines[i] * juce::jlimit (0, 40, (area.getHeight() - used) / gridRows);
 
     for (size_t i = 0; i < rows.size(); ++i)
     {

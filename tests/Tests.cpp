@@ -23,6 +23,7 @@
 #include "core/SystemUse.h"
 #include "effects/Effects.h"
 #include "effects/Convolution.h"
+#include "effects/VocoderEffect.h"
 #if defined (__GLIBC__)
  #include <malloc.h>
 #endif
@@ -45,6 +46,7 @@
 #include "instruments/HyperSynthModule.h"
 #include "instruments/PatchSynthModule.h"
 #include "instruments/PinSynthModule.h"
+#include "instruments/DuoSynthModule.h"
 #include "app/ControlServer.h"
 #if ! JUCE_WINDOWS
  #include <sys/stat.h>
@@ -956,7 +958,7 @@ int main (int argc, char** argv)
     if (args.containsOption ("--list-settings"))
     {
         Chain c;
-        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin" })
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo" })
             if (auto* m = c.instrumentWithId (id))
             for (auto* p : m->params())
                 std::cout << m->info.id << "\t" << p->spec.id << "\t" << p->spec.name << "\t" << (int) p->spec.kind << "\t"
@@ -1082,7 +1084,7 @@ int main (int argc, char** argv)
         EASYKEYS_COST (ObxfModule) EASYKEYS_COST (FmModule) EASYKEYS_COST (OrganModule) EASYKEYS_COST (LadderModule) EASYKEYS_COST (ClavModule)
         EASYKEYS_COST (SupersawModule) EASYKEYS_COST (BassLineModule) EASYKEYS_COST (MonoSynthModule) EASYKEYS_COST (VintagePolyModule)
         EASYKEYS_COST (FmMatrixModule) EASYKEYS_COST (GrandPolyModule) EASYKEYS_COST (MorphLeadModule) EASYKEYS_COST (HyperSynthModule)
-        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PinSynthModule) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
+        EASYKEYS_COST (PatchSynthModule) EASYKEYS_COST (PinSynthModule) EASYKEYS_COST (DuoSynthModule) EASYKEYS_COST (PipeOrganModule) EASYKEYS_COST (WaveModule) EASYKEYS_COST (VocoderModule)
         EASYKEYS_COST (SamplerModule) EASYKEYS_COST (PlayerModule) EASYKEYS_COST (Arpeggiator)
         cost ("PluginModule", [] { return std::make_unique<PluginModule>(); });
         cost ("drive", [] { return std::unique_ptr<juce::AudioProcessor> (createDrive().release()); });
@@ -1499,7 +1501,6 @@ int main (int argc, char** argv)
         }
         library.load (library.indexOf ("Classic Lead", "3-Osc leads"), c);
         view.select (view.selectedPart()); save ("ladder");
-        view.show (c.ladder(), 1); save ("ladder1");
         view.setSize (800, 600); view.show (c.ladder()); save ("ladder-small"); view.setSize (1280, 800);
         library.load (library.indexOf ("Electric Clav", "Clavs"), c);
         view.select (view.selectedPart()); save ("clav");
@@ -1517,6 +1518,7 @@ int main (int argc, char** argv)
         for (int p = 0; p < 5; ++p) { view.show (c.hyperSynth(), p); save ("hyper" + juce::String (p)); }
         for (int p = 0; p < 4; ++p) { view.show (c.patchSynth(), p); save ("patch" + juce::String (p)); }
         for (int p = 0; p < 3; ++p) { view.show (c.pinSynth(), p); save ("pin" + juce::String (p)); }
+        for (int p = 0; p < (int) c.duoSynth().panel().size(); ++p) { view.show (c.duoSynth(), p); save ("duo" + juce::String (p)); }
         for (int p = 0; p < 5; ++p) { view.show (c.pipeOrgan(), p); save ("pipe" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);
         view.setSize (800, 600); view.show (c.wave()); save ("wave-small"); view.show (c.wave(), 1); save ("wave1-small"); view.setSize (1280, 800);
@@ -3169,6 +3171,125 @@ int main (int argc, char** argv)
             std::cout << "mono synth, one note: " << (juce::Time::getMillisecondCounterHiRes() - from) / 100.0 << "% of one core" << std::endl;
         }
 
+        section ("duophonic synth");
+        auto& duo = c.duoSynth();
+        c.use (duo);
+        check (&c.instrument() == &duo && duo.info.isInstrument, "an instrument of its own");
+        const auto playing = [&] (Module::Settings more)
+        {
+            Module::Settings all { { "cutoff", 18000 }, { "resonance", 0 }, { "envelope", 0 }, { "keyFollow", 0 }, { "touch", 0 }, { "tune2", 0 }, { "sustain", 1 } };
+            all.insert (all.end(), more.begin(), more.end());
+            duo.apply (all);
+        };
+        {
+            // One key plays both oscillators; of several, the first has the lowest and the second the highest
+            playing ({ { "level2", 0 } });
+            auto x = render (c, 1.0, 1.0, 48000, 256, { 52, 48, 55 }).left;
+            check (partOf (x, hz (48), 48000) > 10 * partOf (x, hz (55), 48000) && partOf (x, hz (48), 48000) > 10 * partOf (x, hz (52), 48000), "the first oscillator has the lowest key");
+            playing ({ { "level1", 0 } });
+            x = render (c, 1.0, 1.0, 48000, 256, { 52, 55, 48 }).left;
+            check (partOf (x, hz (55), 48000) > 10 * partOf (x, hz (48), 48000) && partOf (x, hz (55), 48000) > 10 * partOf (x, hz (52), 48000), "the second has the highest");
+            playing ({});
+            x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
+            check (partOf (x, hz (48), 48000) > 0.05 && partOf (x, hz (55), 48000) > 0.05, "so two keys are two notes");
+            playing ({ { "twoNotes", 0 } });
+            x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
+            check (partOf (x, hz (55), 48000) > 10 * partOf (x, hz (48), 48000), "or only the newest, when that is switched off");
+            playing ({});
+            x = play ({ { 0.0, M::noteOn (1, 48, 0.8f) }, { 0.0, M::noteOn (1, 55, 0.8f) }, { 0.5, M::noteOff (1, 48) }, { 1.5, M::noteOff (1, 55) } }, 1.5);
+            check (partOf (x, hz (48), 48000, 1.0) < 0.05 * partOf (x, hz (55), 48000, 1.0), "the key that is left gets both");
+        }
+        for (double sr : { 44100.0, 48000.0, 96000.0 })
+            for (int key : { 24, 48, 60, 76 })
+                for (int w : { 0, 1 })
+                {
+                    playing ({ { "level2", 0 }, { "wave1", (float) w }, { "width1", 0.4f } });
+                    const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+                    const auto right = partOf (x, hz (key), sr);
+                    double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                    check (right > 0.03 && worst < right * 0.01, "in tune and without whistles, key " + juce::String (key) + " at " + juce::String (sr) + ": " + juce::String (right) + ", " + juce::String (worst / right, 6));
+                }
+        {
+            // Synced, the second oscillator keeps to the pitch of the first whatever its tuning, and cleanly
+            playing ({ { "level1", 0 }, { "tune2", 7.3f }, { "sync", 1 } });
+            auto x = render (c, 1.0, 1.0, 48000, 256, { 69 }).left;
+            double worst = 0; for (double between : { 1.37, 1.52, 2.37, 3.44, 4.6 }) worst = juce::jmax (worst, partOf (x, 440.0 * between, 48000));
+            check (partOf (x, 440.0, 48000) > 0.02 && worst < 0.01 * partOf (x, 440.0, 48000), "sync: " + juce::String (partOf (x, 440.0, 48000)) + ", " + juce::String (worst, 6));
+            playing ({ { "level1", 0 }, { "level2", 0 }, { "ring", 1 }, { "tune2", 7 } });
+            x = render (c, 1.0, 1.0, 48000, 256, { 60 }).left;
+            check (partOf (x, hz (67) - hz (60), 48000) > 3 * partOf (x, hz (60), 48000), "the ring modulator gives the difference");
+        }
+        {
+            // The filters: each lets the bass through and not the top, the early one more of it, and each can sing
+            float above[3] {};
+            for (int type : { 0, 1, 2 })
+            {
+                playing ({ { "level2", 0 }, { "cutoff", 300 }, { "filterType", (float) type } });
+                const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
+                above[type] = (float) (partOf (x, 1100, 48000) / partOf (x, 110, 48000));
+                playing ({ { "level1", 0 }, { "level2", 0 }, { "noise", 0.02f }, { "cutoff", 700 }, { "resonance", 1 }, { "filterType", (float) type } });
+                const auto q = render (c, 1.0, 1.0, 48000, 256, { 45 });
+                check (q.finite && q.peak < 1.5f && std::abs (pitchOf (q.left, 48000) - 700.0) < 70.0, "filter " + juce::String (type) + " sings: " + juce::String (pitchOf (q.left, 48000)) + ", " + juce::String (q.peak));
+            }
+            check (above[0] > 2 * above[1] && above[0] > 2 * above[2], "the early one is gentler: " + juce::String (above[0]) + ", " + juce::String (above[1]) + ", " + juce::String (above[2]));
+            playing ({ { "highPass", 2000 } });
+            const auto thin = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
+            playing ({});
+            check (partOf (thin, 110, 48000) < 0.1 * partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, 110, 48000), "the high-pass takes the bass away");
+        }
+        {
+            // Started by the LFO, the envelope opens once a turn
+            playing ({ { "adsrStarts", 2 }, { "loudBy", 1 }, { "decay", 40 }, { "sustain", 0 }, { "release", 20 }, { "lfoRate", 4 } });
+            const auto x = render (c, 2.0, 2.0, 48000, 240, { 60 }).left;
+            int opened = 0; bool loud = false;
+            for (size_t from = 0; from + 240 < 96000; from += 240)
+            {
+                double sum = 0; for (size_t i = from; i < from + 240; ++i) sum += x[i] * x[i];
+                const auto isLoud = std::sqrt (sum / 240) > 0.02;
+                if (isLoud && ! loud) ++opened;
+                loud = isLoud;
+            }
+            check (std::abs (opened - 8) <= 1, "the LFO starts the envelope: " + juce::String (opened));
+            playing ({ { "pitchB1", 0.7f }, { "pitchBBy1", 0 }, { "level2", 0 }, { "lfoRate", 2 } });
+            const auto steps = render (c, 5.0, 5.0, 48000, 240, { 60 }).left;
+            std::vector<double> pitches;
+            for (size_t from = 0; from + 20000 < steps.size(); from += 24000) pitches.push_back (pitchOf (std::vector<float> (steps.begin() + (std::ptrdiff_t) from, steps.begin() + (std::ptrdiff_t) from + 20000), 48000));
+            std::sort (pitches.begin(), pitches.end());
+            check (pitches.back() > 1.2 * pitches.front(), "sample and hold steps the pitch: " + juce::String (pitches.front()) + " to " + juce::String (pitches.back()));
+        }
+        for (int by : { 0, 1 })
+        {
+            duo.apply ({ { "loudBy", (float) by } });
+            const auto q = render (c, 0.5, 1.5);
+            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+        }
+        for (int k = 0; k < 60; ++k)
+        {
+            for (auto* p : duo.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
+            const double rates[] { 44100, 48000, 192000 };
+            const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) duo.params()[(size_t) rnd.nextInt ((int) duo.params().size())]->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 4.0f, "stable however it is set: " + juce::String (q.peak));
+        }
+        count = 0;
+        for (int i = 0; i < (int) library.entries().size(); ++i)
+        {
+            const auto& e = library.entries()[(size_t) i];
+            if (e.duo < 0) continue;
+            ++count;
+            check (e.instrument == PatchLibrary::duoName && library.load (i, c) && &c.instrument() == &duo, "loads " + e.name);
+            for (const auto& [id, value] : duoSynthSounds()[(size_t) e.duo].settings) check (std::abs (duo.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (duo.param (id).natural()));
+            const auto single = render (c, 2.0, 5.5, 48000, 256, { 57 }), pair = render (c, 2.0, 5.5, 48000, 256, { 50, 62 });
+            std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", two keys rms " << pair.rms << " peak " << pair.peak << std::endl;
+            check (single.finite && pair.finite && single.rms > 0.015f && single.rms < 0.25f && single.peak > 0.08f && pair.peak < 1.3f && single.peak < 1.3f, "level of " + e.name);
+            check (single.tail < 1.0e-3f && pair.tail < 1.0e-3f, e.name + " stops");
+        }
+        check (count == (int) duoSynthSounds().size() && count >= 20, "every sound is in the library");
+        {
+            const auto from = juce::Time::getMillisecondCounterHiRes();
+            render (c, 10.0, 10.0, 48000, 256, { 36 });
+            std::cout << "duophonic synth: " << (juce::Time::getMillisecondCounterHiRes() - from) / 100.0 << "% of one core" << std::endl;
+        }
+
         section ("vintage poly");
         auto& poly = c.vintagePoly();
         c.use (poly);
@@ -4286,7 +4407,7 @@ int main (int argc, char** argv)
         juce::Random random (11);
         Chain c;
         int synths = 0;
-        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin" })
+        for (auto* id : { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "duo" })
         {
             auto* m = c.instrumentWithId (id);
             if (m == nullptr) { check (false, juce::String ("there is a ") + id); continue; }
@@ -4449,7 +4570,7 @@ int main (int argc, char** argv)
     {
         const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
         Chain c, d;
-        check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 12, "starts with the usual ones, and a limiter last");
+        check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 13, "starts with the usual ones, and a limiter last");
         check (c.effectAt (5).enabled && ! c.effectAt (0).enabled && Chain (Chain::Source::audioInput).effectAt (5).enabled, "the limiter is on, for an input too");
         check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb limiter", "two drives");
         c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
@@ -4641,6 +4762,145 @@ int main (int argc, char** argv)
         const auto start = juce::Time::getMillisecondCounterHiRes();
         play (c, &ah, all, 5.0, 5.0);
         std::cout << "24 bands, 12 notes: " << (juce::Time::getMillisecondCounterHiRes() - start) / 50.0 << "% of one core" << std::endl;
+    }
+
+    if (section ("vocoder effect"))
+    {
+        constexpr int block = 256;
+        auto ah = Singer::ah(), ee = Singer::ee();
+        /** What comes out for a sound that goes in: 0 a saw at 110 Hz, 1 a sine at 220 Hz, 2 silence. */
+        const auto run = [&] (Module& e, Singer* singer, int sound, double seconds, double sr = 48000.0, std::function<void (int)> perBlock = {}, bool isPlayed = true)
+        {
+            auto& v = dynamic_cast<VocoderEffect&> (e);
+            std::vector<float> voice ((size_t) block);
+            juce::AudioBuffer<float> out (2, block);
+            juce::MidiBuffer none;
+            Render r;
+            double sum = 0, phase = 0; float last = 0; juce::int64 count = 0;
+            for (int b = 0; b < (int) (seconds * sr / block); ++b)
+            {
+                if (perBlock) perBlock (b);
+                VoiceFeed feed; feed.live = true; feed.isPlayed = isPlayed;
+                if (singer != nullptr) { singer->sing (voice.data(), block); feed.count = 1; feed.signal[0] = voice.data(); }
+                for (int i = 0; i < block; ++i)
+                {
+                    phase += (sound == 1 ? 220.0 : 110.0) / sr; if (phase >= 1.0) phase -= 1.0;
+                    const auto x = sound == 0 ? 0.3f * (float) (1.0 - 2.0 * phase) : sound == 1 ? 0.3f * (float) std::sin (juce::MathConstants<double>::twoPi * phase) : 0.0f;
+                    out.setSample (0, i, x); out.setSample (1, i, x);
+                }
+                v.listenTo (feed, true);
+                e.process (out, none);
+                for (int i = 0; i < block; ++i)
+                {
+                    const auto x = out.getSample (0, i);
+                    if (! std::isfinite (x) || ! std::isfinite (out.getSample (1, i))) r.finite = false;
+                    r.peak = juce::jmax (r.peak, std::abs (x)); r.maxStep = juce::jmax (r.maxStep, std::abs (x - last));
+                    last = x; r.left.push_back (x);
+                    if (b > 40) { sum += x * x; ++count; }
+                }
+                r.tail = out.getMagnitude (0, block);
+            }
+            r.rms = (float) std::sqrt (sum / (double) juce::jmax ((juce::int64) 1, count));
+            return r;
+        };
+        auto made = createVocoder();
+        auto& e = *made;
+        const auto fresh = [&] { for (auto* p : e.params()) p->reset(); e.prepare (48000, block); };
+        fresh();
+        const auto a = run (e, &ah, 0, 1.0); fresh();
+        const auto i = run (e, &ee, 0, 1.0);
+        const auto ratio = [&] (const std::vector<float>& x) { return shareNear (x, 2500, 48000) / shareNear (x, 900, 48000); };
+        check (ratio (i.left) > 8.0 * ratio (a.left), "ah and ee are told apart");
+        check (std::abs (pitchOf (a.left, 48000) - 110.0) < 1.5, "at the pitch of the sound, not the singer's");
+        fresh();
+        check (run (e, &ah, 2, 0.5).peak == 0.0f, "no sound, no words");
+        fresh();
+        const auto open = run (e, nullptr, 0, 0.5);
+        check (std::abs (open.peak - 0.3f) < 0.01f && e.remedy() == Module::Remedy::addVoice && e.status().isNotEmpty(), "without any voice the sound goes through, and it asks for one");
+        fresh(); ah.silent = true;
+        check (run (e, &ah, 0, 1.0).tail < 1.0e-3f, "a singer who is silent makes silence");
+        ah.silent = false;
+        fresh(); e.param ("mix").set (0.0f); e.prepare (48000, block);
+        check (std::abs (run (e, &ah, 0, 0.5).tail - 0.3f) < 0.01f, "at a mix of 0% nothing changes");
+
+        // The level stays near that of what goes in
+        for (int n = 0; n < 4; ++n)
+        {
+            fresh(); e.param ("bands").set ((float) n / 3.0f); e.prepare (48000, block);
+            const auto x = run (e, &ah, 0, 1.0);
+            std::cout << e.param ("bands").text() << " bands: rms " << x.rms << " peak " << x.peak << " (0.173 went in)" << std::endl;
+            check (x.finite && x.rms > 0.06f && x.rms < 0.4f && x.peak < 1.5f, "level with " + e.param ("bands").text() + " bands: " + juce::String (x.rms));
+        }
+        for (const auto& p : e.factoryPresets())
+        {
+            fresh(); e.apply (p.settings); e.prepare (48000, block);
+            const auto x = run (e, &ah, 0, 1.0);
+            std::cout << p.name << ": rms " << x.rms << " peak " << x.peak << std::endl;
+            check (x.finite && x.rms > 0.05f && x.rms < 0.4f && x.peak < 1.5f, "level of " + p.name);
+        }
+
+        // No clicks when things change, a voice coming and going among them
+        fresh(); e.param ("consonants").set (0.0f); e.prepare (48000, block);
+        const auto calm = juce::jmax (0.6f, run (e, &ah, 0, 1.0).maxStep); // the saw itself jumps by that
+        const auto busy = run (e, &ah, 0, 3.0, 48000, [&] (int b)
+        {
+            if (b % 40 == 0) e.param ("bands").set ((float) (b / 40 % 4) / 3.0f);
+            if (b % 25 == 0) e.param ("formant").set (b / 25 % 2 ? 0.4f : 0.6f);
+            if (b % 60 == 0) e.param ("mix").set (b / 60 % 2 ? 0.4f : 1.0f);
+        }).maxStep;
+        check (busy < calm * 2.0f, "changing things is click-free: " + juce::String (calm) + ", " + juce::String (busy));
+
+        for (float x : { 0.0f, 1.0f })
+            for (double sr : { 44100.0, 192000.0 })
+                for (int sound : { 0, 1, 2 })
+                {
+                    for (auto* p : e.params()) p->set (x);
+                    e.param ("voice").reset(); e.prepare (sr, block);
+                    Singer loud ({ 750.0f, 1150.0f, 2600.0f }, 130.0, sr);
+                    const auto y = run (e, &loud, sound, 0.5, sr);
+                    check (y.finite && y.peak < 60.0f, "stable at " + juce::String (x) + ", peak " + juce::String (y.peak));
+                }
+
+        // In a song: on an organ, following its input, saved with the sound, and not on an input itself
+        Song s; s.prepare (48000, block);
+        auto& c = s.current().keysplit.parts()[0]->chain;
+        effectsOff (c);
+        c.use (c.organ());
+        auto* v = dynamic_cast<VocoderEffect*> (c.addEffect ("vocoder-effect", 0));
+        check (v != nullptr, "it can be added");
+        juce::AudioBuffer<float> in (2, block), out (2, block);
+        const auto play = [&] (double seconds, int note = 0)
+        {
+            float peak = 0;
+            for (int b = 0; b < (int) (seconds * 48000 / block); ++b)
+            {
+                juce::MidiBuffer m; if (b == 0 && note > 0) m.addEvent (juce::MidiMessage::noteOn (1, note, 0.8f), 0);
+                in.clear(); ah.sing (in.getWritePointer (1), block);
+                s.render (out, m, { in.getArrayOfReadPointers(), 2 });
+                peak = out.getMagnitude (0, block);
+            }
+            return peak;
+        };
+        play (0.1);
+        check (play (0.5, 48) > 0.01f && v->remedy() == Module::Remedy::addVoice, "an organ is heard while it asks for a voice");
+        auto* guitar = s.addInput (AudioInput::Kind::guitar);
+        auto* voice = s.addInput (AudioInput::Kind::voice);
+        voice->param ("mute").set (1.0f);
+        s.inputsLive = true;
+        check (play (0.7) < 0.01f && v->status().isEmpty(), "a guitar that isn't played says nothing");
+        v->setVoice (1);
+        check (play (0.7) > 0.005f, "a muted voice reaches it");
+        s.removeInput (*guitar);
+        check (v->voice() == 0 && play (0.7) > 0.005f, "and does after another input is removed");
+        const auto saved = s.saveState();
+        check (s.loadState (*saved) && s.saveState()->toString() == saved->toString(), "a song remembers it");
+        s.stopped();
+
+        Chain forInput (Chain::Source::audioInput);
+        forInput.prepare (48000, block);
+        auto* there = forInput.addEffect ("vocoder-effect", 0);
+        juce::MidiBuffer none; for (int b = 0; b < 20; ++b) forInput.render (out, none);
+        check (there != nullptr && there->remedy() == Module::Remedy::none && there->status().isNotEmpty(), "on an input it says where it belongs");
     }
 
     if (section ("vocoder in a song"))
@@ -6358,7 +6618,7 @@ int main (int argc, char** argv)
         for (Module* m : std::initializer_list<Module*> { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(),
                                                          &c.wave(), &c.supersaw(), &c.bassLine(), &c.monoSynth(), &c.vintagePoly(),
                                                          &c.fmMatrix(), &c.grandPoly(), &c.morphLead(), &c.hyperSynth(), &c.patchSynth(),
-                                                         &c.pinSynth(), &c.pipeOrgan(), &c.player() })
+                                                         &c.pinSynth(), &c.duoSynth(), &c.pipeOrgan(), &c.player() })
             for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p);
         const auto before = c.saveState();
         while (c.numEffects() > 0) c.removeEffect (0);
@@ -6635,8 +6895,24 @@ int main (int argc, char** argv)
             juce::StringArray shown;
             for (auto& page : m->panel()) for (auto& row : page.rows) for (auto& s : row)
             {
-                for (auto& line : s.lines) for (auto& k : line)
+                std::vector<Control> controls;
+                for (auto& line : s.lines) controls.insert (controls.end(), line.begin(), line.end());
+                for (auto& line : s.grid) for (auto& cell : line)
                 {
+                    controls.insert (controls.end(), cell.controls.begin(), cell.controls.end());
+                    for (auto& id : cell.graph.watched) check (m->findParam (id) != nullptr, m->info.id + " graph " + id);
+                }
+                if (s.corner.param.isNotEmpty()) controls.push_back (s.corner);
+                for (auto& line : s.grid)
+                {
+                    int across = 0;
+                    for (auto& cell : line) across += cell.span;
+                    check (across == (int) s.columns.size(), m->info.id + " fills its columns: " + s.title);
+                }
+                for (auto& k : controls)
+                {
+                    check (k.onlyWhen.isEmpty() || m->findParam (k.onlyWhen) != nullptr, m->info.id + " " + k.param + " follows " + k.onlyWhen);
+                    if (auto* p = m->findParam (k.param)) check (k.brief.isEmpty() || k.brief.size() == p->spec.steps, m->info.id + " has a brief name for each " + k.param);
                     check (m->findParam (k.param) != nullptr, m->info.id + " " + k.param);
                     check (! shown.contains (k.param), m->info.id + " shows twice: " + k.param);
                     shown.add (k.param);
@@ -9119,7 +9395,7 @@ int main (int argc, char** argv)
                 }
                 if (auto& chain = c.keysplit.parts()[0]->chain; i % 3 == 0)
                 {
-                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.grandPoly(), &chain.morphLead(), &chain.hyperSynth(), &chain.patchSynth(), &chain.pipeOrgan(), &chain.wave(), &chain.sampler() };
+                    Module* any[] { &chain.vocoder(), &chain.synth(), &chain.fm(), &chain.organ(), &chain.ladder(), &chain.clav(), &chain.supersaw(), &chain.bassLine(), &chain.monoSynth(), &chain.vintagePoly(), &chain.fmMatrix(), &chain.grandPoly(), &chain.morphLead(), &chain.hyperSynth(), &chain.patchSynth(), &chain.duoSynth(), &chain.pipeOrgan(), &chain.wave(), &chain.sampler() };
                     chain.use (*any[r.nextInt ((int) std::size (any))]);
                     chain.vocoder().setVoice (r.nextInt (4));
                     chain.vocoder().param ("bands").set (r.nextFloat());

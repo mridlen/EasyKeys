@@ -11,6 +11,8 @@ std::unique_ptr<Module> createChorus();
 std::unique_ptr<Module> createDelay();
 std::unique_ptr<Module> createReverb();
 
+std::unique_ptr<Module> createVocoder(); // in VocoderEffect.cpp
+
 /** The distortion's curve for each of its models, for the tests. */
 float distortionShape (int model, float x, float gain, float bias);
 
