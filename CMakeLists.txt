@@ -41,7 +41,8 @@ juce_add_binary_data(easykeys_resources NAMESPACE Resources HEADER_NAME Resource
     resources/fonts/Barlow-Medium.ttf resources/fonts/Barlow-SemiBold.ttf
     resources/fonts/BarlowCondensed-Medium.ttf resources/fonts/BarlowCondensed-SemiBold.ttf
     ${PATCH_ZIP} CREDITS.md resources/sample-packs.txt
-    resources/impulses/CanyonShort.flac resources/impulses/Canyon.flac resources/impulses/CanyonLong.flac)
+    resources/impulses/CanyonShort.flac resources/impulses/Canyon.flac resources/impulses/CanyonLong.flac
+    resources/impulses/StoneChurch.flac resources/impulses/Minster.flac resources/impulses/Mausoleum.flac)
 set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---- Everything except main() ----------------------------------------------
@@ -52,7 +53,8 @@ add_library(easykeys_core STATIC
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
     src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/SupersawModule.cpp src/instruments/BassLineModule.cpp src/instruments/MonoSynthModule.cpp src/instruments/VintagePolyModule.cpp src/instruments/FmMatrixModule.cpp src/instruments/GrandPolyModule.cpp src/instruments/MorphLeadModule.cpp src/instruments/HyperSynthModule.cpp src/instruments/PatchSynthModule.cpp src/instruments/PinSynthModule.cpp src/instruments/AtomicModule.cpp src/instruments/DuoSynthModule.cpp src/instruments/BinauralModule.cpp src/instruments/ChipModule.cpp src/instruments/ComputerChipModule.cpp src/instruments/Console8Module.cpp src/instruments/Console16Module.cpp src/instruments/PipeOrganModule.cpp src/instruments/Wavetables.cpp
-    src/effects/Effects.cpp src/effects/Convolution.cpp src/effects/Arpeggiator.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp src/effects/VocoderEffect.cpp
+    src/instruments/PianoModule.cpp src/instruments/PluckedModule.cpp src/instruments/VoiceModule.cpp src/instruments/Speech.cpp
+    src/effects/Effects.cpp src/effects/Convolution.cpp src/effects/Arpeggiator.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp src/effects/TapeAndAmp.cpp src/effects/VocoderEffect.cpp
     src/library/PatchLibrary.cpp src/library/PresetImport.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp src/library/SetLists.cpp src/library/SongPack.cpp src/library/SetPlayer.cpp
     src/plugins/Bell.cpp src/plugins/PluginLink.cpp src/plugins/PluginWorker.cpp src/plugins/PluginList.cpp src/plugins/ClapFormat.cpp
     src/app/AudioHost.cpp src/app/ControlServer.cpp

@@ -46,11 +46,12 @@ public:
         int computerChip = -1; // factory, played by the 8-Bit Computer
         int console8 = -1; // factory, played by the 8-Bit Console
         int console16 = -1; // factory, played by the 16-Bit Console
+        int modelled = -1; // factory, played by the piano, the guitar, the bass or the Talking Synth
         int player = -1;     // factory, for the player's own recordings
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
         bool isPreset = false; // the player's own, of one instrument only: file holds it
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && atomic < 0 && duo < 0 && binaural < 0 && computerChip < 0 && console8 < 0 && console16 < 0 && player < 0 && plugin.isEmpty(); }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && atomic < 0 && duo < 0 && binaural < 0 && computerChip < 0 && console8 < 0 && console16 < 0 && modelled < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -66,7 +67,7 @@ public:
     const juce::StringArray& instruments() const noexcept { return instrumentNames; }
     /** Which of these the menu puts it under: one of groups(). */
     juce::String groupOf (const juce::String& instrument) const;
-    static juce::StringArray groups() { return { "Chiptune synthesizers", "Organs and keys", pluginCategory, "Samplers", "Synthesizers" }; } // by name
+    static juce::StringArray groups() { return { "Chiptune synthesizers", "Guitars and basses", "Organs and keys", pluginCategory, "Samplers", "Synthesizers" }; } // by name
     bool isPlugin (const juce::String& instrument) const { return pluginNames.contains (instrument); }
     int indexOfPlugin (const juce::PluginDescription&) const; // its entry, -1 if it isn't there
     int defaultSound (const juce::String& instrument) const; // an index, or -1
@@ -106,6 +107,10 @@ public:
     static constexpr const char* console8Name = "8-Bit Console";
     static constexpr const char* console16Name = "16-Bit Console";
     static constexpr const char* pipeName = "Pipe Organ";
+    static constexpr const char* pianoName = "Modelled Piano";
+    static constexpr const char* guitarName = "Modelled Guitar";
+    static constexpr const char* bassName = "Modelled Bass";
+    static constexpr const char* voiceName = "Talking Synth";
     static constexpr const char* playerName = "Sample Player";
     static constexpr const char* pluginCategory = "Plugins";
     static constexpr const char* vocoderName = "Vocoder";
@@ -113,11 +118,14 @@ public:
     /** Presets: the settings of one instrument or effect, saved under a name from its panel. Loading one
         changes only that, and keeps what the player's keyboard controls. Those of instruments are also
         sounds in the list, under a heading of their own for each instrument. */
-    juce::StringArray presetsOf (const juce::String& moduleId) const;
+    /** What presets are kept under: what a module is, and for a plugin which plugin. */
+    static juce::String presetKey (const Module&);
+    juce::StringArray presetsOf (const juce::String& key) const;
     juce::Result savePreset (const juce::String& name, const Module&);
     bool loadPreset (const juce::String& name, Module&) const;
-    bool presetExists (const juce::String& name, const juce::String& moduleId) const { return presetFile (name, moduleId).existsAsFile(); }
-    bool removePreset (const juce::String& name, const juce::String& moduleId); // to the Trash
+    static bool loadPreset (const juce::File&, Module&);
+    bool presetExists (const juce::String& name, const juce::String& key) const { return presetFile (name, key).existsAsFile(); }
+    bool removePreset (const juce::String& name, const juce::String& key); // to the Trash
     static juce::String presetCategory (const juce::String& instrument) { return "My " + instrument + " presets"; }
     /** What the player knows an instrument by, from its saved settings; empty for an effect. */
     static juce::String instrumentOf (const juce::XmlElement& module);
@@ -130,7 +138,7 @@ public:
 
 private:
     juce::File fileFor (const juce::String& name, bool keysplit) const;
-    juce::File presetFile (const juce::String& name, const juce::String& moduleId) const;
+    juce::File presetFile (const juce::String& name, const juce::String& key) const;
     juce::Result write (const juce::String& name, bool keysplit, std::unique_ptr<juce::XmlElement>);
 
     juce::File folder;

@@ -9,7 +9,10 @@ namespace ek
     (sync), be bent by it or bend it (FM) and be multiplied by it (ring), a short envelope to sweep them, a filter of five kinds with drive, punchy
     envelopes and unison. The morph moves many knobs at once, each as far as it is set, from the mod wheel, how
     hard a key is struck or pressure, so that one gesture turns a sound into another. Made at twice the sound
-    card's rate. */
+    card's rate.
+
+    An impulse is another set of places for some of the knobs, there at the press of a button or a pedal and gone
+    again when it is let go. There are seven, as three buttons and what they are together would make. */
 class MorphLeadModule final : public Module
 {
 public:
@@ -25,6 +28,12 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
     void reset() override; // silence
+
+    static constexpr int numImpulses = 7;
+    /** What each impulse sets, in the units on the panel. After the sound's own settings; message thread. */
+    void setImpulses (const std::vector<Settings>&);
+    /** Where impulse n, from 0, puts a parameter; below 0 if it leaves it alone. */
+    float impulseValue (int n, const Param&) const;
 
 private:
     struct Contour
@@ -66,6 +75,19 @@ private:
     Param *mode, *unison, *unisonDetune, *glide, *bendRange, *width, *volume;
     Param *morphFrom, *morphs[numMorphs];
     Param *transpose, *ring, *fmBack;
+    Param *impulse, *learnImpulse;
+
+    void saveExtra (juce::XmlElement&) const override;
+    void loadExtra (const juce::XmlElement&) override;
+    void replacing() override;
+    void replaced() override;
+    void followImpulse(); // audio thread
+    static constexpr int mostParams = 96;
+    std::array<std::array<float, mostParams>, numImpulses> impulses {}; // below 0 for what one leaves alone
+    std::array<float, mostParams> before {}; // the knobs, as they were without
+    int pressed = 0;
+    bool wasLearning = false, loading = false;
+    mutable juce::SpinLock impulseLock; // the audio thread only ever tries it
 
     // Audio thread
     float rate = 96000.0f; // twice the sound card's

@@ -30,6 +30,9 @@ class ComputerChipModule;
 class Console8Module;
 class Console16Module;
 class PipeOrganModule;
+class PianoModule;
+class PluckedModule;
+class VoiceModule;
 class PlayerModule;
 class PluginModule;
 class Arpeggiator;
@@ -70,6 +73,10 @@ public:
     Console8Module& console8() const noexcept;
     Console16Module& console16() const noexcept;
     PipeOrganModule& pipeOrgan() const noexcept;
+    PianoModule& piano() const noexcept;
+    PluckedModule& guitar() const noexcept;
+    PluckedModule& bass() const noexcept;
+    VoiceModule& voice() const noexcept;
     PlayerModule& player() const noexcept;
     PluginModule& plugin() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input

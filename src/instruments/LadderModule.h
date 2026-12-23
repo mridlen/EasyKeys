@@ -46,7 +46,7 @@ private:
     struct Ladder
     {
         std::array<float, 4> s {};
-        float next (float in, float g, float resonance, int poles = 4);
+        float next (float in, float g, float resonance, int poles = 4, float room = 1.0f);
     };
 
     /** Two poles of high-pass, ahead of the ladder when they are a pair. */
@@ -86,7 +86,7 @@ private:
     Param *cutoff, *resonance, *contour, *track, *filterAdsr[4], *loudAdsr[4];
     Param *voiceMode, *spread, *glide, *priority, *retrigger;
     Param *modSource, *lfoRate, *lfoShape, *modPitch, *modFilter, *modBase;
-    Param *touch, *drift, *volume;
+    Param *touch, *drift, *volume, *rings;
     // Grown toward the Voyager, at the end so that sounds from before stay as they were
     Param *sync, *fm, *sweep[3], *filterMode, *spacing, *slope, *bus2Source, *bus2To, *bus2Amount;
     enum FilterMode { oneLowPass, twoLowPass, highAndLow };

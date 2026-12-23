@@ -89,6 +89,11 @@ MorphLeadModule::MorphLeadModule() : Module ({ "morph", "Morph Lead", "Two oscil
     ring = &add (Param::toggle ("ring", "Oscillator 2 is multiplied by 1 (ring)", false));
     fmBack = &add (Param::toggle ("fmBack", "FM the other way: oscillator 2 bends 1", false));
 
+    impulse = &add (Param::choice ("impulse", "Impulse", { "Off", "1", "2", "3", "1 and 2", "1 and 3", "2 and 3", "All three" }, 0));
+    learnImpulse = &add (Param::toggle ("learnImpulse", "Knobs moved now are the impulse's", false));
+    jassert (params().size() <= (size_t) mostParams);
+    for (auto& i : impulses) i.fill (-1.0f);
+
     // Keeps the lower half of what there is at double rate
     for (int i = 0; i < taps; ++i)
     {
@@ -169,7 +174,8 @@ std::vector<Page> MorphLeadModule::panel()
             { { "Morph: one gesture moves every knob below, each as far as it is set", 0.8f, { { { "morphFrom", "" } } } },
               { "Filter", 1.0f, { morphKnobs (mCutoff, mFm) } } },
             { { "Oscillators", 1.0f, { morphKnobs (mFm, mAttack) } },
-              { "Envelope and LFO", 1.0f, { morphKnobs (mAttack, numMorphs) } } } } }
+              { "Envelope and LFO", 1.0f, { morphKnobs (mAttack, numMorphs) } } },
+            { { "Impulse: other places for some knobs, at the press of a button; let a pedal learn it", 1.0f, { { { "impulse", "" }, { "learnImpulse", "Set it: choose one, move knobs" } } } } } } }
     };
 }
 
@@ -239,6 +245,101 @@ void MorphLeadModule::prepareToPlay (double sr, int)
         v.phase2 = 0.5f + 0.5f * random();
     }
     reset();
+}
+
+void MorphLeadModule::setImpulses (const std::vector<Settings>& all)
+{
+    const juce::SpinLock::ScopedLockType l (impulseLock);
+    for (auto& i : impulses) i.fill (-1.0f);
+    for (size_t n = 0; n < all.size() && n < impulses.size(); ++n)
+        for (const auto& [id, value] : all[n])
+            for (size_t k = 0; k < params().size(); ++k)
+                if (params()[k]->spec.id == id) impulses[n][k] = juce::jlimit (0.0f, 1.0f, positionOf (*params()[k], value));
+    touched();
+}
+
+float MorphLeadModule::impulseValue (int n, const Param& p) const
+{
+    const juce::SpinLock::ScopedLockType l (impulseLock);
+    for (size_t k = 0; k < params().size(); ++k) if (params()[k] == &p) return impulses[(size_t) juce::jlimit (0, numImpulses - 1, n)][k];
+    return -1.0f;
+}
+
+void MorphLeadModule::replacing()
+{
+    const juce::SpinLock::ScopedLockType l (impulseLock);
+    loading = true;
+    pressed = 0;
+    wasLearning = false;
+    for (auto& i : impulses) i.fill (-1.0f);
+}
+
+void MorphLeadModule::replaced()
+{
+    const juce::SpinLock::ScopedLockType l (impulseLock);
+    loading = false;
+}
+
+void MorphLeadModule::followImpulse()
+{
+    const juce::SpinLock::ScopedTryLockType l (impulseLock);
+    if (! l.isLocked() || loading) return;
+    const auto want = impulse->choiceIndex();
+    const auto learns = learnImpulse->isOn(), stopped = wasLearning && ! learns;
+    wasLearning = learns;
+    if (want == pressed && ! stopped) return;
+    const auto& all = params();
+    const auto isOurs = [&] (size_t k) { return all[k] == impulse || all[k] == learnImpulse; };
+    if (pressed > 0)
+    {
+        auto& set = impulses[(size_t) pressed - 1];
+        if (learns || stopped)
+            for (size_t k = 0; k < all.size(); ++k) if (! isOurs (k)) set[k] = std::abs (all[k]->get() - before[k]) > 1.0e-6f ? all[k]->get() : -1.0f;
+        if (want == pressed) return;
+        for (size_t k = 0; k < all.size(); ++k) if (set[k] >= 0.0f) all[k]->set (before[k]);
+    }
+    pressed = want;
+    if (pressed == 0) return;
+    const auto& set = impulses[(size_t) pressed - 1];
+    for (size_t k = 0; k < all.size(); ++k)
+    {
+        before[k] = all[k]->get();
+        if (set[k] >= 0.0f) all[k]->set (set[k]);
+    }
+}
+
+void MorphLeadModule::saveExtra (juce::XmlElement& xml) const
+{
+    const juce::SpinLock::ScopedLockType l (impulseLock);
+    const auto& all = params();
+    for (size_t n = 0; n < impulses.size(); ++n)
+    {
+        juce::XmlElement* to = nullptr;
+        for (size_t k = 0; k < all.size(); ++k)
+            if (impulses[n][k] >= 0.0f)
+            {
+                if (to == nullptr) { to = xml.createNewChildElement ("Impulse"); to->setAttribute ("number", (int) n + 1); }
+                auto* e = to->createNewChildElement ("Set");
+                e->setAttribute ("id", all[k]->spec.id);
+                e->setAttribute ("value", impulses[n][k]);
+            }
+    }
+    // While one is on, what is saved as the sound's own is what the knobs go back to
+    if (pressed > 0)
+        for (size_t k = 0; k < all.size(); ++k)
+            if (impulses[(size_t) pressed - 1][k] >= 0.0f)
+                if (auto* e = xml.getChildByAttribute ("id", all[k]->spec.id)) e->setAttribute ("value", before[k]);
+}
+
+void MorphLeadModule::loadExtra (const juce::XmlElement& xml)
+{
+    const juce::SpinLock::ScopedLockType l (impulseLock);
+    for (auto* i : xml.getChildWithTagNameIterator ("Impulse"))
+        if (const auto n = i->getIntAttribute ("number"); n >= 1 && n <= numImpulses)
+            for (auto* e : i->getChildWithTagNameIterator ("Set"))
+                for (size_t k = 0; k < params().size(); ++k)
+                    if (params()[k] != impulse && params()[k] != learnImpulse && params()[k]->spec.id == e->getStringAttribute ("id"))
+                        if (const auto v = (float) e->getDoubleAttribute ("value", -1.0); std::isfinite (v)) impulses[(size_t) n - 1][k] = juce::jmin (1.0f, v);
 }
 
 void MorphLeadModule::reset()
@@ -363,6 +464,7 @@ void MorphLeadModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     juce::ScopedNoDenormals noDenormals;
     const auto total = buffer.getNumSamples();
     float* out[] { buffer.getWritePointer (0), buffer.getWritePointer (1) };
+    followImpulse();
 
     // A new way of playing starts afresh: the voices fade as they would when let go
     if (const auto p = mode->choiceIndex() + (unison->isOn() ? 8 : 0); p != playing)

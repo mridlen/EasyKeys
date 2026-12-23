@@ -8,7 +8,7 @@ namespace ek
 
 /** The arpeggiator's picture, or, for "My pattern", the grid where the player draws it: a column
     for each step, a row for each held note, lowest at the bottom, and below them how loud, how
-    high and how likely each step is, and whether it is tied into the next. */
+    high and how likely each step is, whether it is tied into the next or slides there, and whether it is accented. */
 class PatternGrid final : public juce::Component, private juce::Timer
 {
 public:
@@ -43,10 +43,10 @@ private:
     Lane lane = Lane::loudness;
 
     // Where things are, from layOut
-    juce::Rectangle<int> bar, grid, laneArea, ties, labels;
+    juce::Rectangle<int> bar, grid, laneArea, ties, slides, accents, labels;
 
-    // What a drag does: paints notes or ties on or off, or sets the lane
-    enum class Drag { none, notes, ties, lane } drag = Drag::none;
+    // What a drag does: paints notes, ties, slides or accents on or off, or sets the lane
+    enum class Drag { none, notes, ties, slides, accents, lane } drag = Drag::none;
     bool paintOn = false;
 
     juce::uint32 lastChanges = 0;

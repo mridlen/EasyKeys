@@ -19,6 +19,8 @@ public:
     void resized() override;
 
     std::function<void (Module::Remedy)> onRemedy;
+    /** Its Presets button, which isn't there without this. */
+    void setOnPresets (std::function<void (juce::Component& button)>);
     std::function<void()> onDone; // the computer keyboard may play again
 
 private:
@@ -27,7 +29,8 @@ private:
 
     PluginModule& module;
     juce::TextEditor search;
-    juce::TextButton fix, open { "Open window" }, every { "All controls" };
+    juce::TextButton fix, open { "Open window" }, every { "All controls" }, presets { "Presets" };
+    std::function<void (juce::Component&)> onPresets;
     static inline bool showsAll = false; // for as long as the program runs
     juce::Viewport view;
     juce::Component grid;

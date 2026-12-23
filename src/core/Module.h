@@ -20,7 +20,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, matrix }; // arpeggio: the arpeggiator's own grid
+    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, matrix, words }; // arpeggio: the arpeggiator's own grid
 
     Type type = Type::none;
 
@@ -44,6 +44,10 @@ struct Graph
     juce::StringArray cells, rowNames, columnNames; // the last column is set apart, unless heardColumn is off
     bool heardColumn = true;    // the last column is what is heard, and the diagonal is each row on itself
     float rowNameWidth = 24.0f; // room for the names of the rows
+
+    // words: a box to type in
+    std::function<juce::String()> words;
+    std::function<void (const juce::String&)> setWords;
 
     juce::StringArray watched; // parameters that trigger a redraw
     bool live = false;         // redrawn all the time, for showing what is being heard
@@ -124,6 +128,8 @@ public:
         Percentages go from 0 to 1 and choices count from 0. Message thread. */
     using Settings = std::vector<std::pair<const char*, float>>;
     void apply (const Settings&);
+    /** Where a parameter is, from 0 to 1, for a value in the units on the panel. */
+    static float positionOf (const Param&, float natural);
 
     /** Settings that come with it, offered by its Presets button beside the player's own. */
     struct FactoryPreset { juce::String name; Settings settings; };
@@ -131,6 +137,10 @@ public:
 
     /** Switching is crossfaded on the audio thread, so it never clicks. */
     std::atomic<bool> enabled { true };
+
+    /** An effect that a ready-made sound brought with it, such as a guitar's amplifier: it goes again with the
+        next ready-made sound. Message thread. */
+    bool cameWithSound = false;
 
     /** What switches it on and off from the player's keyboard or a pedal: only what it learned, as the
         switch itself is the one above. Each press switches; one learned as "on while down" holds it on. */
@@ -191,6 +201,9 @@ protected:
     /** State that is not a parameter, such as a modulation matrix. */
     virtual void saveExtra (juce::XmlElement&) const {}
     virtual void loadExtra (const juce::XmlElement&) {}
+    /** All settings are about to be replaced, and have been; loadExtra comes between, for a saved state. Message thread. */
+    virtual void replacing() {}
+    virtual void replaced() {}
 
 private:
     std::atomic<juce::uint32> changes { 0 };

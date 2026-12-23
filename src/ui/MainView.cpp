@@ -221,6 +221,7 @@ void MainView::show (Module& m, int page)
     {
         auto p = std::make_unique<PlayerPanel> (*player);
         p->onDone = [this] { keyboard.takeFocus(); };
+        p->onPresets = [this, player] (juce::Component& button) { showPresets (*player, button); };
         panel = std::move (p);
     }
     else if (auto* plugin = dynamic_cast<PluginModule*> (&m))
@@ -228,6 +229,7 @@ void MainView::show (Module& m, int page)
         auto p = std::make_unique<PluginPanel> (*plugin);
         p->onRemedy = [this] (Module::Remedy r) { putRight (r); };
         p->onDone = [this] { keyboard.takeFocus(); };
+        if (input == nullptr) p->setOnPresets ([this, plugin] (juce::Component& button) { showPresets (*plugin, button); });
         panel = std::move (p);
     }
     else
@@ -1234,7 +1236,7 @@ void MainView::showPresets (Module& m, juce::Component& button)
 {
     if (! isInPart (m)) return;
     constexpr int saveItem = 1, startItem = 2, importFrom = 10, loadFrom = 100, deleteFrom = 10000, readyFrom = 20000;
-    const auto names = library.presetsOf (m.info.id);
+    const auto names = library.presetsOf (PatchLibrary::presetKey (m));
     const auto ready = m.factoryPresets();
     juce::PopupMenu menu, remove;
     if (! ready.empty())
@@ -1249,7 +1251,8 @@ void MainView::showPresets (Module& m, juce::Component& button)
     menu.addItem (saveItem, "Save these settings as a preset...");
     for (int i = 0; i < names.size(); ++i) remove.addItem (deleteFrom + i, names[i]);
     menu.addSubMenu ("Delete a preset", remove, ! names.isEmpty());
-    menu.addItem (startItem, "Start again from its plain settings");
+    if (dynamic_cast<PluginModule*> (&m) == nullptr && dynamic_cast<PlayerModule*> (&m) == nullptr) // they have more than settings
+        menu.addItem (startItem, "Start again from its plain settings");
     const auto instrument = PatchLibrary::instrumentOf (*m.saveState());
     for (const auto& f : preset::formats())
         if (instrument == f.instrument) menu.addItem (importFrom + (int) f.kind, juce::String ("Import Presets made for ") + f.madeFor + "...");
@@ -1272,7 +1275,7 @@ void MainView::showPresets (Module& m, juce::Component& button)
             const auto name = names[r - deleteFrom];
             juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Delete \"" + name + "\"?").withMessage ("It goes to the Trash.")
                                               .withButton ("Delete", 1).withButton ("Keep it", 0).withAssociatedComponent (self),
-                                          [self, name, id = module->info.id] (int choice)
+                                          [self, name, id = PatchLibrary::presetKey (*module)] (int choice)
             {
                 if (self == nullptr || choice != 1) return;
                 self->library.removePreset (name, id);
@@ -1302,7 +1305,7 @@ void MainView::askPresetName (Module& m)
         const auto name = self->dialog->getTextEditorContents ("name").trim();
         self->closeDialog();
         if (result == 0 || self->part != target || ! self->isInPart (*module)) return;
-        if (! self->library.presetExists (name, module->info.id)) { self->savePreset (*module, name); return; }
+        if (! self->library.presetExists (name, PatchLibrary::presetKey (*module))) { self->savePreset (*module, name); return; }
         juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Replace \"" + name + "\"?")
                                           .withMessage ("You already have a preset of " + module->displayName() + " with this name.")
                                           .withButton ("Replace", 1).withButton ("Keep it", 0).withAssociatedComponent (self),

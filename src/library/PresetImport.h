@@ -50,6 +50,12 @@ namespace preset
     };
     std::optional<std::vector<Effect>> effectsOf (Kind, const juce::MemoryBlock&);
 
+    /** What the buttons that change some knobs at once change them to: the Morph Lead's impulses. Empty for sounds without. */
+    std::vector<Module::Settings> impulsesOf (Kind, const juce::MemoryBlock&);
+
+    /** The settings of our arpeggiator, for a sound that was made to play in one. */
+    std::optional<Module::Settings> arpeggioOf (Kind, const juce::MemoryBlock&);
+
     /** Some are several sounds at once, layered or side by side on the keyboard: a keysplit of ours. */
     bool isKeysplit (Kind);
     struct Place
@@ -57,6 +63,8 @@ namespace preset
         juce::String name; // as its players know it
         Module::Settings settings;
         int low, high;
+        std::vector<Module::Settings> impulses;
+        std::optional<Module::Settings> arpeggio;
     };
     std::vector<Place> partsOf (Kind, const juce::MemoryBlock&); // empty if it cannot be read
 

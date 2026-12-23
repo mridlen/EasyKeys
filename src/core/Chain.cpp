@@ -31,6 +31,9 @@
 #include "../instruments/Console8Module.h"
 #include "../instruments/Console16Module.h"
 #include "../instruments/PipeOrganModule.h"
+#include "../instruments/PianoModule.h"
+#include "../instruments/PluckedModule.h"
+#include "../instruments/VoiceModule.h"
 #include "../effects/Arpeggiator.h"
 
 namespace ek
@@ -71,6 +74,10 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<ComputerChipModule>());
         instruments.push_back (std::make_unique<Console8Module>());
         instruments.push_back (std::make_unique<Console16Module>());
+        instruments.push_back (std::make_unique<PianoModule>());
+        instruments.push_back (std::make_unique<GuitarModule>());
+        instruments.push_back (std::make_unique<BassModule>());
+        instruments.push_back (std::make_unique<VoiceModule>());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -85,9 +92,9 @@ Chain::Chain (Source source)
     heard = announced = playingOrder = order;
 }
 
-static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createEq, createVocoder, createPhaser,
+static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createAmplifier, createEq, createVocoder, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
-                                                         createConvolution, createLimiter };
+                                                         createConvolution, createTape, createLimiter };
 
 Chain::~Chain() = default;
 
@@ -150,6 +157,7 @@ int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)
     for (auto* p : m.params()) p->reset();
     m.forgetLearned();
     m.enabled = true;
+    m.cameWithSound = false;
     if (rate > 0.0) m.prepare (rate, block);
     return place;
 }
@@ -181,6 +189,10 @@ BinauralModule& Chain::binaural() const noexcept { return static_cast<BinauralMo
 ComputerChipModule& Chain::computerChip() const noexcept { return static_cast<ComputerChipModule&> (*instruments[24]); }
 Console8Module& Chain::console8() const noexcept { return static_cast<Console8Module&> (*instruments[25]); }
 Console16Module& Chain::console16() const noexcept { return static_cast<Console16Module&> (*instruments[26]); }
+PianoModule& Chain::piano() const noexcept { return static_cast<PianoModule&> (*instruments[27]); }
+PluckedModule& Chain::guitar() const noexcept { return static_cast<PluckedModule&> (*instruments[28]); }
+PluckedModule& Chain::bass() const noexcept { return static_cast<PluckedModule&> (*instruments[29]); }
+VoiceModule& Chain::voice() const noexcept { return static_cast<VoiceModule&> (*instruments[30]); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 Module* Chain::instrumentWithId (const juce::String& id) const

@@ -1,53 +1,76 @@
 # EasyKeys
 
 A keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage.
-`SPEC.md` holds the full vision. This file covers what exists now.
+`SPEC.md` holds the full vision. This file covers what exists now, and `ROADMAP.md` what is planned.
 
-## What works
+EasyKeys has thirty instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
+keyboards, put up to ten effects on each, arrange them in songs with layouts and set lists, and connect every knob to
+your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 
-- **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
-- **Sampler**, playing recordings of real instruments: a grand piano (eight velocity layers, key-release
-  sounds), a 1977 Rhodes, a string section (long, tremolo, short and plucked) and bells (glockenspiel,
-  hand chimes, tubular bells and vibraphone). They are streamed from disk, so that they need little
-  memory; see *Recordings* below
+- [Instruments](#instruments): [synthesizers](#synthesizers), [chiptune synthesizers](#chiptune-synthesizers),
+  [guitars and basses](#guitars-and-basses), [organs and keys](#organs-and-keys), [samplers](#samplers),
+  [plugins](#plugins)
+- [Effects](#effects)
+- [Playing](#playing), [keyboards and keysplits](#keyboards-and-keysplits), [songs and set lists](#songs-and-set-lists),
+  [inputs, backing tracks and recording](#inputs-backing-tracks-and-recording), [sounds and presets](#sounds-and-presets),
+  [the computer](#the-computer)
+- [Install](#install-linux), [in a DAW](#in-a-daw), [importing presets](#importing-presets),
+  [control from other programs](#control-from-other-programs), [recordings](#recordings)
+- [Build](#build), [layout of the code](#layout), [licence](#licence)
+
+## Instruments
+
+Grouped as in the menu above the list of sounds.
+
+### Synthesizers
+
 - **3-Osc Analog**, in the style of the Minimoog: three oscillators, a mixer that can growl, a ladder
   filter that can sing by itself, and glide. It plays one note at a time like the original, four
   detuned voices on one key, or chords with eight voices. Everything is on one page, laid out like the
-  original, with a line for each oscillator. Forty-four sounds
-- **Wavetable Synth**: two oscillators that sweep through twelve rows of waves, made for EasyKeys from
-  vowels, FM and more, and can be bent, synced or used to bend each other, with up to seven copies of
-  each. A filter that can form vowels, drive, and two LFOs, an envelope and the mod wheel to move it
-  all. Forty-three sounds, many of them talking growls
-- **Supersaw**: three to nine saws or squares, each a little out of tune with the others and spread across
-  the stereo field, for trance leads, huge pads, stabs and plucks. A second oscillator, a sub and noise, a
-  filter with its own envelope, and an LFO that can follow the song's tempo for gates. Thirty-seven sounds
+  original, with a line for each oscillator. *Loud ring* lets the filter sing as loud as the oscillators. Forty-four sounds
+- **Atomic Galaxy**, a deep virtual analog in the style of the Alesis Ion and Micron: three oscillators whose waves
+  bend from one shape into another, with sync, FM and ring; two filters out of twenty, from ladders to combs and
+  vowels, side by side or one into the other; three envelopes, two LFOs, sample and hold and a curve you draw, and
+  twelve routes from anything to nearly anything. It loads Ion and Micron presets
 - **Bass Line**, in the style of the classic acid bass machine: one saw or square through a squelchy
   filter that sings. Hold a key and press the next to slide to it; strike hard to accent a note, and
   accents in a row climb brighter. Thirty sounds of acid lines, basses and leads
-- **Mono Synth**, in the style of the small early-80s monos: a saw, a pulse whose width can move, a sub
-  one or two octaves down and noise, into a four-pole filter. Its envelope can start again on every key,
-  or with every turn of the LFO for trills; glide can be only for joined notes. Thirty-seven sounds
-- **Duophonic Synth**, in the style of the two-note performance synths of the 1970s: hold two keys and each of its
-  two oscillators plays one. Sync, a ring modulator, sample and hold with a mixer of its own, a choice of the three
-  filters those synths had over the years, a high-pass, and two envelopes that the LFO can start. Twenty-five sounds
 - **Binaural Poly**, in the style of the big binaural hybrids of the 2020s: every one of its ten voices is a pair, a
   synth for the left ear and one for the right, each with its own oscillators, filter and loudness. The first oscillator
   is a stack of seven, spread over both ears, and can blend one wave into the next; the second follows it, rings with it
   or syncs to it. LFO 1 can be somewhere else in its turn for each ear, which makes sounds circle around you in
   headphones. A drive, a high-pass and a filter that sings, two envelopes (one can go round and round), a matrix from
   eight sources to eight places, unison, a ribbon and a chorus. Twenty-five sounds
-- **Atomic Galaxy**, a deep virtual analog in the style of the Alesis Ion and Micron: three oscillators whose waves
-  bend from one shape into another, with sync, FM and ring; two filters out of twenty, from ladders to combs and
-  vowels, side by side or one into the other; three envelopes, two LFOs, sample and hold and a curve you draw, and
-  twelve routes from anything to nearly anything. It loads Ion and Micron presets
-- **Vintage Poly**, in the style of the late-70s five-voice classics: two oscillators with sync, noise and
-  a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
-  envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
-  Vintage knob lets the voices drift apart. Forty-four sounds of brass, pads, leads, keys and basses
-- **Pipe Organ**, Aeolus by Fons Adriaensen as made into a plugin by Arthur Benilov: three manuals and a pedal
-  with fifty-four stops made by additive synthesis, couplers, tremulants and a swell box that follows an expression
-  pedal. The keys play one manual or the pedal, so a keysplit puts the pedal under the left hand. Twenty-five
-  registrations, four of them for the pedal
+- **Duophonic Synth**, in the style of the two-note performance synths of the 1970s: hold two keys and each of its
+  two oscillators plays one. Sync, a ring modulator, sample and hold with a mixer of its own, a choice of the three
+  filters those synths had over the years, a high-pass, and two envelopes that the LFO can start. Twenty-five sounds
+- **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
+  45 sounds of its own. *Import Presets...* adds any `.syx` cartridge
+- **FM Matrix**, a modern FM synth: six operators of eight waves each, any of them changing any other or
+  itself through a grid you tap and drag, with ratios or fixed pitches, an envelope each, a filter, two LFOs, a
+  mod envelope, noise that can be heard or change any operator, and six routes from the wheel, touch, pressure or the
+  key to almost anything. Thirty-nine sounds
+  of keys, bells, basses, pads, leads and plucks
+- **Grand Poly**, in the style of the big late-70s two-layer polys: eight voices, each of two layers with
+  their own oscillator, high-pass and low-pass filters and envelopes. How hard a key is struck and how hard
+  it is pressed after brighten, swell, bend and shake each note; a ring modulator adds bells, and a ribbon
+  on the panel bends from wherever it is touched. Thirty-seven sounds of brass, strings, pads, leads, keys,
+  bells, basses and effects
+- **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
+  pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
+  cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
+  noise and ring modulation; two filters in a row, side by side or one for each oscillator, with ladders of one to
+  four poles and six kinds of saturation; envelopes whose sustain falls or rises, two more envelopes, three LFOs and
+  twelve free routes; unison of up to eight voices to a key; and its own drive, EQ, chorus, phaser or flanger, echo
+  and reverb. Forty-nine sounds of leads, pads, stabs, basses and movement
+- **Mono Synth**, in the style of the small early-80s monos: a saw, a pulse whose width can move, a sub
+  one or two octaves down and noise, into a four-pole filter. Its envelope can start again on every key,
+  or with every turn of the LFO for trills; glide can be only for joined notes. Thirty-seven sounds
+- **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
+  them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
+  knobs at once from the mod wheel, touch or pressure, and *Impulse* jumps any knobs you choose to other places for as
+  long as you like, at a press. Forty sounds of leads, basses, pads, brass, keys and effects
+- **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
 - **Patch Synth**, a semi-modular synth patched without cables: every input has a switch that picks what feeds
   it, from any output there is. Three oscillators that can slow down to sweep the others, noise of three colours, a
   ring modulator, sample and hold, a lag, a four-pole filter, two envelopes and a spring reverb; wired from the
@@ -57,6 +80,31 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   noise, a ring modulator, a filter that sings on its own, a trapezoid envelope that can repeat, a joystick and a
   spring that can be fed back into the board. A Drone switch keeps it sounding when let go. Twenty-four sounds,
   many of them drones and effects
+- **Supersaw**: three to nine saws or squares, each a little out of tune with the others and spread across
+  the stereo field, for trance leads, huge pads, stabs and plucks. A second oscillator, a sub and noise, a
+  filter with its own envelope, and an LFO that can follow the song's tempo for gates. Thirty-seven sounds
+- **Talking Synth**, a computer that talks and sings in the manner of the 1980s: type words, and rules turn their
+  spelling into the sounds of English, made by a pulse, noise and a row of resonances like those of a mouth. Each key
+  sings the next syllable and holds its vowel for as long as it is held; or it says a word, a phrase or everything,
+  at its own pace. A key of your choice can start the words again (off until you choose one, beside *Start over*). A word the rules get wrong can be spelled as it sounds, or given as its sounds in brackets: `[HH AH L OW]`.
+  Mouths from a child's to a giant's, a robot's flat voice or a natural one, breath, whisper, vibrato and glide, one
+  singer or a choir. The words are saved with the sound. English only. Twenty-one sounds
+- **Vintage Poly**, in the style of the late-70s five-voice classics: two oscillators with sync, noise and
+  a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
+  envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
+  Vintage knob lets the voices drift apart. Forty-four sounds of brass, pads, leads, keys and basses
+- **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
+  words. It plays its own synth, with fifteen sounds to start from, and offers to add a microphone if
+  the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
+  heard: the vocoder listens to muted inputs too. There is a **vocoder effect** as well, which gives your
+  words to any sound you put it on, in up to 40 bands
+- **Wavetable Synth**: two oscillators that sweep through twelve rows of waves, made for EasyKeys from
+  vowels, FM and more, and can be bent, synced or used to bend each other, with up to seven copies of
+  each. A filter that can form vowels, drive, and two LFOs, an envelope and the mod wheel to move it
+  all. Forty-three sounds, many of them talking growls
+
+### Chiptune synthesizers
+
 - Three **chiptune synthesizers**, each after the sound chip of an old machine. All three play *ornaments*: a few quick
   notes that each key starts with before it stays on its own, or that go round while it is held, the way one voice
   played whole chords in those games. Eighteen are ready made, one more is yours to draw, and they can follow the tempo:
@@ -68,101 +116,125 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
     converter, and square waves and noise from its little helper. Twenty-three sounds
 
   They can play chords or one note, and the two 8-bit ones can share one chip's channels among the keys
-- **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
-  pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
-  cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
-  noise and ring modulation; two filters in a row, side by side or one for each oscillator, with ladders of one to
-  four poles and six kinds of saturation; envelopes whose sustain falls or rises, two more envelopes, three LFOs and
-  twelve free routes; unison of up to eight voices to a key; and its own drive, EQ, chorus, phaser or flanger, echo
-  and reverb. Forty-nine sounds of leads, pads, stabs, basses and movement
-- **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
-  them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
-  knobs at once from the mod wheel, touch or pressure. Forty sounds of leads, basses, pads, brass, keys and effects
-- **Grand Poly**, in the style of the big late-70s two-layer polys: eight voices, each of two layers with
-  their own oscillator, high-pass and low-pass filters and envelopes. How hard a key is struck and how hard
-  it is pressed after brighten, swell, bend and shake each note; a ring modulator adds bells, and a ribbon
-  on the panel bends from wherever it is touched. Thirty-seven sounds of brass, strings, pads, leads, keys,
-  bells, basses and effects
-- **FM Matrix**, a modern FM synth: six operators of eight waves each, any of them changing any other or
-  itself through a grid you tap and drag, with ratios or fixed pitches, an envelope each, a filter, two LFOs, a
-  mod envelope and six routes from the wheel, touch, pressure or the key to almost anything. Thirty-nine sounds
-  of keys, bells, basses, pads, leads and plucks
-- **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
-  45 sounds of its own. *Import Presets...* adds any `.syx` cartridge
+
+### Guitars and basses
+
+- **Modelled Guitar**: steel and nylon strings, electric and semi-hollow guitars, worked out as you play rather than
+  recorded. Strings with a stiffness, an age and a ring of their own, plucked with fingers, a plectrum or a thumb,
+  wherever along them you like; six tunings, and twelve strings; pickups at five places, single or humbucking; the
+  resonances of a body. The panel shows the neck and where each string is held. Twenty-seven sounds, some of which bring an
+  amplifier with them
+- **Modelled Bass**: the same strings, longer, as an electric, a fretless or an upright bass with four, five or six
+  strings, plucked, picked or slapped and popped. Fifteen sounds
+
+  On both, a key pressed while another is held is a hammer-on or a slide, and letting it go pulls off to the first.
+  Playing softly can mute with the palm, and playing hard can bring a harmonic, a slide or a pop. *Strum* spreads the
+  chord you hold over the strings as a hand would, down, up or in turn. The wheel is vibrato, a palm mute or a whammy
+  bar. *Key switches* (off until you say where they are) are nine keys that change how the others play: plain, palm
+  mute, dead note, natural and pinch harmonics, slide, and strums down, up and muted; put them wherever they are out
+  of the way of your keyboard or your split
+
+### Organs and keys
+
+- **Electric Clav**: a steel string for every key, struck by a hammer and heard by two pickups, with the
+  four tone switches of the original, a mute, and the sound of the string coming off when you let go.
+  Eighteen sounds, made for the wah and the phaser
+- **Modelled Piano**, worked out as you play instead of recorded: felt hammers that harden the harder they strike, one
+  to three strings for each key with the stiffness and the slow second decay of real ones, a soundboard and a case,
+  dampers, and strings that ring along with each other. Change the hammers, the strings' length, tuning and stretch,
+  how far each key's strings are from one another, the lid, the place you hear it from and the noises it makes; age it,
+  or make a piano that nobody could build. Half-pedalling, the sostenuto and the soft pedal work where your keyboard
+  sends them. Twenty-one sounds, from concert grands to felted uprights and honky-tonk. The recorded grand is in the Sampler
+- **Pipe Organ**, Aeolus by Fons Adriaensen as made into a plugin by Arthur Benilov: three manuals and a pedal
+  with fifty-four stops made by additive synthesis, couplers, tremulants and a swell box that follows an expression
+  pedal. The keys play one manual or the pedal, so a keysplit puts the pedal under the left hand. Twenty-five
+  registrations, four of them for the pedal
 - **Tonewheel Organ**: 91 modelled tonewheels with nine drawbars, percussion, vibrato and chorus, key
   click, drive and a rotary speaker whose horn and drum speed up and slow down by themselves. The mod
   wheel switches slow and fast; the sustain pedal can do that instead of holding notes. An expression
   pedal works as the swell. Twenty-two sounds to start from
-- **Electric Clav**: a steel string for every key, struck by a hammer and heard by two pickups, with the
-  four tone switches of the original, a mute, and the sound of the string coming off when you let go.
-  Eighteen sounds, made for the wah and the phaser
-- **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
-  words. It plays its own synth, with fifteen sounds to start from, and offers to add a microphone if
-  the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
-  heard: the vocoder listens to muted inputs too. There is a **vocoder effect** as well, which gives your
-  words to any sound you put it on, in up to 40 bands
+
+### Samplers
+
 - **Sample Player**: your own recordings, one on each key. Drop WAV, AIFF, FLAC, Ogg or MP3 files, or a whole
   folder, on a key. Each has its own level, pan, tuning and fade, and plays to the end, while held, or in a
   loop; groups let one sound cut off another, as with hi-hats. Drag a recording to move it to another key. EasyKeys keeps its own copies, in
   `My recordings` next to its `samples` folder, so a song still plays when you move the originals
+- **Sampler**, playing recordings of real instruments: a grand piano (eight velocity layers, key-release
+  sounds), a 1977 Rhodes, a string section (long, tremolo, short and plucked) and bells (glockenspiel,
+  hand chimes, tubular bells and vibraphone). They are streamed from disk, so that they need little
+  memory; see *Recordings* below
+
+### Plugins
+
 - **Plugins**: VST3, LV2 and CLAP instruments and effects that you have installed. *Plugins...* in the instrument menu, or in
   the **+** menu of the effects, opens a browser that searches them by name, maker, kind or format (each is marked CLAP, LV2 or VST3); it also sets the
   folders to look in, as many as you like. A plugin opens its own window; EasyKeys shows the controls you moved
   there, and all of them on request, to connect them to your keyboard. Each plugin runs in a program of its
   own: when one crashes or hangs, EasyKeys plays on, an effect lets the sound through, and it can be restarted
   as it was
+
+## Effects
+
+Up to ten in each sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
+to add, swap, copy or remove. The effects' *Presets* buttons offer ready-made settings beside your own. *Plugins* that
+are effects go in the same row.
+
+- **Amplifier**: six amplifiers (clean, tweed, British, lead, bass and acoustic) with gain, tone controls, presence, a
+  power stage that sags, and a gate; then a loudspeaker cabinet out of six, or none, and where the microphone stands. For
+  the guitars and basses, and for anything else. Thirteen presets
+- **Chorus**, with a depth, a width and an ensemble
+- **Compressor**
+- **Convolution Reverb**: it plays spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a
+  spring), recordings that come with it, of a stone church, York Minster and the Hamilton Mausoleum (from OpenAIR, CC BY 4.0)
+  and three of a desert canyon (from Canyon Soundings, CC0), or a recording of a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among your recordings and
+  goes with a song exported to another computer
+- **Delay**, which can follow the tempo in note values from its *Tempo* menu
+- **Distortion**, with six models: tube, overdrive, fuzz, soft and hard clipping and foldback
+- **EQ**
+- **Limiter**: every new part ends with one, switched on, that catches sudden loud peaks (a ceiling of -1 dB; under it
+  nothing changes); effects you add go in before it. It adds no delay unless you switch on *Look ahead*, which turns peaks
+  down more smoothly for 1 ms of delay. Songs and sounds saved before it came keep their effects as they were
+- **Phaser**
+- **Reverb**: a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width, modulation, early
+  reflections, ducking and a pre-delay that can follow the tempo
+- **Rotary speaker**
+- **Tape**: what recording to tape does to a sound. It remembers what came before, as magnetism does, so that loud
+  passages round off and thicken; with bias, five speeds from cassette to 30 ips with their own low bump and highs, wow,
+  flutter, wear, and hiss (off until you want it). Nine presets, from gentle glue to a worn-out cassette
+- **Tremolo**, which can follow the tempo too, its pulses on the beat
+- **Vocoder**, which gives your words to any sound you put it on, in up to 40 bands
+- **Wah**
+
+## Playing
+
 - An arpeggiator in front of every sound: up, down, up and down, as played, random or the whole chord, in
   quarters to thirty-seconds and triplets, over up to four octaves, with length, swing and Hold. The first note
   plays as the key goes down and the rest fall on the song's beat. The sustain pedal holds keys for it. It is
   saved with the sound, and stays while you try other sounds with it
-- Recording to 24-bit FLAC files in a Recordings folder, named after the song and the time. What is heard is
-  recorded, backing track and inputs included, but not the click. *Record* can be connected to a pedal, can
-  start and stop with the backing track, and can keep the last few minutes so that something good can be
-  saved after it has happened
-- A *Songs* window to open, rename, delete and export saved songs. Renaming a song renames it in the set lists
-  too. Deleted songs and set lists go to the Trash
-- Exporting a song, or a whole set list with its songs, to one `.easykeys` file with the sample player's
-  recordings and the backing tracks, for another computer or for safe keeping. Importing asks before replacing
-  songs with the same names, and says which sample packs and plugins are needed but not there
 - *My pattern* in the arpeggiator: draw your own on a grid of up to 64 steps against the notes you hold, lowest
-  first, with how loud, which octave and how likely each step is, and ties into the next step. Rows past the
-  notes you hold go round them again an octave up, so one key plays a pattern too. Ten ready-made patterns to
+  first, with how loud, which octave and how likely each step is, and ties into the next step. A step can also
+  slide into the next, or be accented, for lines like those of the acid machines (made for the Bass Line, but any sound
+  of one note at a time follows). Rows past the
+  notes you hold go round them again an octave up, so one key plays a pattern too. Eleven ready-made patterns to
   start from
 - A tempo for each song, with *Tap* and a click that marks the first beat of each bar. Arpeggiators follow it,
   and it starts again when the backing track is started from the beginning. *Tap* can be connected to a pedal.
-  The delay and the tremolo can follow it too, in note values from their *Tempo* menu, with the tremolo's
-  pulses on the beat
+  The delay and the tremolo can follow it too
 - MIDI clock, from *MIDI clock* in the tempo box: sends the song's tempo to drum machines, sequencers and
   effects, in time with what is heard, with Start, Stop and Continue as the backing track starts and stops, or
   from *Start* in the tempo box. Or follows a clock that comes in, its tempo and its Start and Stop
-- Notes for each song: lyrics, chords, cues. *Notes* shows them in large type, scrolled with a finger, and
-  they change with the song as you step through a set. Chords written above the words stay above them
-- A menu above the sound list picks the instrument, grouped into synthesizers, samplers, organs and keys,
-  and plugins; each comes back with the sound it last had
-- Compressor, wah, distortion, EQ, vocoder, phaser, chorus, rotary speaker, tremolo, delay, reverb, convolution reverb and limiter: up to
-  ten in each sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
-  to add, swap, copy or remove. The distortion has six models (tube, overdrive, fuzz, soft and hard clipping and
-  foldback); the reverb is a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width,
-  modulation, early reflections, ducking and a pre-delay that can follow the tempo. The convolution reverb plays
-  spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a spring), three recordings
-  of a desert canyon that come with it (from Canyon Soundings, CC0), or a recording of
-  a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among
-  your recordings and goes with a song exported to another computer. Every new part ends with a limiter, switched
-  on, that catches sudden loud peaks (a ceiling of -1 dB; under it nothing changes); effects you add go in before
-  it. It adds no delay unless you switch on *Look ahead*, which turns peaks down more smoothly for 1 ms of delay.
-  Songs and sounds saved before it came keep their effects as they were. The effects' *Presets* buttons offer
-  ready-made settings beside your own
-- What the computer is doing: click the latency and load figure at the top left (the load is the share of each
-  audio block's time spent making it) for a window with each core's use over the last fifteen seconds, the
-  highest load and the dropouts since it opened, and EasyKeys's own process and the ones it started (plugins and
-  plugin scans), with their use, memory and threads. It measures only while it is open, four times a second, and
-  shows what that costs
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where
   the control is, so that nothing jumps. Saved with the song; right-clicking a control works too
 - A footswitch: the sustain pedal can work Next and Back, Tap, Record, the backing track's Play, the arpeggiator
   and its Hold, or an effect's switch (*Switch with a button or pedal...* in an effect's menu). Connect it with MIDI
   learn; while anything follows it, it no longer sustains. Forget it to have sustain back
+
+Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` plays the backing track, `Esc` silences everything, `Ctrl+S` saves.
+
+## Keyboards and keysplits
+
 - Opens every connected MIDI keyboard by itself, including ones plugged in later, and numbers them: Keyboard 1, 2 and
   so on, in the order it first sees them. Click their names at the top left (or *Audio*) for the list, and *Set by
   playing* to number them by pressing a key on each in turn. Each part of a keysplit plays from any keyboard or from
@@ -181,8 +253,9 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   still a moment first, as a drag scrolls them); it keeps its colour. Right-click a tab, or hold a finger on it, to
   delete that sound
 - Uses several processor cores: the sounds of a split or a layer are made side by side
-- Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
-  desktops. The Audio window tells whether it does, and counts dropouts
+
+## Songs and set lists
+
 - Songs with up to 16 layouts, switched from the screen, with `Page Up`/`Page Down` or `1` to `9`,
   or by MIDI program changes; held notes keep their sound. Drag a layout's tab to put it in another place; its
   number, and so the key and program change that pick it, go with the place
@@ -191,6 +264,16 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   and after the last one on to the next song. That song is made ready while you play, so the change is immediate and
   held notes ring on. Connect a pedal or a button of your keyboard to them with MIDI learn. Changes to songs are kept
   for the rest of the set, and EasyKeys asks whether to save them when you leave it
+- A *Songs* window to open, rename, delete and export saved songs. Renaming a song renames it in the set lists
+  too. Deleted songs and set lists go to the Trash
+- Exporting a song, or a whole set list with its songs, to one `.easykeys` file with the sample player's
+  recordings and the backing tracks, for another computer or for safe keeping. Importing asks before replacing
+  songs with the same names, and says which sample packs and plugins are needed but not there
+- Notes for each song: lyrics, chords, cues. *Notes* shows them in large type, scrolled with a finger, and
+  they change with the song as you step through a set. Chords written above the words stay above them
+
+## Inputs, backing tracks and recording
+
 - Up to four audio inputs in a song, for voice or guitar, each with gain, low cut, gate, compressor
   and the same effects as the keys. They start switched off, and no microphone is opened before
   a song has an input
@@ -199,8 +282,16 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   starts and stops it. The song remembers where the file is; it doesn't keep a copy
 - A song mixer for the inputs, the keys, the backing track, the level of each layout and the whole song. The
   *Song* volume at the top is saved with each song; *Main* is for all of them
+- Recording to 24-bit FLAC files in a Recordings folder, named after the song and the time. What is heard is
+  recorded, backing track and inputs included, but not the click. *Record* can be connected to a pedal, can
+  start and stop with the backing track, and can keep the last few minutes so that something good can be
+  saved after it has happened
+
+## Sounds and presets
+
+- A menu above the sound list picks the instrument, grouped as above; each comes back with the sound it last had
 - Save your own sounds (instrument and effects together) and keysplits; the session is restored on restart
-- Presets: the *Presets* button on any built-in instrument's or effect's panel saves its settings alone under a
+- Presets: the *Presets* button on any built-in instrument's, plugin's or effect's panel saves its settings alone under a
   name, brings them back, deletes them (to the Trash) or starts again from its plain settings. What your
   keyboard controls stays as it is. An instrument's presets are in the list of sounds too, under its own heading
 - Surprise: the *Surprise* button beside *Presets* on each built-in synth (not the organs, samplers or plugins)
@@ -219,7 +310,15 @@ A keyboard performance instrument for Linux, Windows and macOS, in the spirit of
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
   instrument here doesn't have is left out. See *Importing presets* below
 
-Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` plays the backing track, `Esc` silences everything, `Ctrl+S` saves.
+## The computer
+
+- What the computer is doing: click the latency and load figure at the top left (the load is the share of each
+  audio block's time spent making it) for a window with each core's use over the last fifteen seconds, the
+  highest load and the dropouts since it opened, and EasyKeys's own process and the ones it started (plugins and
+  plugin scans), with their use, memory and threads. It measures only while it is open, four times a second, and
+  shows what that costs
+- Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
+  desktops. The Audio window tells whether it does, and counts dropouts
 
 ## Install (Linux)
 
@@ -273,7 +372,11 @@ both oscillators (the wavetable waves as a saw, the narrow pulses narrow), FM an
 the mod envelope and the LFO that does most where ours can follow, mono, legato, glide, unison, octave and bend range.
 The mod wheel's morph comes along too, and so does the one by touch in programs that don't use the wheel: some Nord
 programs have their filter nearly shut until one of these opens it. (Where a program uses both, the wheel moves and touch
-is set as for a key struck well.) The impulse morph buttons, the arpeggiator and the effects are left out. The places are
+is set as for a key struck well.) What the impulse morph
+buttons set becomes the Morph Lead's *Impulse* menu, which a pedal or a button of your keyboard can learn. A program made
+for the arpeggiator switches ours on until the next sound, unless you have it on already; its speed is a guess. The
+effects come as the nearest of ours: crush, compressor, drive, talk (one peak of a wah), comb (a slow phaser), delay and
+reverb. The places are
 from daneos's nlconvert notes, checked against real programs; those of the morphs and performances, which the notes don't
 have, were worked out from 1044 programs and 493 performances in the downloadable banks. All 1273 sounds in those banks
 load; about one in forty can hardly be heard with the wheel down, and a third of those come up with it.
@@ -284,14 +387,14 @@ split. Loading one replaces the parts you have, as loading a keysplit of your ow
 
 Ion and Micron programs bring nearly everything: oscillators, both filters, the mix, drive, envelopes, LFOs, sample and
 hold, the tracking generator (as a curve of nine points) and the twelve routes. The second slider is pressure here.
-They do not bring the effects, the arpeggiator or what an external input did, and the filters are ours, in the style
-of theirs.
+Their two effects come as the nearest of ours: phasers, flangers (as a chorus), chorus, delays and reverbs, but not the
+vocoder. They do not bring the arpeggiator or what an external input did, and the filters are ours, in the style of theirs.
 
 Voyager presets bring their oscillators (with sync, FM and the waveform knob), both filters, both envelopes, glide,
 release and which key wins. The mod wheel's bus moves pitch and the filter, as the 3-Osc Analog's wheel does; the
 pedal's bus becomes its second bus, which is always on. Moog's document doesn't give the order of the buses' sources and
 destinations; the order used is the best fit to real banks, and may be wrong for some. A Voyager sings from its filter alone at full
-resonance; the 3-Osc Analog's filter hardly does, so the few presets made that way come out quiet.
+resonance; for the few presets made that way *Loud ring* is switched on, which lets the 3-Osc Analog's filter do so too.
 
 FM8 presets bring operators A to F: their ratios (with the patch's transpose), levels, the matrix and what is heard,
 and each operator's envelope folded into attack, decay, sustain and release. X and Z have no place of their own here,
@@ -302,7 +405,8 @@ These are best guesses checked against real presets: FM8's 32 waves are named no
 stays a sine and the others become the richer sine, and its LFO speeds, from 0 to 100, are taken as 0.05 to 30 Hz.
 An operator's place, its key scaling and how bent its envelope is come across, and its effects take the place of the
 part's own, as when you load a sound you saved yourself (a limiter at the end stays): both overdrives, both EQs (the peak
-that does most), phaser, flanger, tremolo, delays and reverb, each by the nearest of ours. Its noise (X), the cabinet, talk wah,
+that does most), phaser, flanger, tremolo, delays and reverb, each by the nearest of ours. Its noise (X) is the FM Matrix's noise, heard and changing
+operators as it did there. The cabinet, talk wah,
 the envelopes' tempo and stages, morphing and the arpeggiator are left out. FM8 sounds imported by earlier versions keep
 what was read then; import the file again to get the rest.
 

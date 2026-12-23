@@ -1,9 +1,39 @@
 #include "ModulePanel.h"
 #include "PatternGrid.h"
+#include "../instruments/VoiceModule.h"
 #include <numeric>
 
 namespace ek
 {
+
+/** A box to type in, for an instrument that has words. */
+class WordsBox final : public juce::Component, private juce::Timer
+{
+public:
+    explicit WordsBox (const Graph& g) : words (g.words), setWords (g.setWords)
+    {
+        editor.setMultiLine (true, true);
+        editor.setReturnKeyStartsNewLine (false);
+        editor.setTabKeyUsedAsCharacter (false);
+        editor.setInputRestrictions (VoiceModule::mostLetters);
+        editor.setFont (theme::body (18.0f));
+        editor.setTitle ("Words");
+        editor.setTextToShowWhenEmpty ("Type something to sing", theme::dim);
+        editor.setText (words(), false);
+        editor.onTextChange = [this] { setWords (editor.getText()); };
+        // The computer's keys play notes again after this
+        editor.onReturnKey = editor.onEscapeKey = [this] { editor.giveAwayKeyboardFocus(); };
+        addAndMakeVisible (editor);
+        startTimerHz (4);
+    }
+    void resized() override { editor.setBounds (getLocalBounds()); }
+
+private:
+    void timerCallback() override { if (words() != editor.getText()) editor.setText (words(), false); } // another sound was chosen
+    std::function<juce::String()> words;
+    std::function<void (const juce::String&)> setWords;
+    juce::TextEditor editor;
+};
 
 class ModulePanel::SectionView final : public juce::Component
 {
@@ -34,6 +64,8 @@ public:
         {
             if (auto* arp = dynamic_cast<Arpeggiator*> (&m); arp != nullptr && s.graph.type == Graph::Type::arpeggio)
                 graph = std::make_unique<PatternGrid> (*arp, accent);
+            else if (s.graph.type == Graph::Type::words)
+                graph = std::make_unique<WordsBox> (s.graph);
             else
                 graph = std::make_unique<GraphView> (m, s.graph, accent);
             addAndMakeVisible (*graph);

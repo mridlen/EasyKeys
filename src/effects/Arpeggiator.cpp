@@ -68,12 +68,14 @@ juce::uint32 Arpeggiator::pack (const Step& s) noexcept
          | (juce::uint32) juce::jlimit (10, 150, s.loudness) << 8
          | (s.tie ? 1u : 0u) << 16
          | (juce::uint32) (juce::jlimit (-2, 2, s.octave) + 2) << 17
-         | (juce::uint32) juce::jlimit (0, 100, s.chance) << 20;
+         | (juce::uint32) juce::jlimit (0, 100, s.chance) << 20
+         | (s.slide ? 1u : 0u) << 27
+         | (s.accent ? 1u : 0u) << 28;
 }
 
 Arpeggiator::Step Arpeggiator::unpack (juce::uint32 w) noexcept
 {
-    return { (int) (w & 0xff), (int) ((w >> 8) & 0xff), ((w >> 16) & 1) != 0, (int) ((w >> 17) & 7) - 2, (int) ((w >> 20) & 0x7f) };
+    return { (int) (w & 0xff), (int) ((w >> 8) & 0xff), ((w >> 16) & 1) != 0, (int) ((w >> 17) & 7) - 2, (int) ((w >> 20) & 0x7f), ((w >> 27) & 1) != 0, ((w >> 28) & 1) != 0 };
 }
 
 Arpeggiator::Step Arpeggiator::getStep (int i) const
@@ -149,6 +151,14 @@ const std::vector<Arpeggiator::ReadyMade>& Arpeggiator::readyMade()
             for (int i = 1; i < 16; i += 2) r.steps[(size_t) i].chance = 60;
             m.push_back (r);
         }
+        {
+            // In the manner of the old bass line machines: a line for one note at a time
+            ReadyMade r { "Acid line", 16, line ({ 0, 0, 1, 0, 2, 0, -1, 0, 0, 1, 0, 3, -1, 0, 2, 1 }) };
+            for (int i : { 0, 4, 9, 14 }) r.steps[(size_t) i].accent = true;
+            for (int i : { 2, 4, 10, 14 }) r.steps[(size_t) i].slide = true;
+            for (int i : { 5, 13 }) r.steps[(size_t) i].octave = 1;
+            m.push_back (r);
+        }
         m.push_back ({ "Empty", 16, {} });
         return m;
     }();
@@ -171,6 +181,8 @@ void Arpeggiator::saveExtra (juce::XmlElement& xml) const
             if (s.tie) e->setAttribute ("tie", true);
             if (s.octave != 0) e->setAttribute ("octave", s.octave);
             if (s.chance != 100) e->setAttribute ("chance", s.chance);
+            if (s.slide) e->setAttribute ("slide", true);
+            if (s.accent) e->setAttribute ("accent", true);
         }
 }
 
@@ -197,6 +209,8 @@ void Arpeggiator::loadExtra (const juce::XmlElement& xml)
         s.tie = e->getBoolAttribute ("tie");
         s.octave = juce::jlimit (-2, 2, e->getIntAttribute ("octave"));
         s.chance = juce::jlimit (0, 100, e->getIntAttribute ("chance", 100));
+        s.slide = e->getBoolAttribute ("slide");
+        s.accent = e->getBoolAttribute ("accent");
         loaded[(size_t) at] = s;
     }
     for (int i = 0; i < maxSteps; ++i) setStep (i, loaded[(size_t) i]);
@@ -275,26 +289,33 @@ void Arpeggiator::endNotes (int at, juce::MidiBuffer& to)
             if (sounding[(size_t) n]) { to.addEvent (juce::MidiMessage::noteOff (1, n), at); sounding[(size_t) n] = false; }
     numSounding = 0;
     offIn = -1;
-    tiedOn = false;
+    tiedOn = slidOn = false;
 }
 
-void Arpeggiator::sound (const std::array<bool, 128>& next, const std::array<juce::uint8, 128>& loudness, int at, juce::MidiBuffer& to, bool keep)
+void Arpeggiator::sound (const std::array<bool, 128>& next, const std::array<juce::uint8, 128>& loudness, int at, juce::MidiBuffer& to, bool keep, bool overlap)
 {
+    // For a slide the old notes end once the new ones are there, as when a finger is late to leave its key
+    const auto old = sounding;
+    const auto strike = [&]
+    {
+        for (int n = 0; n < 128; ++n)
+            if (next[(size_t) n] && ! sounding[(size_t) n])
+            {
+                to.addEvent (juce::MidiMessage::noteOn (1, n, loudness[(size_t) n]), at);
+                sounding[(size_t) n] = true;
+                ++numSounding;
+            }
+    };
+    if (overlap) strike();
     // Notes that carry on are not struck again
     for (int n = 0; n < 128; ++n)
-        if (sounding[(size_t) n] && ! (keep && next[(size_t) n]))
+        if (old[(size_t) n] && ! (keep && next[(size_t) n]))
         {
             to.addEvent (juce::MidiMessage::noteOff (1, n), at);
             sounding[(size_t) n] = false;
             --numSounding;
         }
-    for (int n = 0; n < 128; ++n)
-        if (next[(size_t) n] && ! sounding[(size_t) n])
-        {
-            to.addEvent (juce::MidiMessage::noteOn (1, n, loudness[(size_t) n]), at);
-            sounding[(size_t) n] = true;
-            ++numSounding;
-        }
+    if (! overlap) strike();
 }
 
 void Arpeggiator::playStep (int at, juce::MidiBuffer& to, bool joining)
@@ -349,7 +370,7 @@ void Arpeggiator::playPatternStep (int at, juce::MidiBuffer& to, bool joining)
             if (const auto n = held[(size_t) k] + 12 * (r / numKeys + s.octave + pass); n >= 0 && n < 128)
             {
                 next[(size_t) n] = any = true;
-                loudness[(size_t) n] = (juce::uint8) juce::jlimit (1, 127, juce::roundToInt (velocities[(size_t) k] * s.loudness / 100.0));
+                loudness[(size_t) n] = (juce::uint8) juce::jlimit (1, 127, s.accent ? 127 : juce::roundToInt (velocities[(size_t) k] * s.loudness / 100.0));
             }
         }
 
@@ -366,9 +387,10 @@ void Arpeggiator::playPatternStep (int at, juce::MidiBuffer& to, bool joining)
         else if (! s.tie) { tiedOn = false; offIn = at + gate; }
         return;
     }
-    sound (next, loudness, at, to, tiedOn);
+    sound (next, loudness, at, to, tiedOn || slidOn, slidOn);
     tiedOn = s.tie;
-    offIn = s.tie ? -1 : at + gate;
+    slidOn = s.slide;
+    offIn = s.tie || s.slide ? -1 : at + gate;
 }
 
 void Arpeggiator::start (int at, juce::MidiBuffer& to)

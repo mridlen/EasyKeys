@@ -39,6 +39,15 @@ static int countLearned (PluginModule& m)
     return n;
 }
 
+void PluginPanel::setOnPresets (std::function<void (juce::Component&)> f)
+{
+    onPresets = std::move (f);
+    presets.setWantsKeyboardFocus (false);
+    presets.onClick = [this] { if (onPresets) onPresets (presets); };
+    addAndMakeVisible (presets);
+    resized();
+}
+
 void PluginPanel::timerCallback()
 {
     const auto learned = countLearned (module);
@@ -144,6 +153,7 @@ void PluginPanel::resized()
     header.removeFromRight (8);
     every.setBounds (header.removeFromRight (120).withSizeKeepingCentre (120, 30));
     header.removeFromRight (8);
+    if (presets.isVisible() && presets.getParentComponent() != nullptr) { presets.setBounds (header.removeFromRight (86).withSizeKeepingCentre (86, 30)); header.removeFromRight (8); }
     for (auto* b : { &open, &fix })
         if (b->isVisible()) { b->setBounds (header.removeFromRight (140).withSizeKeepingCentre (140, 30)); header.removeFromRight (8); }
 
