@@ -19,9 +19,9 @@ PR #23 brought the synth and Ion and Micron import. Both of these need files tha
   user downloaded, `alesis_andromeda_g.syx`, is a mislabelled Roland JV/XP-series bank.
 - **A real Ion bank** to try the import on; so far only the Micron's 578 programs were. `alesis_ion_DivIssues(v2).syx`
   is a mislabelled Roland D-50 bank.
-- 32 of the Micron's 578 programs come out nearly silent. Most are single drum hits, four need an audio input and one
-  waits for the sliders. A few really are too quiet and need looking at: Cyber Washer, UFO Blastoff, Insane Dentist,
-  Fly-By and Bromide. The thirteen that peak above full scale with four-note chords are caught by the part's limiter.
+- 25 of the Micron's 578 programs come out nearly silent: single drum hits, four that need an audio input, one that waits for
+  the sliders, slow swells such as UFO Blastoff, and a few that are quiet by their own numbers (Cyber Washer has every
+  oscillator at nothing). The eighteen that peak above full scale with four-note chords are caught by the part's limiter.
 
 ### Listening, by someone with ears
 The instruments of PR #25 and of PR #27 were set by measured levels, pitches and spectra, not by ear. Listen through the
@@ -72,7 +72,7 @@ sound file before touching it.
 ## Done
 
 - **PR #29**: eight new instruments, each with its ready-made sounds: the Modelled Mallets (52) and the Modelled Electric Piano (32),
-  measured on real ones; the String Machine (31); Phase Distortion, in the style of the Casio CZ, with import of its presets
+  measured on real ones; the String Machine (31); Phase Distortion, in the style of the Casio CZ, with import of its presets (tried on 128 sounds of two real cartridges)
   (100); the Granular Synth (100); the Spectral Synth, in the ballpark of Absynth (102); the Hybrid Poly, in the style of the
   Summit (101); and the Block Synth, in the style of Kurzweil's VAST (100). Seven effects: Flanger, Bit Crusher, Frequency
   Shifter, Harmonizer, Shimmer Reverb, Granular Delay and Looper. The Modelled Guitar and Bass measured on real ones. The synthesizers menu

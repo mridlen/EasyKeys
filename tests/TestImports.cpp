@@ -690,6 +690,16 @@ EK_TEST ("presets for other synths")
                 check (fx && fx->size() == 2 && juce::String ((*fx)[0].id) == "phaser" && juce::String ((*fx)[1].id) == "reverb", "a Micron's two effects, by the nearest of ours: " + juce::String (fx ? (int) fx->size() : -1));
             }
             for (const auto& [id, value] : wanted) check (std::abs (c.atomic().param (id).natural() - value) < 0.01f * std::abs (value) + 0.02f, juce::String ("Micron ") + id + ": " + juce::String (c.atomic().param (id).natural()));
+            {
+                // A six-pole band that rings is brought up, and the ladder beside it brought down to stay as it was
+                auto q = p; const auto natural = [&] (const char* id) { return c.atomic().param (id).natural(); };
+                const auto loud = natural ("volume"), out1 = natural ("out1");
+                const auto putQ = [&q] (int at, int count, int value) { for (int b = 0; b < count; ++b) { auto& x = q[(size_t) (at / 8)]; const auto bit = (at % 8) + b; x = (juce::uint8) ((x & ~(1 << bit)) | (((value >> b) & 1) << bit)); } };
+                putQ (616, 5, AtomicModule::band6); putQ (544, 8, 100); putQ (672, 8, 80);
+                const auto set = preset::settingsOf (K::micron, preset::read (K::micron, "x.syx", block (micron (q))).at (0).sounds.at (0).data);
+                const auto value = [&set] (const char* id) { for (const auto& [name, v] : set) if (std::strcmp (name, id) == 0) return v; return -1000.0f; };
+                check (std::abs (value ("volume") - loud - 12.0f) < 0.1f && std::abs (value ("out2") - 0.8f) < 0.01f && std::abs (value ("out1") - out1 * 0.2512f) < 0.01f, "a filter that rings is as loud as theirs, and the other as before");
+            }
         }
         const auto other = save ("Test Brass.syx", block ([&] { auto q = p5; q[17] = 20; return prophet (q, 0); }()));
         const auto i = lib.importPresets (K::prophet5, { other });
@@ -837,7 +847,7 @@ int importFrom (const juce::ArgumentList& args)
 {
     const auto id = args.getValueForOption ("--import");
     const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
-    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, nordlead4set, synth1, virus, micron, voyager, prophet5, fm8, dx7 or obxf?" << std::endl; return 1; }
+    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, nordlead4set, synth1, virus, micron, voyager, prophet5, fm8, dx7, cz or obxf?" << std::endl; return 1; }
     juce::Array<juce::File> files;
     for (int i = 1; i < args.size(); ++i)
         if (! args[i].isOption())
@@ -847,6 +857,8 @@ int importFrom (const juce::ArgumentList& args)
             else files.add (f);
         }
     const auto quick = args.containsOption ("--quick"); // without playing them
+    const auto only = juce::StringArray::fromTokens (args.getValueForOption ("--of"), ",", ""); // these, with what they set
+    const auto held = args.containsOption ("--held") ? args.getValueForOption ("--held").getDoubleValue() : 1.0;
     const auto morphed = args.containsOption ("--morphed"); // the Morph Lead's with the wheel up
     Chain c;
     effectsOff (c);
@@ -861,6 +873,7 @@ int importFrom (const juce::ArgumentList& args)
         for (const auto& bank : preset::read (format->kind, f.getFileName(), data))
             for (const auto& s : bank.sounds)
             {
+                if (! only.isEmpty() && ! only.contains (s.name)) continue;
                 ++sounds;
                 if (preset::isKeysplit (format->kind))
                 {
@@ -910,7 +923,14 @@ int importFrom (const juce::ArgumentList& args)
                 const auto isMono = format->kind != preset::Kind::prophet5
                                  && (mode != nullptr ? mode->choiceIndex() != 0
                                      : voices != nullptr && (format->kind == preset::Kind::voyager ? voices->choiceIndex() != 2 : voices->choiceIndex() != 0));
-                const auto r = render (c, 1.0, 1.5, 48000, 256, isMono ? std::vector<int> { 45 } : std::vector<int> { 48, 60, 64, 67 });
+                if (! only.isEmpty())
+                {
+                    m->apply (preset::settingsOf (format->kind, s.data));
+                    for (const auto& set : preset::settingsOf (format->kind, s.data))
+                        if (auto* p = m->findParam (set.first)) { const auto now = p->get(); p->setValue (p->getDefaultValue()); if (std::abs (now - p->get()) > 1.0e-4f) std::cout << set.first << " " << set.second << ", "; p->set (now); }
+                    std::cout << std::endl;
+                }
+                const auto r = render (c, held, held + 0.5, 48000, 256, isMono ? std::vector<int> { 45 } : std::vector<int> { 48, 60, 64, 67 });
                 levels.push_back (r.rms);
                 silent += r.rms < 0.01f; loud += r.peak > 1.3f;
                 std::cout << bank.name << ": " << s.name << ": rms " << r.rms << " peak " << r.peak << (r.finite ? "" : " NOT FINITE") << std::endl;

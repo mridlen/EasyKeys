@@ -1665,6 +1665,21 @@ Module::Settings micronSettings (Bytes v)
                              { id[f][5], percent (664 + 8 * f) }, { id[f][6], within ((float) whole (704 + 8 * f), -100.0f, 100.0f) } });
     }
 
+    // Our six-pole band and hollow comb get quieter as they resonate, by 15 dB, and theirs don't: 578 programs say so.
+    // What goes through one is brought up by the volume, and what goes another way brought down by as much
+    float quieter[] { 0.0f, 0.0f };
+    for (int f = 0; f < 2; ++f)
+        if (const auto type = bits (608 + 8 * f, 5); whole (664 + 8 * f) > 0 && (type == A::band6 || type == A::comb2))
+            quieter[f] = 12.0f * juce::jmax (0.0f, 2.0f * percent (536 + 8 * f) - 1.0f);
+    if (const auto most = juce::jmax (quieter[0], quieter[1]); most > 0.0f)
+        for (auto& [id, value] : s)
+        {
+            if (std::strcmp (id, "volume") == 0) value = juce::jmin (12.0f, value + most);
+            if (std::strcmp (id, "out1") == 0)   value *= juce::Decibels::decibelsToGain (quieter[0] - most);
+            if (std::strcmp (id, "out2") == 0)   value *= juce::Decibels::decibelsToGain (quieter[1] - most);
+            if (std::strcmp (id, "preOut") == 0) value *= juce::Decibels::decibelsToGain (-most);
+        }
+
     static const char* const envIds[][13] {
         { "attack1", "decay1", "fade1", "sustain1", "release1", "touch1", "attackShape1", "decayShape1", "releaseShape1", "loop1", "legato1", "runs1", "pedal1" },
         { "attack2", "decay2", "fade2", "sustain2", "release2", "touch2", "attackShape2", "decayShape2", "releaseShape2", "loop2", "legato2", "runs2", "pedal2" },
