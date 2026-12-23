@@ -13,7 +13,8 @@ const juce::StringArray& ConvolutionReverb::spaces()
 {
     // Only ever added to at the end: songs keep which one by its place
     static const juce::StringArray all { "Small Room", "Studio", "Chamber", "Concert Hall", "Cathedral", "Plate", "Spring", "Your own file",
-                                         "Desert Canyon, short", "Desert Canyon", "Desert Canyon, long" };
+                                         "Desert Canyon, short", "Desert Canyon", "Desert Canyon, long",
+                                         "Stone Church", "York Minster", "Hamilton Mausoleum" };
     return all;
 }
 
@@ -122,11 +123,14 @@ juce::AudioBuffer<float> ConvolutionReverb::makeSpace (int space, double sr, flo
 
 juce::AudioBuffer<float> ConvolutionReverb::recordedSpace (int space, double& sr, float length)
 {
-    // Canyon Soundings by Nathan Snider, CC0: see resources/impulses
+    // Canyon Soundings by Nathan Snider, CC0, and OpenAIR, CC BY 4.0: see resources/impulses
     struct Recording { const char* data; int size; };
     const Recording recordings[] { { Resources::CanyonShort_flac, Resources::CanyonShort_flacSize },
                                    { Resources::Canyon_flac, Resources::Canyon_flacSize },
-                                   { Resources::CanyonLong_flac, Resources::CanyonLong_flacSize } };
+                                   { Resources::CanyonLong_flac, Resources::CanyonLong_flacSize },
+                                   { Resources::StoneChurch_flac, Resources::StoneChurch_flacSize },
+                                   { Resources::Minster_flac, Resources::Minster_flacSize },
+                                   { Resources::Mausoleum_flac, Resources::Mausoleum_flacSize } };
     juce::AudioBuffer<float> b;
     if (! isRecorded (space)) return b;
     const auto& r = recordings[(size_t) juce::jlimit (0, (int) std::size (recordings) - 1, space - ownSpace() - 1)];
@@ -199,10 +203,14 @@ public:
                  { "Bright Plate", { { "space", 5 }, { "mix", 0.25f }, { "lowcut", 150.0f } } },
                  { "Spring Tank", { { "space", 6 }, { "mix", 0.3f }, { "width", 60.0f } } },
                  { "Desert Canyon", { { "space", 9 }, { "mix", 0.25f }, { "lowcut", 100.0f } } },
-                 { "Canyon Echoes", { { "space", 10 }, { "mix", 0.35f }, { "predelay", 20.0f } } } };
+                 { "Canyon Echoes", { { "space", 10 }, { "mix", 0.35f }, { "predelay", 20.0f } } },
+                 { "Parish Church", { { "space", 11 }, { "mix", 0.3f } } },
+                 { "York Minster", { { "space", 12 }, { "mix", 0.3f }, { "lowcut", 100.0f } } },
+                 { "Mausoleum", { { "space", 13 }, { "mix", 0.3f }, { "lowcut", 120.0f } } } };
     }
 
-    juce::String madeBy() const override { return "Its spaces are made by EasyKeys itself; the Desert Canyon is from Canyon Soundings by Nathan Snider (CC0)"; }
+    juce::String madeBy() const override { return "Its spaces are made by EasyKeys itself; the Desert Canyon is from Canyon Soundings by Nathan Snider (CC0); the church, York Minster and Hamilton Mausoleum "
+                                                    "are from www.openairlib.net, Audiolab, University of York, Damian T. Murphy (CC BY 4.0), shortened and made louder"; }
 
     juce::String status() const override
     {

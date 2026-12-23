@@ -35,17 +35,20 @@ Param& Module::param (const juce::String& id) const
     return *p;
 }
 
+float Module::positionOf (const Param& p, float value)
+{
+    if (p.isDiscrete()) return value / (float) (p.spec.steps - 1);
+    float lo = 0.0f, hi = 1.0f;
+    for (int i = 0; i < 24; ++i) { const auto mid = 0.5f * (lo + hi); (p.spec.toNatural (mid) < value ? lo : hi) = mid; }
+    return value <= p.spec.toNatural (0.0f) ? 0.0f : hi;
+}
+
 void Module::apply (const Settings& settings)
 {
+    replacing();
     for (auto* p : params()) p->reset();
-    for (const auto& [id, value] : settings)
-    {
-        auto& p = param (id);
-        if (p.isDiscrete()) { p.set (value / (float) (p.spec.steps - 1)); continue; }
-        float lo = 0.0f, hi = 1.0f;
-        for (int i = 0; i < 24; ++i) { const auto mid = 0.5f * (lo + hi); (p.spec.toNatural (mid) < value ? lo : hi) = mid; }
-        p.set (value <= p.spec.toNatural (0.0f) ? 0.0f : hi);
-    }
+    for (const auto& [id, value] : settings) { auto& p = param (id); p.set (positionOf (p, value)); }
+    replaced();
 }
 
 void Module::prepare (double sampleRate, int maxBlock)
@@ -103,6 +106,7 @@ std::unique_ptr<juce::XmlElement> Module::saveState() const
     auto xml = std::make_unique<juce::XmlElement> ("Module");
     xml->setAttribute ("id", info.id);
     xml->setAttribute ("enabled", enabled.load());
+    if (cameWithSound) xml->setAttribute ("withSound", true);
     onOff.saveLearned (*xml, "onCc");
     for (auto* p : paramList)
     {
@@ -121,6 +125,7 @@ void Module::loadState (const juce::XmlElement& xml, bool keepsLearned)
     // missing from the file, does not keep the previous sound's value.
     std::unordered_map<juce::String, float> values;
     keepsLearned = keepsLearned && ! xml.hasAttribute ("onCc");
+    replacing();
     for (auto* e : xml.getChildWithTagNameIterator ("Param"))
     {
         values[e->getStringAttribute ("id")] = (float) e->getDoubleAttribute ("value");
@@ -142,7 +147,9 @@ void Module::loadState (const juce::XmlElement& xml, bool keepsLearned)
     }
 
     enabled = xml.getBoolAttribute ("enabled", true);
+    cameWithSound = xml.getBoolAttribute ("withSound", false);
     loadExtra (xml);
+    replaced();
     ++changes;
 }
 

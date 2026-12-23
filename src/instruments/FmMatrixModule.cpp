@@ -129,6 +129,15 @@ FmMatrixModule::FmMatrixModule() : Module ({ "fmmatrix", "FM Matrix", "Six opera
     touch = &add (Param::percent ("touch", "Touch", 0.3f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
 
+    noiseHeard = &add (Param::percent ("noise", "Noise heard", 0.0f));
+    noiseCutoff = &add (Param::logarithmic ("noiseCutoff", "Noise cutoff", 30.0f, 20000.0f, 8000.0f, "Hz"));
+    noiseResonance = &add (Param::percent ("noiseResonance", "Noise resonance", 0.0f));
+    noiseAdsr[0] = &add (Param::logarithmic ("noiseAttack", "Noise attack", 1.0f, 10000.0f, 2.0f, "ms"));
+    noiseAdsr[1] = &add (Param::logarithmic ("noiseDecay", "Noise decay", 5.0f, 20000.0f, 300.0f, "ms"));
+    noiseAdsr[2] = &add (Param::percent ("noiseSustain", "Noise sustain", 0.0f));
+    noiseAdsr[3] = &add (Param::logarithmic ("noiseRelease", "Noise release", 5.0f, 12000.0f, 200.0f, "ms"));
+    for (int i = 0; i < numOps; ++i) noiseTo[i] = &add (Param::percent ("noiseTo" + juce::String (i + 1), "Noise changes " + opName (i), 0.0f));
+
     // Keeps the lower half of what there is at double rate
     for (int i = 0; i < taps; ++i)
     {
@@ -183,6 +192,16 @@ std::vector<Page> FmMatrixModule::panel()
               { "Wave", 1.0f, { { { id + "wave", "" } }, { { id + "pan", "Place" } } } },
               { "Touch and keys", 0.8f, { {}, { { id + "touch", "Touch" }, { id + "keyScale", "Higher keys" } } } } },
             { { "Envelope of " + opName (i), 1.0f, { knobs (id) }, envelope } } } });
+    }
+    {
+        std::vector<Control> to;
+        for (int i = 0; i < numOps; ++i) to.push_back ({ "noiseTo" + juce::String (i + 1), opName (i) });
+        pages.push_back ({ "Noise", {
+            { { "Noise", 1.0f, { { { "noise", "Heard" }, { "noiseCutoff", "Cutoff" }, { "noiseResonance", "Resonance" } } } },
+              { "How much it changes each operator", 1.6f, { to } } },
+            { { "Envelope of the noise", 1.0f, { knobs ("noise") }, envelopeGraph ({ "noiseAttack", "noiseDecay", "noiseSustain", "noiseRelease" }) } } } });
+        auto& line = pages.back().rows[1][0].lines[0];
+        for (size_t i = 0; i < line.size(); ++i) line[i].param = juce::StringArray { "noiseAttack", "noiseDecay", "noiseSustain", "noiseRelease" }[(int) i];
     }
     // Each route from anything to anything, three to a row; a line holds knobs or selectors, not both
     std::vector<std::vector<Section>> routes (2);
@@ -273,7 +292,8 @@ void FmMatrixModule::rest (Voice& v)
 {
     v.gate = v.sounding = false;
     for (auto& c : v.contours) c.level = 0.0f;
-    v.modContour.level = 0.0f;
+    v.modContour.level = v.noiseContour.level = v.noiseOut = 0.0f;
+    v.noiseFilter = {};
     v.out.fill (0.0f);
     v.before.fill (0.0f);
     v.phase.fill (0.0f); // every note starts alike, as FM sounds are made to
@@ -288,7 +308,7 @@ void FmMatrixModule::start (Voice& v, int key, int strength)
     v.velocity = (float) strength / 127.0f;
     if (! v.sounding) v.note = glide->natural() <= 2.0f ? v.goal : v.note;
     for (auto& c : v.contours) c.rising = true;
-    v.modContour.rising = true;
+    v.modContour.rising = v.noiseContour.rising = true;
     v.gate = v.sounding = true;
     v.age = ++strikes;
 }
@@ -381,7 +401,13 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         for (int from = 0; from < numOps; ++from) set[(size_t) (to * numOps + from)] = depthOf (mods[(size_t) to][(size_t) from]->get()) * (from == to ? 0.25f : 1.0f);
         set[(size_t) (numOps * numOps + to)] = outs[(size_t) to]->get();
     }
-    if (std::exchange (fresh, false)) now = set;
+    std::array<float, numOps + 1> noiseSet {};
+    for (int n = 0; n < numOps; ++n) noiseSet[(size_t) n] = depthOf (noiseTo[n]->get());
+    noiseSet[numOps] = noiseHeard->get();
+    if (std::exchange (fresh, false)) { now = set; noiseNow = noiseSet; }
+    const auto noisy = std::any_of (noiseSet.begin(), noiseSet.end(), [] (float x) { return x > 0.0f; })
+                    || std::any_of (noiseNow.begin(), noiseNow.end(), [] (float x) { return x > 1.0e-5f; });
+    const auto noiseG = std::tan (juce::MathConstants<float>::pi * juce::jmin (0.4f * rate, noiseCutoff->natural()) / rate), noiseK = 1.41f - 1.36f * noiseResonance->get();
 
     struct OpNow { float ratio, hz, panL, panR, touch, keyScale; int wave; bool fixed; };
     std::array<OpNow, numOps> o {};
@@ -407,6 +433,10 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         v.modContour.decay = stepOf (modAdsr[1]->natural() / 3.0f);
         v.modContour.sustain = modAdsr[2]->get();
         v.modContour.release = stepOf (modAdsr[3]->natural() / 4.6f);
+        v.noiseContour.attack = stepOf (noiseAdsr[0]->natural() / 1.466f);
+        v.noiseContour.decay = stepOf (noiseAdsr[1]->natural() / 3.0f);
+        v.noiseContour.sustain = noiseAdsr[2]->get();
+        v.noiseContour.release = stepOf (noiseAdsr[3]->natural() / 4.6f);
     }
     std::array<int, numSlots> from {}, to {};
     std::array<float, numSlots> amount {};
@@ -452,6 +482,7 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 // Done when nothing that is heard is left
                 auto left = 0.0f;
                 for (int n = 0; n < numOps; ++n) if (now[(size_t) (numOps * numOps + n)] > 1.0e-3f) left = juce::jmax (left, v.contours[(size_t) n].level);
+                if (noiseNow[numOps] > 1.0e-3f) left = juce::jmax (left, v.noiseContour.level);
                 if (left < 1.0e-5f) rest (v);
             }
             any = any || v.sounding;
@@ -464,6 +495,7 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             continue;
         }
         for (size_t c = 0; c < now.size(); ++c) now[c] += (set[c] - now[c]) * knob;
+        if (noisy) for (size_t c = 0; c < noiseNow.size(); ++c) noiseNow[c] += (noiseSet[c] - noiseNow[c]) * knob;
 
         std::array<float, 2> lfos {};
         for (int l = 0; l < 2; ++l)
@@ -504,6 +536,13 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                 const auto fm = juce::jmax (0.0f, 1.0f + moved[toFm]);
                 const auto strength = (1.0f - touchNow * (1.0f - v.velocity)) * juce::jmax (0.0f, 1.0f + moved[toVolume]);
 
+                if (noisy)
+                {
+                    noiseSeed = noiseSeed * 1664525u + 1013904223u;
+                    float low, band, highs;
+                    v.noiseFilter.run ((float) (juce::int32) noiseSeed * 4.6566129e-10f, noiseG, noiseK, low, band, highs);
+                    v.noiseOut = low * v.noiseContour.next (v.gate);
+                }
                 std::array<float, numOps> next {};
                 for (int n = 0; n < numOps; ++n)
                 {
@@ -514,6 +553,7 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                     for (int m = 0; m < numOps; ++m)
                         if (const auto depth = now[(size_t) (n * numOps + m)]; depth > 0.0f)
                             push += depth * (m == n ? 0.5f * (v.out[(size_t) m] + v.before[(size_t) m]) : v.out[(size_t) m]);
+                    if (noisy) push += noiseNow[(size_t) n] * v.noiseOut;
                     auto x = v.phase[(size_t) n] + push * fm * (0.5f / pi);
                     x -= std::floor (x);
                     const auto room = 0.4f / juce::jmax (1.0e-6f, step);
@@ -539,6 +579,7 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                         side[0] += next[(size_t) n] * heard * o[(size_t) n].panL;
                         side[1] += next[(size_t) n] * heard * o[(size_t) n].panR;
                     }
+                if (noisy) for (auto& s : side) s += v.noiseOut * noiseNow[numOps];
                 if (moved[toPan] != 0.0f)
                 {
                     const auto p = juce::jlimit (-1.0f, 1.0f, moved[toPan]);

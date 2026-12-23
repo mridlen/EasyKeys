@@ -418,7 +418,7 @@ juce::var MainView::control (const juce::var& r)
         if (what == "presets")
         {
             juce::Array<juce::var> list;
-            for (const auto& p : library.presetsOf (t.module->info.id)) list.add (p);
+            for (const auto& p : library.presetsOf (PatchLibrary::presetKey (*t.module))) list.add (p);
             juce::Array<juce::var> ready;
             for (const auto& p : t.module->factoryPresets()) ready.add (p.name);
             auto o = object();
@@ -431,7 +431,7 @@ juce::var MainView::control (const juce::var& r)
             // The player's own come first; then those that come with it
             const auto ready = t.module->factoryPresets();
             const auto it = std::find_if (ready.begin(), ready.end(), [&] (const auto& p) { return p.name == name; });
-            if (it != ready.end() && ! library.presetExists (name, t.module->info.id))
+            if (it != ready.end() && ! library.presetExists (name, PatchLibrary::presetKey (*t.module)))
             {
                 t.module->apply (it->settings);
                 if (const auto* shown = dynamic_cast<ModulePanel*> (panel.get()); shown != nullptr && &shown->shows() == t.module)
@@ -441,7 +441,7 @@ juce::var MainView::control (const juce::var& r)
         }
         else
         {
-            if (const auto e = mayReplace (library.presetExists (name, t.module->info.id)); e.isNotEmpty()) return failed (e);
+            if (const auto e = mayReplace (library.presetExists (name, PatchLibrary::presetKey (*t.module))); e.isNotEmpty()) return failed (e);
             if (const auto e = savePreset (*t.module, name); e.failed()) return failed (e.getErrorMessage());
         }
         changed();

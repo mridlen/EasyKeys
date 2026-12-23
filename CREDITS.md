@@ -38,10 +38,21 @@ of the Commodore 64 (the SID, MOS 6581 and 8580, designed by Bob Yannes), the Ni
 and the Sega Genesis or Mega Drive (Yamaha YM2612 and Texas Instruments SN76489). They were written from what is publicly
 known of how the chips work. No code from an emulator, and no sound or tune from a game, is here.
 
+**Modelled Piano** and its sounds were made for EasyKeys. It computes stiff strings, felt hammers and a soundboard from
+what is published about how pianos work; no recording, and no code or data of another piano program, is in it.
+
+**Modelled Guitar**, **Modelled Bass** and their sounds were made for EasyKeys. Their strings are waveguides, in the manner
+of Kevin Karplus and Alex Strong's plucked string (1983) and its extensions by David Jaffe and Julius Smith. No recording is in them.
+
+**Talking Synth** and its sounds were made for EasyKeys: a formant synthesizer in the manner of Dennis Klatt's (1980). Its
+rules from spelling to sound are our own, written in the way of the US Naval Research Laboratory's report of 1976 (Elovitz,
+Johnson, McHugh and Shore, NRL Report 7948), and its vowels are near what Peterson and Barney measured in 1952. No code or
+recorded voice, from SAM, DECtalk, eSpeak or anywhere else, is in it.
+
 **Atomic Galaxy** and its sounds were made for EasyKeys, after the Alesis Ion and Micron, so that their presets can be
 imported. What each setting does is from Alesis's Micron reference manual. Where each is in a preset is from the
 ion_program_decoder script kept with micronux (https://github.com/bergamote/micronux, copyright 2004 Alesis), used for
-the layout alone: none of its code is here. Checked against 578 Micron programs.
+the layout alone, of the effects too: none of its code is here. Checked against 578 Micron programs.
 
 **Mono Synth** and its sounds were made for EasyKeys, after the small, bright one-oscillator mono synths of
 the early 1980s.
@@ -73,7 +84,7 @@ https://www.nordkeyboards.com/legacy-products/nord-lead-3/downloads, with the pl
 bits between them as in jstefani's go-nordlead3 (https://github.com/jstefani/go-nordlead3), checked against real
 programs. No code of it is used. Where each setting is in a Nord Lead 4 program is from daneos's nlconvert notes
 (https://github.com/daneos/nlconvert, doc/nl4s.md), less the 20 bytes by which Nord Sound Manager's files differ, as
-MBStudio91's NorthPiedmont5 notes; checked against 976 real programs. It is published with no licence; only the
+MBStudio91's NorthPiedmont5 notes; checked against more than a thousand real programs. It is published with no licence; only the
 places, which are facts about the file, are used, and no code.
 
 **Convolution Reverb** and its spaces were made for EasyKeys: the rooms, chamber, hall, cathedral, plate and spring
@@ -82,6 +93,14 @@ Its **Desert Canyon** spaces are recordings from **Canyon Soundings** by Nathan 
 rocky canyon near Joshua Tree, California, and given away under CC0 (no rights reserved):
 https://www.kvraudio.com/product/canyon-soundings-by-cthonophonic. Three of its sites are used, cut where they have
 died away (see resources/impulses).
+Its **Stone Church** (St. Patrick's Church, Patrington), **York Minster** and **Hamilton Mausoleum** are from **OpenAIR**,
+www.openairlib.net: the first by www.openairlib.net, the other two by www.openairlib.net, Audiolab, University of York,
+Damian T. Murphy. Licence: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/. Changed for EasyKeys: the silence before
+the sound left out, cut where they have died away, faded, made louder and brought to 16 bits.
+
+**Tape** and **Amplifier** were made for EasyKeys. The tape's magnetism is the model of David Jiles and David Atherton (1986),
+as Jatin Chowdhury's paper *Real-time Physical Modelling for Analog Tape Machines* (DAFx-19) describes using it for sound;
+the code is our own. The amplifiers and cabinets are of kinds, not copies of any maker's, and no recording is in them.
 
 **Grand Poly** and its sounds were made for EasyKeys, after the big two-layer polyphonic synths of the late 1970s
 that answered every touch of the keys.

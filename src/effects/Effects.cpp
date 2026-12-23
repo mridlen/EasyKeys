@@ -189,53 +189,6 @@ private:
 };
 
 //==============================================================================
-/** Biquad with the formulas from Robert Bristow-Johnson's Audio EQ Cookbook. */
-struct Biquad
-{
-    enum Type { lowShelf, peak, highShelf };
-    float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
-    float z1[2] {}, z2[2] {};
-
-    void set (Type type, float hz, float q, float db, double sr)
-    {
-        const auto A = std::pow (10.0f, db / 40.0f);
-        const auto w = twoPi * juce::jmin (hz, (float) sr * 0.45f) / (float) sr;
-        const auto c = std::cos (w), alpha = std::sin (w) / (2.0f * q), k = 2.0f * std::sqrt (A) * alpha;
-        float a0;
-        if (type == peak)
-        {
-            a0 = 1 + alpha / A;
-            b0 = 1 + alpha * A; b1 = -2 * c; b2 = 1 - alpha * A;
-            a1 = -2 * c; a2 = 1 - alpha / A;
-        }
-        else
-        {
-            const auto s = type == lowShelf ? 1.0f : -1.0f;
-            a0 = (A + 1) + s * (A - 1) * c + k;
-            b0 = A * ((A + 1) - s * (A - 1) * c + k);
-            b1 = s * 2 * A * ((A - 1) - s * (A + 1) * c);
-            b2 = A * ((A + 1) - s * (A - 1) * c - k);
-            a1 = -s * 2 * ((A - 1) + s * (A + 1) * c);
-            a2 = (A + 1) + s * (A - 1) * c - k;
-        }
-        b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
-    }
-
-    float tick (int ch, float x)
-    {
-        const auto y = b0 * x + z1[ch];
-        z1[ch] = b1 * x - a1 * y + z2[ch];
-        z2[ch] = b2 * x - a2 * y;
-        return y;
-    }
-
-    float magnitude (float hz, double sr) const
-    {
-        const auto z = std::polar (1.0f, -twoPi * hz / (float) sr);
-        return std::abs ((b0 + b1 * z + b2 * z * z) / (1.0f + a1 * z + a2 * z * z));
-    }
-};
-
 class Eq final : public Module
 {
 public:

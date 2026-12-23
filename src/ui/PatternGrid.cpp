@@ -5,7 +5,7 @@ namespace ek
 
 namespace
 {
-constexpr int labelWidth = 52, barHeight = 28, laneHeight = 48, tieHeight = 16;
+constexpr int labelWidth = 52, barHeight = 28, laneHeight = 42, tieHeight = 16;
 const char* const laneNames[] { "Loud", "Octave", "Chance" };
 }
 
@@ -55,7 +55,7 @@ void PatternGrid::timerCallback()
         if (firstStep >= arp.patternLength()) showPage (page());
         repaint();
     }
-    if (const auto s = arp.playingStep(); s != lastShown) { lastShown = s; if (drawing) repaint (grid.getUnion (ties)); }
+    if (const auto s = arp.playingStep(); s != lastShown) { lastShown = s; if (drawing) repaint (grid.getUnion (accents)); }
 }
 
 void PatternGrid::resized() { layOut(); }
@@ -66,6 +66,8 @@ void PatternGrid::layOut()
     bar = r.removeFromTop (barHeight);
     r.removeFromTop (6);
     labels = r.removeFromLeft (labelWidth);
+    accents = r.removeFromBottom (tieHeight);
+    slides = r.removeFromBottom (tieHeight);
     ties = r.removeFromBottom (tieHeight);
     r.removeFromBottom (4);
     laneArea = r.removeFromBottom (laneHeight);
@@ -142,7 +144,8 @@ void PatternGrid::paint (juce::Graphics& g)
         g.drawText (laneNames[i], laneTab (i).withTrimmedRight (6), juce::Justification::centredRight);
     }
     g.setColour (theme::dim);
-    g.drawText ("Tie", ties.withX (labels.getX()).withWidth (labelWidth - 6), juce::Justification::centredRight);
+    for (const auto& [name, where] : { std::pair ("Tie", ties), std::pair ("Slide", slides), std::pair ("Accent", accents) })
+        g.drawText (name, where.withX (labels.getX()).withWidth (labelWidth - 6), juce::Justification::centredRight);
 
     g.setColour (juce::Colour (0xff0d171c));
     g.fillRoundedRectangle (grid.toFloat().expanded (2.0f), 4.0f);
@@ -241,6 +244,21 @@ void PatternGrid::paint (juce::Graphics& g)
             g.setColour (theme::raised);
             g.fillEllipse (t.withSizeKeepingCentre (5.0f, 5.0f));
         }
+        const auto sl = t.withY ((float) slides.getY() + 2.0f), ac = t.withY ((float) accents.getY() + 2.0f);
+        g.setColour (s.slide ? accent : theme::raised);
+        if (s.slide) g.drawLine (sl.getX() + sl.getWidth() * 0.3f, sl.getBottom() - 1.0f, sl.getRight() + w * 0.1f, sl.getY() + 1.0f, 2.0f);
+        else         g.fillEllipse (sl.withSizeKeepingCentre (5.0f, 5.0f));
+        g.setColour (s.accent ? accent : theme::raised);
+        if (s.accent)
+        {
+            const auto a = ac.withSizeKeepingCentre (12.0f, 9.0f);
+            juce::Path mark;
+            mark.startNewSubPath (a.getTopLeft());
+            mark.lineTo (a.getRight(), a.getCentreY());
+            mark.lineTo (a.getBottomLeft());
+            g.strokePath (mark, juce::PathStrokeType (2.0f));
+        }
+        else g.fillEllipse (ac.withSizeKeepingCentre (5.0f, 5.0f));
     }
 }
 
@@ -278,6 +296,8 @@ void PatternGrid::edit (juce::Point<int> p, bool first)
         }
         else if (laneArea.contains (p)) drag = Drag::lane;
         else if (ties.contains (p)) { drag = Drag::ties; paintOn = ! s.tie; }
+        else if (slides.contains (p)) { drag = Drag::slides; paintOn = ! s.slide; }
+        else if (accents.contains (p)) { drag = Drag::accents; paintOn = ! s.accent; }
         else return;
     }
 
@@ -290,6 +310,8 @@ void PatternGrid::edit (juce::Point<int> p, bool first)
             break;
         }
         case Drag::ties: s.tie = paintOn; break;
+        case Drag::slides: s.slide = paintOn; break;
+        case Drag::accents: s.accent = paintOn; break;
         case Drag::lane:
         {
             const auto v = juce::jlimit (0.0f, 1.0f, (float) (laneArea.getBottom() - p.y) / (float) laneArea.getHeight());

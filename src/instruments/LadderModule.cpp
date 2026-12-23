@@ -61,6 +61,7 @@ LadderModule::LadderModule() : Module ({ "ladder", "3-Osc Analog", "Classic 70s 
     bus2Source = &add (Param::choice ("bus2Source", "Second bus from", { "Off", "LFO", "Oscillator 3", "Noise", "Sample and hold", "Filter envelope" }, 0));
     bus2To = &add (Param::choice ("bus2To", "Second bus to", { "Pitch", "Oscillator 2", "Oscillator 3", "Filter", "Variable wave", "LFO speed" }, 0));
     bus2Amount = &add (Param::percent ("bus2Amount", "Second bus amount", 0.5f));
+    rings = &add (Param::toggle ("rings", "The filter rings louder at full resonance", false));
 
     // Keeps the lower half of what there is at double rate
     for (int i = 0; i < taps; ++i)
@@ -102,6 +103,7 @@ std::vector<Page> LadderModule::panel()
         { text ("2"), one ({ "range2", "" }), one ({ "tune2", "Tune" }), wave ("2"), sweep ("2"), one ({ "sync", "Sync" }) },
         { text ("3"), two ({ "range3", "" }, { "follow3", "Keys" }), one ({ "tune3", "Tune" }), wave ("3"), sweep ("3"), one ({ "fm", "FM to 1" }) } };
     mixer.columns = { 58, 84 };
+    mixer.corner = { "rings", "Loud ring" };
     mixer.grid = { { one ({ "level1", "Level 1" }), one ({ "noise", "Noise" }) },
                    { one ({ "level2", "Level 2" }), one ({ "noiseColour", "" }) },
                    { one ({ "level3", "Level 3" }), one ({ "feedback", "Growl" }) } };
@@ -207,14 +209,14 @@ float LadderModule::Contour::next (bool gate)
     return level;
 }
 
-float LadderModule::Ladder::next (float in, float g, float k, int poles)
+float LadderModule::Ladder::next (float in, float g, float k, int poles, float room)
 {
     // What the last stage will give depends on what goes in, which depends on that. Solved as
     // if nothing were bent, and then the input is bent, as it is by the first transistors.
     const auto h = 1.0f / (1.0f + g), G = g * h;
     const auto rest = h * (s[3] + G * (s[2] + G * (s[1] + G * s[0])));
     const auto u = (in - k * rest) / (1.0f + k * G * G * G * G);
-    auto x = std::tanh (u), heard = 0.0f;
+    auto x = room == 1.0f ? std::tanh (u) : room * std::tanh (u / room), heard = 0.0f;
     for (size_t i = 0; i < s.size(); ++i)
     {
         auto& z = s[i];
@@ -405,7 +407,7 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     }
 
     updateContours();
-    const auto b2 = bus2Amount->get();
+    const auto b2 = bus2Amount->get(), room = rings->isOn() ? 2.8f : 1.0f; // how far the filter goes before it bends: as loud as it can ring by itself. It starts at once then, too
     const std::array<float, 20> set { level[0]->get(), level[1]->get(), level[2]->get(), noise->get(), feedback->get(),
                                       std::log2 (cutoff->natural()), resonance->get(), contour->get(), track->get(),
                                       modPitch->get() * modPitch->get() * 12.0f, modFilter->get() * 3.0f, modBase->get(),
@@ -514,7 +516,7 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
             // Side by side, the two are spaced either way of the cutoff; a high-pass sits two octaves below the low-pass, moved by spacing
             const auto g = cut (filters == twoLowPass ? octave - 0.5f * now[15] : octave);
             const auto g2 = filters == twoLowPass ? cut (octave + 0.5f * now[15]) : filters == highAndLow ? cut (octave - 2.0f + now[15]) : 0.0f;
-            const auto k = 4.6f * now[6], strength = 1.0f - touchNow * (1.0f - v.struck);
+            const auto k = (room > 1.0f ? 5.2f : 4.6f) * now[6], strength = 1.0f - touchNow * (1.0f - v.struck);
 
             for (int half = 0; half < 2; ++half)
             {
@@ -533,16 +535,16 @@ void LadderModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
                 mix = 0.55f * mix + v.fedBack * now[4] * 2.2f; // the output into the mixer, as with a cable from the headphones
 
                 v.filterContour.next (v.gate);
-                const auto in = mix * (1.0f + 0.5f * k) + white[half] * 1.0e-5f; // most of the bass stays when it resonates
+                const auto in = mix * (1.0f + 0.5f * k) + white[half] * (room > 1.0f ? 2.0e-3f : 1.0e-5f); // most of the bass stays when it resonates
                 float y = 0.0f, y2 = 0.0f;
                 if (filters == twoLowPass)
                 {
-                    y = v.ladder.next (in, g, k, poles);
-                    y2 = v.second.next (in, g2, k, poles);
+                    y = v.ladder.next (in, g, k, poles, room);
+                    y2 = v.second.next (in, g2, k, poles, room);
                 }
                 else
                 {
-                    y = y2 = v.ladder.next (filters == highAndLow ? v.highPass.next (in, g2) : in, g, k, poles);
+                    y = y2 = v.ladder.next (filters == highAndLow ? v.highPass.next (in, g2) : in, g, k, poles, room);
                 }
                 const auto gain = v.loudContour.next (v.gate) * strength;
                 v.fedBack = std::tanh (0.75f * (y + y2) * gain);

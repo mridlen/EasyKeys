@@ -107,12 +107,13 @@ PlayerPanel::PlayerPanel (PlayerModule& m) : module (m), accent (m.info.accent),
     list.setWantsKeyboardFocus (false);
     list.setTitle ("Recordings");
     addAndMakeVisible (list);
-    for (auto* b : { &files, &listen, &move, &remove, &clear }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    for (auto* b : { &files, &listen, &move, &remove, &clear, &presets }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
     files.onClick = [this] { chooseFiles(); };
     listen.onClick = [this] { if (module.isLit (note)) module.hush (note); else module.strike (note); };
     remove.onClick = [this] { module.remove (note); refresh(); };
     move.onClick = [this] { startMoving (! isMoving); };
     clear.onClick = [this] { confirmClear(); };
+    presets.onClick = [this] { if (onPresets) onPresets (presets); };
     list.addMouseListener (this, true);
     touch = makeControl (module.param ("touch"), "Touch", accent);
     volume = makeControl (module.param ("volume"), "Volume", accent);
@@ -385,6 +386,7 @@ void PlayerPanel::resized()
 {
     constexpr int gap = 8;
     auto r = getLocalBounds().withTrimmedTop (38);
+    presets.setBounds (getWidth() - 8 - 86, 3, 86, 28);
     if (r.isEmpty()) return;
     map->setBounds (r.removeFromTop (92));
     r.removeFromTop (gap);

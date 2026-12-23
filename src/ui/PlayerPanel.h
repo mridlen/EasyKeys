@@ -37,6 +37,7 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
 
+    std::function<void (juce::Component& button)> onPresets;
     std::function<void()> onDone; // the computer keyboard may play again
 
 private:
@@ -67,7 +68,7 @@ private:
 
     std::unique_ptr<Map> map;
     juce::ListBox list;
-    juce::TextButton files { "Choose files..." }, listen { "Listen" }, remove { "Remove" }, move { "Move" }, clear { "Clear all keys" };
+    juce::TextButton files { "Choose files..." }, listen { "Listen" }, remove { "Remove" }, move { "Move" }, clear { "Clear all keys" }, presets { "Presets" };
     std::vector<std::unique_ptr<juce::Component>> knobs, selectors; // of the chosen key
     std::unique_ptr<juce::Component> touch, volume;
     juce::Rectangle<int> listArea, keyArea, allArea;

@@ -743,6 +743,109 @@ constexpr std::pair<int, Nord4Field> n4Morphed[] {
     { 36, n4AmpEnvAttack }, { 37, n4AmpEnvDecay }, { 38, n4AmpEnvSustain }, { 39, n4AmpEnvRelease }, { 42, n4FilterDecay },
     { 49, n4FilterDrive }, { 50, n4FilterFreq }, { 51, n4FilterResonance }, { 52, n4FilterEnvAmount }, { 53, n4Output } };
 
+Module::Settings nord4Settings (Bytes);
+
+// What the impulse buttons set is the knob's own number instead: all of 32588 in those programs are within 0 to 127.
+// 2 to 4 are one button each, 5 to 8 more than one at once.
+std::vector<Module::Settings> nord4Impulses (Bytes data)
+{
+    const auto count = juce::jmin (n4MostMorphs, nord4 (data, n4MorphCount));
+    std::vector<Module::Settings> all;
+    const auto plain = nord4Settings (data);
+    for (int source = 2; source <= 8; ++source)
+    {
+        // As the program would be with the knobs there
+        std::array<juce::uint8, nord4Size> with;
+        std::copy (data, data + nord4Size - 28, with.begin()); // as much as there is of one inside a performance
+        std::fill (with.begin() + (nord4Size - 28), with.end(), (juce::uint8) 0);
+        auto any = false;
+        for (int i = 0; i < count; ++i)
+        {
+            const auto at = n4MorphFirst + n4MorphBits * i;
+            if (nord4 (data, { at + 7, 4 }) != source) continue;
+            const auto knob = nord4 (data, { at, 7 }), to = nord4 (data, { at + 11, 8 });
+            for (const auto& [number, field] : n4Morphed)
+                if (number == knob && to < (1 << field.bits))
+                {
+                    any = true;
+                    for (int b = 0; b < field.bits; ++b)
+                    {
+                        const auto place = field.bit + b;
+                        const auto mask = (juce::uint8) (1 << (7 - place % 8));
+                        auto& byte = with[(size_t) place / 8];
+                        byte = (juce::uint8) ((to >> (field.bits - 1 - b)) & 1 ? byte | mask : byte & ~mask);
+                    }
+                }
+        }
+        Module::Settings changed;
+        if (any)
+            for (const auto& s : nord4Settings (with.data()))
+                if (std::none_of (plain.begin(), plain.end(), [&] (const auto& p) { return p == s; })) changed.push_back (s);
+        all.push_back (std::move (changed));
+    }
+    if (std::all_of (all.begin(), all.end(), [] (const auto& s) { return s.empty(); })) all.clear();
+    return all;
+}
+
+// The effects and the arpeggiator, from the same notes. The reverb's amount is not in them: it is where a knob of seven
+// bits stands at the middle in programs without reverb, and all over in those with one.
+constexpr Nord4Field n4ArpOn { 502, 1 }, n4ArpRange { 504, 2 }, n4ArpType { 506, 3 }, n4ArpRate { 511, 7 }, n4Hold { 524, 1 };
+constexpr Nord4Field n4DelayOn { 2256, 1 }, n4DelayClock { 2258, 1 }, n4DelayMix { 2271, 7 }, n4DelayAgain { 2278, 2 }, n4DelayTempo { 2317, 7 };
+constexpr Nord4Field n4ReverbType { 2281, 2 }, n4ReverbMix { 2283, 7 }, n4ReverbOn { 2302, 1 }, n4ReverbBright { 2303, 7 };
+constexpr Nord4Field n4FxOn { 2290, 1 }, n4FxType { 2292, 3 }, n4FxAmount { 2295, 7 };
+
+/** The nearest of the Delay's note values, after Off, to so many milliseconds at 120 beats a minute. */
+float delayFollow (float ms)
+{
+    static constexpr float beats[] { 1.0f, 1.5f, 0.5f, 0.75f, 1.0f / 3.0f, 0.25f };
+    int nearest = 0;
+    for (int i = 1; i < 6; ++i)
+        if (std::abs (std::log (ms / 500.0f / beats[i])) < std::abs (std::log (ms / 500.0f / beats[nearest]))) nearest = i;
+    return (float) (1 + nearest);
+}
+
+std::vector<Effect> nord4Effects (Bytes d)
+{
+    const auto part = [d] (Nord4Field f) { return (float) nord4 (d, f) / 127.0f; };
+    const auto between = [] (float lo, float hi, float x) { return lo * std::pow (hi / lo, x); };
+    std::vector<Effect> all;
+    const auto amount = part (n4FxAmount);
+    if (nord4 (d, n4FxOn) != 0 && amount > 0.0f)
+        switch (nord4 (d, n4FxType))
+        {
+            case 0: all.push_back ({ "drive", { { "model", 5 }, { "amount", 24.0f * amount }, { "level", -6.0f * amount }, { "mix", 0.3f + 0.5f * amount } } }); break;      // crush: ours folds
+            case 1: all.push_back ({ "compressor", { { "threshold", -10.0f - 25.0f * amount }, { "ratio", 2.0f + 6.0f * amount }, { "makeup", 12.0f * amount } } }); break;
+            case 2: all.push_back ({ "drive", { { "model", 1 }, { "amount", 4.0f + 26.0f * amount }, { "level", -6.0f * amount }, { "tone", 9000 } } }); break;
+            case 3: case 4: all.push_back ({ "wah", { { "position", amount }, { "amount", 0 }, { "peak", 0.7f }, { "mix", 0.8f } } }); break;                             // talk: one vowel-like peak
+            case 5: all.push_back ({ "phaser", { { "rate", 0.08f }, { "depth", 0.4f }, { "feedback", 0.75f * amount }, { "mix", 0.5f } } }); break;                       // comb
+            default: break;
+        }
+    const auto mix = part (n4DelayMix), tempo = part (n4DelayTempo);
+    const auto isUntouched = nord4 (d, n4DelayMix) == 64 && tempo == 0.0f && nord4 (d, n4DelayAgain) == 0 && nord4 (d, n4DelayClock) == 0;
+    if (nord4 (d, n4DelayOn) != 0 && mix > 0.0f && ! isUntouched)
+    {
+        const auto ms = between (1400.0f, 30.0f, tempo); // taken as faster the higher it is
+        all.push_back ({ "delay", { { "time", ms }, { "follow", nord4 (d, n4DelayClock) != 0 ? delayFollow (ms) : 0.0f }, { "feedback", 0.15f + 0.2f * (float) nord4 (d, n4DelayAgain) },
+                                    { "pingpong", 0 }, { "mix", 0.6f * mix } } });
+    }
+    if (nord4 (d, n4ReverbOn) != 0 && part (n4ReverbMix) > 0.0f)
+    {
+        const auto type = nord4 (d, n4ReverbType); // room, stage, hall
+        all.push_back ({ "reverb", { { "type", type <= 1 ? 1.0f : 0.0f }, { "size", type <= 1 ? 0.35f : type == 2 ? 0.55f : 0.8f }, { "decay", type <= 1 ? 900.0f : type == 2 ? 1900.0f : 3800.0f },
+                                     { "damp", between (1500.0f, 16000.0f, part (n4ReverbBright)) }, { "mix", 0.6f * part (n4ReverbMix) } } });
+    }
+    return all;
+}
+
+std::optional<Module::Settings> nord4Arpeggio (Bytes d)
+{
+    if (nord4 (d, n4ArpOn) == 0) return std::nullopt;
+    static constexpr float orders[] { 0, 1, 2, 4, 5, 0, 0, 0 }; // up, down, both, random, all at once
+    const auto speed = nord4 (d, n4ArpRate); // no unit is known: slow, middling or fast, always on the beat
+    return Module::Settings { { "mode", orders[nord4 (d, n4ArpType)] }, { "octaves", (float) nord4 (d, n4ArpRange) }, { "rate", speed < 40 ? 1.0f : speed < 110 || speed == 127 ? 3.0f : 5.0f },
+                              { "hold", (float) nord4 (d, n4Hold) } };
+}
+
 // Performances (.nl4p): a "CBIN" file of 1295 bytes with four whole programs in it, 315 bytes apart, each laid out as
 // from the 20th byte of a file of its own. Before them: which of the four sound, whether the keyboard is split, and where;
 // the first two are then to the left. Found by looking for the programs of the same banks in their performances.
@@ -1429,6 +1532,8 @@ Module::Settings voyagerSettings (Bytes v)
     static constexpr float busSources[] { 1, 1, 2, 4, 0, 3 }; // "on" has nothing to move
     s.insert (s.end(), { { "bus2Source", busSources[juce::jlimit (0, 5, pedalFrom)] }, { "bus2To", (float) juce::jlimit (0, 5, pedalTo) },
                          { "bus2Amount", unit (24) } });
+    // With the oscillators down and full resonance the filter is the one that sings, which it does louder on the Voyager
+    if (unit (50) > 0.9f && std::none_of (s.begin(), s.end(), [] (const auto& x) { return juce::String (x.first).startsWith ("level") && x.second > 0.1f; })) s.push_back ({ "rings", 1.0f });
     return s;
 }
 //==============================================================================
@@ -1582,6 +1687,40 @@ Module::Settings micronSettings (Bytes v)
     return s;
 }
 
+/** The two effects of an Ion or Micron, by the nearest of ours. Their knobs, a to g, are as its manual has them, and what 578
+    programs have there fits: 0 to 100 for most, 0 to 127 for a speed, milliseconds for a delay. */
+std::vector<Effect> micronEffects (Bytes v)
+{
+    const auto whole = [v] (int at) { return (float) (juce::int8) v[at / 8]; };
+    const auto word = [v] (int at) { return (float) (juce::int16) ((v[at / 8 - 1] << 8) | v[at / 8]); };
+    const auto between = [] (float lo, float hi, float x) { return lo * std::pow (hi / lo, juce::jlimit (0.0f, 1.0f, x)); };
+    const auto wet = juce::jlimit (0.0f, 1.0f, 0.5f + 0.005f * whole (2240)); // -100 is dry
+    const auto share = juce::jlimit (0.0f, 1.0f, 0.5f + 0.01f * whole (2312)); // from all of the first to all of the second
+    const auto first = wet * juce::jmin (1.0f, 2.0f - 2.0f * share), second = wet * juce::jmin (1.0f, 2.0f * share);
+    std::vector<Effect> all;
+    const auto a = whole (2248) / 100.0f, c = whole (2264) / 127.0f, deep = juce::jlimit (0.0f, 1.0f, whole (2272) / 100.0f);
+    const auto kind = v[2232 / 8] & 7;
+    if (first > 0.01f)
+    {
+        if (kind == 1 || kind == 2)
+            all.push_back ({ "phaser", { { "rate", between (0.04f, 8.0f, c) }, { "depth", deep }, { "feedback", juce::jlimit (0.0f, 0.9f, std::abs (a)) }, { "mix", juce::jmin (0.5f, first) } } });
+        if (kind >= 3 && kind <= 5)
+            all.push_back ({ "chorus", { { "rate", between (0.05f, 8.0f, c) }, { "depth", kind == 5 ? deep : 0.35f * deep }, { "mix", juce::jmin (0.6f, first) } } });
+    }
+    const auto kind2 = v[2320 / 8] & 7;
+    if (second > 0.01f && kind2 >= 1 && kind2 <= 3)
+    {
+        const auto synced = kind2 != 3 && (v[1104 / 8] & 1) == 0; // on comes first
+        const auto ms = synced ? 250.0f : juce::jlimit (30.0f, 1500.0f, word (736));
+        all.push_back ({ "delay", { { "time", ms }, { "follow", synced ? 3.0f : 0.0f }, { "feedback", juce::jlimit (0.0f, 0.85f, word (752) / 100.0f) },
+                                    { "tone", between (600.0f, 16000.0f, word (1088) / 100.0f) }, { "wobble", 0 }, { "pingpong", kind2 == 1 ? 0.0f : 1.0f }, { "mix", 0.6f * second } } });
+    }
+    if (second > 0.01f && kind2 >= 4 && kind2 <= 6)
+        all.push_back ({ "reverb", { { "type", kind2 == 4 ? 0.0f : kind2 == 5 ? 2.0f : 1.0f }, { "size", kind2 == 4 ? 0.7f : 0.45f }, { "decay", between (kind2 == 6 ? 300.0f : 500.0f, kind2 == 6 ? 4000.0f : 12000.0f, word (752) / 100.0f) },
+                                     { "damp", between (1200.0f, 16000.0f, word (1088) / 100.0f) }, { "mix", 0.6f * second } } });
+    return all;
+}
+
 //==============================================================================
 // FM8 (.nfm8). The file is the plugin's own saved state: a tree of tagged chunks, and in it one block packed
 // with FastLZ (level 1) that holds the sound. Its fields sit at fixed places, measured by Hans Baier's
@@ -1599,6 +1738,8 @@ constexpr size_t fm8SizeMore = fm8Size + (size_t) (6 * fm8MoreOp + fm8MoreGlobal
 // envelope is and whether it is held; then the effects, as they are in the file, from the overdrive's switch on
 constexpr int fm8LastOp = 7, fm8FxFirst = 192, fm8FxCount = 87;
 constexpr size_t fm8SizeWhole = fm8SizeMore + (size_t) (6 * fm8LastOp + 1 + fm8FxCount) * sizeof (float);
+// And last, the noise that X makes: its cutoff, resonance and amount, 0 to 100
+constexpr size_t fm8SizeNoise = fm8SizeWhole + 3 * sizeof (float);
 constexpr std::array<int, 3> fm8ScaleKeys { 36, 60, 96 };
 
 /** FastLZ level 1: a run of literals, or a copy from what came before. Nothing past either end. */
@@ -1753,6 +1894,7 @@ static std::optional<std::vector<float>> fm8Record (Bytes d, size_t size)
     }
     r.push_back (f32 (672)); // how much of the effects, 0 to 100
     for (int i = 0; i < fm8FxCount; ++i) r.push_back (f32 (fm8FxFirst + 4 * i));
+    for (int i = 0; i < 3; ++i) r.push_back (f32 (640 + 4 * i));
     for (auto& v : r) if (! std::isfinite (v)) v = 0.0f;
     return r;
 }
@@ -1765,7 +1907,7 @@ std::vector<Sound> readFm8 (const juce::String& name, const juce::MemoryBlock& f
     return { { name, juce::MemoryBlock (r->data(), r->size() * sizeof (float)) } };
 }
 
-Module::Settings fm8Settings (const float* r, bool more, bool whole)
+Module::Settings fm8Settings (const float* r, bool more, bool whole, bool noisy)
 {
     Module::Settings s;
     const auto op = [r] (int o, int k) { return r[o * fm8OpFloats + k]; };
@@ -1792,6 +1934,11 @@ Module::Settings fm8Settings (const float* r, bool more, bool whole)
     // FM8 sends many operators out at full level, and turns them down at the end; ours are kept to one in all
     float allHeard = 0.0f;
     for (int o = 0; o < 6; ++o) allHeard += heard (o);
+    // X makes noise of its own beside passing on what comes to it
+    const float* const noise = r + fm8SizeWhole / sizeof (float);
+    const auto hiss = noisy && on (6) ? juce::jlimit (0.0f, 1.0f, noise[2] / 100.0f) : 0.0f;
+    const auto hissHeard = hiss * std::min (1.0f, op (6, 1) + (on (7) ? op (6, 4 + 7) * op (7, 1) : 0.0f));
+    allHeard += hissHeard;
     const auto quieter = allHeard > 1.0f ? 1.0f / allHeard : 1.0f;
     const auto shift = std::exp2 (juce::jlimit (-48.0f, 48.0f, r[fm8Ops * fm8OpFloats + 6]) / 12.0f);
     static constexpr float coarse[] { 0.25f, 0.5f, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 24, 32 };
@@ -1848,6 +1995,15 @@ Module::Settings fm8Settings (const float* r, bool more, bool whole)
         s.push_back ({ id[6], heard (o) * quieter });
         // Ours are kept as the one changed by the one changing: modTF
         for (int from = 0; from < 6; ++from) s.push_back ({ ids[o][7 + from] , through (from, o) });
+    }
+    if (hiss > 0.0f)
+    {
+        static const char* const to[] { "noiseTo1", "noiseTo2", "noiseTo3", "noiseTo4", "noiseTo5", "noiseTo6" };
+        s.insert (s.end(), { { "noise", hissHeard * quieter }, { "noiseCutoff", 30.0f * std::pow (20000.0f / 30.0f, juce::jlimit (0.0f, 1.0f, noise[0] / 100.0f)) },
+                             { "noiseResonance", 0.9f * juce::jlimit (0.0f, 1.0f, noise[1] / 100.0f) },
+                             { "noiseAttack", juce::jlimit (1.0f, 10000.0f, op (6, 12)) }, { "noiseDecay", juce::jlimit (5.0f, 20000.0f, op (6, 13)) },
+                             { "noiseSustain", juce::jlimit (0.0f, 1.0f, op (6, 14)) }, { "noiseRelease", juce::jlimit (5.0f, 12000.0f, op (6, 15)) } });
+        for (int o = 0; o < 6; ++o) s.push_back ({ to[o], hiss * op (6, 4 + o) });
     }
     const auto* g = r + fm8Ops * fm8OpFloats;
     // Ours filters everything heard, so only when most of it goes through Z
@@ -2050,10 +2206,11 @@ Module::Settings settingsOf (Kind kind, const juce::MemoryBlock& data)
         case Kind::voyager:  return data.getSize() == voyagerSize ? voyagerSettings (b) : Module::Settings();
         case Kind::fm8:
         {
-            if (data.getSize() != fm8Size && data.getSize() != fm8SizeMore && data.getSize() != fm8SizeWhole) break;
+            if (data.getSize() != fm8Size && data.getSize() != fm8SizeMore && data.getSize() != fm8SizeWhole && data.getSize() != fm8SizeNoise) break;
             std::vector<float> r (data.getSize() / sizeof (float));
             std::memcpy (r.data(), b, data.getSize());
-            return fm8Settings (r.data(), data.getSize() != fm8Size, data.getSize() == fm8SizeWhole);
+            for (auto& v : r) if (! std::isfinite (v)) v = 0.0f; // the bank's file could be anything
+            return fm8Settings (r.data(), data.getSize() != fm8Size, data.getSize() >= fm8SizeWhole, data.getSize() == fm8SizeNoise);
         }
         case Kind::virus:    return data.getSize() == virusSize ? virusSettings (b) : data.getSize() == virusTiSize ? virusSettings (b, b + virusSize) : Module::Settings();
         case Kind::synth1:   return data.getSize() == synth1Size ? synth1Settings (b) : Module::Settings();
@@ -2064,11 +2221,26 @@ Module::Settings settingsOf (Kind kind, const juce::MemoryBlock& data)
 
 std::optional<std::vector<Effect>> effectsOf (Kind kind, const juce::MemoryBlock& data)
 {
-    if (kind != Kind::fm8 || data.getSize() != fm8SizeWhole) return std::nullopt;
+    const auto* b = static_cast<Bytes> (data.getData());
+    if (kind == Kind::nordLead4 && data.getSize() == nord4Size) return nord4Effects (b);
+    if (kind == Kind::micron && data.getSize() == micronSize) return micronEffects (b);
+    if (kind != Kind::fm8 || (data.getSize() != fm8SizeWhole && data.getSize() != fm8SizeNoise)) return std::nullopt;
     std::vector<float> r (data.getSize() / sizeof (float));
     std::memcpy (r.data(), data.getData(), data.getSize());
     for (auto& v : r) if (! std::isfinite (v)) v = 0.0f; // the bank's file could be anything
     return fm8Effects (r.data());
+}
+
+std::vector<Module::Settings> impulsesOf (Kind kind, const juce::MemoryBlock& data)
+{
+    if (kind != Kind::nordLead4 || data.getSize() != nord4Size) return {};
+    return nord4Impulses (static_cast<Bytes> (data.getData()));
+}
+
+std::optional<Module::Settings> arpeggioOf (Kind kind, const juce::MemoryBlock& data)
+{
+    if (kind != Kind::nordLead4 || data.getSize() != nord4Size) return std::nullopt;
+    return nord4Arpeggio (static_cast<Bytes> (data.getData()));
 }
 
 bool isKeysplit (Kind kind) { return kind == Kind::nordLead4Set; }
@@ -2083,7 +2255,8 @@ std::vector<Place> partsOf (Kind kind, const juce::MemoryBlock& data)
     for (int i = 0; i < n4Slots; ++i)
         if ((on >> i) & 1)
             parts.push_back ({ juce::String::charToString ((juce::juce_wchar) ('A' + i)), nord4Settings (b + n4SlotFirst + n4SlotApart * i),
-                               isSplit && i >= 2 ? key : 0, isSplit && i < 2 ? key - 1 : 127 });
+                               isSplit && i >= 2 ? key : 0, isSplit && i < 2 ? key - 1 : 127,
+                               nord4Impulses (b + n4SlotFirst + n4SlotApart * i), nord4Arpeggio (b + n4SlotFirst + n4SlotApart * i) });
     return parts;
 }
 

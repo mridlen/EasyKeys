@@ -47,7 +47,9 @@ private:
     {
         std::array<float, numOps> phase {}, out {}, before {};
         std::array<Contour, numOps> contours;
-        Contour modContour;
+        Contour modContour, noiseContour;
+        Svf noiseFilter;
+        float noiseOut = 0.0f;
         std::array<Svf, 2> filters;
         int key = -1;
         juce::uint32 age = 0;
@@ -77,12 +79,13 @@ private:
     Param *lfoShape[2], *lfoRate[2], *lfoFollow[2], *modAdsr[4];
     Param *slotFrom[numSlots], *slotTo[numSlots], *slotAmount[numSlots];
     Param *filterType, *cutoff, *resonance, *keyTrack, *voiceMode, *glide, *touch, *volume;
+    Param *noiseHeard, *noiseCutoff, *noiseResonance, *noiseAdsr[4], *noiseTo[numOps];
 
     // Audio thread
     float rate = 96000.0f; // twice the sound card's
     std::array<Voice, numVoices> voices;
     int mode = chords;
-    juce::uint32 strikes = 0, seed = 1;
+    juce::uint32 strikes = 0, seed = 1, noiseSeed = 5;
     std::array<Held, 32> held; // oldest first
     int numHeld = 0;
     bool pedal = false;
@@ -90,6 +93,7 @@ private:
     std::array<double, 2> lfoTurn {};
     std::array<float, 2> lfoHeld {};
     std::array<float, numOps * numOps + numOps> now {}; // the matrix, gliding to where it is set
+    std::array<float, numOps + 1> noiseNow {}; // to each operator, and heard
     bool fresh = true;
     static constexpr int taps = 31;
     std::array<float, taps> kernel {}; // halves the rate again

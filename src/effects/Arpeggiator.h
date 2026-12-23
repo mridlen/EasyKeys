@@ -29,6 +29,8 @@ public:
         bool tie = false;   // its notes hold on into the next step
         int octave = 0;     // -2 to 2
         int chance = 100;   // percent
+        bool slide = false;  // its notes last until the next ones have begun, which a synth of one note glides between
+        bool accent = false; // as hard as a key can be struck
         bool operator== (const Step&) const = default;
     };
     struct ReadyMade { juce::String name; int length; std::vector<Step> steps; };
@@ -68,7 +70,7 @@ private:
         the first, changing only the notes that differ. */
     void playStep (int at, juce::MidiBuffer& out, bool joining = false);
     void playPatternStep (int at, juce::MidiBuffer& out, bool joining);
-    void sound (const std::array<bool, 128>& next, const std::array<juce::uint8, 128>& loudness, int at, juce::MidiBuffer&, bool keep);
+    void sound (const std::array<bool, 128>& next, const std::array<juce::uint8, 128>& loudness, int at, juce::MidiBuffer&, bool keep, bool overlap = false);
     void saveExtra (juce::XmlElement&) const override;
     void loadExtra (const juce::XmlElement&) override;
     static juce::uint32 pack (const Step&) noexcept;
@@ -97,6 +99,7 @@ private:
     int lastPick = -1;
     bool holding = false; // Hold is on, and the layout is the one played
     bool tiedOn = false;  // what sounds was tied into the next step
+    bool slidOn = false;  // or slides into it
     juce::int64 clock = 0, firstAt = 0; // in samples, for keys of a chord that arrive one after another
     int startAt = -1; // a first key came, and the pattern starts once the others at the same moment are in
     juce::Random random { 7 };
