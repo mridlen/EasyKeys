@@ -53,9 +53,9 @@ add_library(easykeys_core STATIC
     src/instruments/FmModule.cpp src/instruments/FmSounds.cpp src/instruments/DxVoice.cpp
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
     src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/SupersawModule.cpp src/instruments/BassLineModule.cpp src/instruments/MonoSynthModule.cpp src/instruments/VintagePolyModule.cpp src/instruments/FmMatrixModule.cpp src/instruments/GrandPolyModule.cpp src/instruments/MorphLeadModule.cpp src/instruments/HyperSynthModule.cpp src/instruments/PatchSynthModule.cpp src/instruments/PinSynthModule.cpp src/instruments/AtomicModule.cpp src/instruments/DuoSynthModule.cpp src/instruments/BinauralModule.cpp src/instruments/ChipModule.cpp src/instruments/ComputerChipModule.cpp src/instruments/Console8Module.cpp src/instruments/Console16Module.cpp src/instruments/PipeOrganModule.cpp src/instruments/Wavetables.cpp
-    src/instruments/PianoModule.cpp src/instruments/PluckedModule.cpp src/instruments/VoiceModule.cpp src/instruments/Speech.cpp
-    src/effects/Effects.cpp src/effects/Convolution.cpp src/effects/Arpeggiator.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp src/effects/TapeAndAmp.cpp src/effects/VocoderEffect.cpp
-    src/library/PatchLibrary.cpp src/library/PresetImport.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp src/library/SetLists.cpp src/library/SongPack.cpp src/library/SetPlayer.cpp
+    src/instruments/PianoModule.cpp src/instruments/Later.cpp src/instruments/MalletsModule.cpp src/instruments/ElectricPianoModule.cpp src/instruments/StringMachineModule.cpp src/instruments/PhaseModule.cpp src/instruments/GranularModule.cpp src/instruments/Recordings.cpp src/instruments/SpectralModule.cpp src/instruments/HybridModule.cpp src/instruments/BlocksModule.cpp src/instruments/PluckedModule.cpp src/instruments/VoiceModule.cpp src/instruments/Speech.cpp
+    src/effects/Effects.cpp src/effects/Convolution.cpp src/effects/Arpeggiator.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp src/effects/TapeAndAmp.cpp src/effects/VocoderEffect.cpp src/effects/Modulators.cpp src/effects/Grains.cpp src/effects/Looper.cpp
+    src/library/PatchLibrary.cpp src/library/Levels.cpp src/library/PresetImport.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp src/library/SetLists.cpp src/library/SongPack.cpp src/library/SetPlayer.cpp
     src/plugins/Bell.cpp src/plugins/PluginLink.cpp src/plugins/PluginWorker.cpp src/plugins/PluginList.cpp src/plugins/ClapFormat.cpp
     src/app/AudioHost.cpp src/app/ControlServer.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
@@ -186,11 +186,13 @@ endif()
 # ---- Tests: renders real audio offline, no sound card needed ----------------
 enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
-target_sources(easykeys_tests PRIVATE tests/Tests.cpp)
+set(TEST_FILES tests/Tests.cpp tests/TestInstruments.cpp tests/TestLaterInstruments.cpp tests/TestModels.cpp tests/TestImports.cpp tests/TestSounds.cpp tests/TestAlike.cpp
+    tests/TestEffects.cpp tests/TestSongs.cpp tests/TestPlugins.cpp tests/TestScreens.cpp)
+target_sources(easykeys_tests PRIVATE ${TEST_FILES})
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)
 if(MSVC)
-    # All the tests are in one long main(), whose locals outgrow Windows's usual 1 MB of stack
-    target_link_options(easykeys_tests PRIVATE /STACK:67108864)
+    # As much stack as the main thread has elsewhere: whole songs are locals here, and Windows gives 1 MB
+    target_link_options(easykeys_tests PRIVATE /STACK:8388608)
 endif()
 # A CLAP plugin of the tests' own, so that EasyKeys's CLAP host is tried on a real file
 add_library(easykeys_test_clap MODULE tests/TestClap.cpp)
@@ -198,7 +200,18 @@ target_link_libraries(easykeys_test_clap PRIVATE clap_headers)
 set_target_properties(easykeys_test_clap PROPERTIES PREFIX "" SUFFIX ".clap" CXX_VISIBILITY_PRESET hidden)
 add_dependencies(easykeys_tests easykeys_test_clap)
 target_compile_definitions(easykeys_tests PRIVATE EK_TEST_CLAP="$<TARGET_FILE:easykeys_test_clap>")
-add_test(NAME easykeys_tests COMMAND easykeys_tests)
+# Each section a test of its own, in its own process: ctest -R <name>, or --rerun-failed. Their names are read
+# from the files, again whenever one changes.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TEST_FILES})
+foreach(TEST_FILE IN LISTS TEST_FILES)
+    file(READ ${TEST_FILE} TEST_SOURCE)
+    string(REGEX MATCHALL "(EK_TEST|if \\(section) \\(\"[^\"]+\"\\)" TEST_SECTIONS "${TEST_SOURCE}")
+    foreach(TEST_SECTION IN LISTS TEST_SECTIONS)
+        string(REGEX REPLACE "^[^\"]+\"([^\"]+)\".*$" "\\1" TEST_SECTION "${TEST_SECTION}")
+        add_test(NAME "${TEST_SECTION}" COMMAND easykeys_tests "--only=${TEST_SECTION}")
+        set_tests_properties("${TEST_SECTION}" PROPERTIES TIMEOUT 1500)
+    endforeach()
+endforeach()
 if(EASYKEYS_PLUGIN)
     # Loads the built plugin as a DAW does. In a home folder of its own, so that it reads none of
     # the player's sounds or plugins (Windows keeps its own folders, which a build machine starts without).

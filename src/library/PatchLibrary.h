@@ -67,7 +67,12 @@ public:
     const juce::StringArray& instruments() const noexcept { return instrumentNames; }
     /** Which of these the menu puts it under: one of groups(). */
     juce::String groupOf (const juce::String& instrument) const;
-    static juce::StringArray groups() { return { "Chiptune synthesizers", "Guitars and basses", "Organs and keys", pluginCategory, "Samplers", "Synthesizers" }; } // by name
+    static juce::StringArray groups()
+    {
+        // By name. The synths are by how they make their sound: by mono and poly it would be few against many, as several play both ways
+        return { "Guitars and basses", "Mallets and bells", "Organs and keys", pluginCategory, "Samplers",
+                 "Synths: analog monos", "Synths: analog polys", "Synths: chiptune", "Synths: digital", "Synths: virtual analog", "Synths: voices" };
+    }
     bool isPlugin (const juce::String& instrument) const { return pluginNames.contains (instrument); }
     int indexOfPlugin (const juce::PluginDescription&) const; // its entry, -1 if it isn't there
     int defaultSound (const juce::String& instrument) const; // an index, or -1
@@ -137,6 +142,7 @@ public:
     void rescan();
 
 private:
+    bool open (int index, Chain&) const; // load() without the levelling
     juce::File fileFor (const juce::String& name, bool keysplit) const;
     juce::File presetFile (const juce::String& name, const juce::String& key) const;
     juce::Result write (const juce::String& name, bool keysplit, std::unique_ptr<juce::XmlElement>);

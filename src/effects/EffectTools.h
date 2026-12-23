@@ -28,6 +28,14 @@ struct MixGains
           wet (std::sin (mix * juce::MathConstants<float>::halfPi)) {}
 };
 
+/** Lengths that an effect can follow the song's tempo by, the first being off. */
+inline juce::StringArray noteNames() { return { "Off", "2 bars", "1 bar", "1/2", "1/4 dotted", "1/4", "1/4 triplet", "1/8 dotted", "1/8", "1/8 triplet", "1/16" }; }
+inline double noteBeats (int choice)
+{
+    static constexpr double beats[] { 0.0, 8.0, 4.0, 2.0, 1.5, 1.0, 2.0 / 3.0, 0.75, 0.5, 1.0 / 3.0, 0.25 };
+    return beats[(size_t) juce::jlimit (0, 10, choice)];
+}
+
 /** Delay line read at fractional positions. */
 class Line
 {
@@ -46,6 +54,14 @@ public:
         const auto i = (int) delay;
         const auto f = delay - (float) i;
         return at (i) + f * (at (i + 1) - at (i));
+    }
+    /** The same through four points, which keeps the highs while it moves. From one sample on. */
+    float smoothAt (float delay) const
+    {
+        const auto i = (int) delay;
+        const auto f = delay - (float) i;
+        const auto a = at (i - 1), b = at (i), c = at (i + 1), d = at (i + 2);
+        return b + 0.5f * f * (c - a + f * (2.0f * a - 5.0f * b + 4.0f * c - d + f * (3.0f * (b - c) + d - a)));
     }
 
 private:

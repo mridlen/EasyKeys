@@ -298,6 +298,22 @@ const std::vector<VocoderSound>& vocoderSounds()
         { "Organ Talk", { { "bands", 1.0f }, { "shape", 1.0f }, { "thick", 0.5f }, { "low", 0.3f }, { "smooth", 0.25f }, { "bright", 0.35f } } },
         { "Insect", { { "bands", 0.0f }, { "formant", 0.9f }, { "shape", 0.2f }, { "thick", 0.1f }, { "smooth", 0.05f }, { "bright", 0.9f } } },
         { "Low Machine", { { "bands", 0.0f }, { "formant", 0.35f }, { "low", 1.0f }, { "shape", 0.8f }, { "thick", 0.2f }, { "smooth", 0.2f }, { "volume", 0.6f } } },
+        { "Velvet Robot", { { "bands", 0.5f }, { "thick", 0.45f }, { "smooth", 0.4f }, { "low", 0.35f }, { "bright", 0.3f }, { "consonants", 0.4f }, { "release", 0.35f } } },
+        { "Sharp Tongue", { { "bands", 1.0f }, { "smooth", 0.0f }, { "consonants", 1.0f }, { "bright", 0.8f }, { "thick", 0.0f }, { "attack", 0.0f }, { "release", 0.1f } } },
+        { "Slow Ghost", { { "bands", 0.5f }, { "smooth", 1.0f }, { "attack", 0.8f }, { "release", 1.0f }, { "breath", 0.35f }, { "thick", 0.6f }, { "consonants", 0.1f } } },
+        { "Hollow Tube", { { "bands", 0.0f }, { "shape", 1.0f }, { "formant", 0.42f }, { "smooth", 0.3f }, { "thick", 0.0f }, { "consonants", 0.2f }, { "bright", 0.25f }, { "volume", 0.58f } } },
+        { "Cartoon Friend", { { "bands", 1.0f }, { "formant", 0.68f }, { "smooth", 0.1f }, { "thick", 0.35f }, { "consonants", 0.55f }, { "bright", 0.55f } } },
+        { "Stadium Speech", { { "bands", 1.0f }, { "thick", 1.0f }, { "low", 0.5f }, { "bright", 0.75f }, { "smooth", 0.3f }, { "release", 0.6f }, { "consonants", 0.6f } } },
+        { "Cassette Announcer", { { "bands", 0.0f }, { "low", 0.0f }, { "bright", 0.2f }, { "smooth", 0.2f }, { "shape", 0.5f }, { "breath", 0.1f }, { "consonants", 0.45f } } },
+        { "Half Whispered", { { "bands", 0.5f }, { "breath", 0.7f }, { "thick", 0.2f }, { "smooth", 0.25f }, { "consonants", 0.7f }, { "bright", 0.5f } } },
+        { "Bass Voice Box", { { "bands", 1.0f }, { "formant", 0.32f }, { "low", 0.7f }, { "thick", 0.15f }, { "smooth", 0.15f }, { "shape", 0.3f }, { "consonants", 0.4f } } },
+        { "String Speech", { { "bands", 1.0f }, { "thick", 0.7f }, { "smooth", 0.6f }, { "attack", 0.3f }, { "release", 0.5f }, { "bright", 0.6f }, { "consonants", 0.15f }, { "low", 0.2f } } },
+        { "Staccato Talker", { { "bands", 0.5f }, { "smooth", 0.0f }, { "attack", 0.0f }, { "release", 0.0f }, { "thick", 0.3f }, { "consonants", 0.8f }, { "shape", 0.6f } } },
+        { "Choir Of Machines", { { "bands", 0.0f }, { "thick", 1.0f }, { "shape", 0.7f }, { "formant", 0.46f }, { "attack", 0.35f }, { "release", 0.55f }, { "breath", 0.05f } } },
+        { "Submerged", { { "bands", 0.5f }, { "formant", 0.4f }, { "bright", 0.0f }, { "low", 0.9f }, { "smooth", 0.65f }, { "thick", 0.5f }, { "consonants", 0.0f } } },
+        { "Crystal Diction", { { "bands", 1.0f }, { "formant", 0.56f }, { "bright", 1.0f }, { "low", 0.0f }, { "smooth", 0.1f }, { "consonants", 0.9f }, { "breath", 0.08f } } },
+        { "Old Science Film", { { "bands", 0.0f }, { "shape", 0.4f }, { "smooth", 0.35f }, { "low", 0.3f }, { "bright", 0.4f }, { "thick", 0.15f }, { "breath", 0.25f }, { "consonants", 0.3f } } },
+        { "Duet With Myself", { { "bands", 1.0f }, { "thick", 0.55f }, { "smooth", 0.15f }, { "formant", 0.44f }, { "attack", 0.1f }, { "release", 0.3f }, { "consonants", 0.55f } } },
     };
     return sounds;
 }

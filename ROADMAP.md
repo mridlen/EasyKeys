@@ -19,9 +19,9 @@ PR #23 brought the synth and Ion and Micron import. Both of these need files tha
   user downloaded, `alesis_andromeda_g.syx`, is a mislabelled Roland JV/XP-series bank.
 - **A real Ion bank** to try the import on; so far only the Micron's 578 programs were. `alesis_ion_DivIssues(v2).syx`
   is a mislabelled Roland D-50 bank.
-- 32 of the Micron's 578 programs come out nearly silent. Most are single drum hits, four need an audio input and one
-  waits for the sliders. A few really are too quiet and need looking at: Cyber Washer, UFO Blastoff, Insane Dentist,
-  Fly-By and Bromide. The thirteen that peak above full scale with four-note chords are caught by the part's limiter.
+- 25 of the Micron's 578 programs come out nearly silent: single drum hits, four that need an audio input, one that waits for
+  the sliders, slow swells such as UFO Blastoff, and a few that are quiet by their own numbers (Cyber Washer has every
+  oscillator at nothing). The eighteen that peak above full scale with four-note chords are caught by the part's limiter.
 
 ### Listening, by someone with ears
 The instruments of PR #25 and of PR #27 were set by measured levels, pitches and spectra, not by ear. Listen through the
@@ -41,6 +41,8 @@ Amplifier, and say which sounds to change. For the Talking Synth, say which word
   instrument files (such as `.sid`, `.nsf`, `.vgm`, `.tfi`).
 
 ### Modelled instruments: what could follow
+- No recording that may be used was found of a steel-string acoustic, a fretless bass or slapped notes, so those are still by
+  published numbers. Hammer-ons, muted notes and squeaks weren't measured either.
 - The piano's strings and hammers are computed for each string alone; energy doesn't travel back from the soundboard
   into them, except as the sympathy control adds it.
 - The guitar can't yet be given a chord chart; it lays out the keys that are held. No slide guitar, and no capo.
@@ -59,12 +61,24 @@ and added again. Most likely the NaN fixed in PR #15; not seen since. If it happ
 sound file before touching it.
 
 ## Ideas mentioned, not scheduled
+- **Not wanted**: a drum machine. EasyKeys is not a DAW (the user, 2026-12-23).
+- **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
+  doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its
+  filter and bit-crushing distortions other than as a little drive, and routes past the twelfth.
 - The VST3 plugin: AU and CLAP too. JUCE makes an AU by itself, but it needs a Mac to try it on; CLAP needs another
   library. And a hand test of the VST3 in Reaper or Bitwig.
 - More impulse responses: OpenAIR has many more (CC BY 4.0: check each); Voxengo's forbid redistribution.
 
 ## Done
 
+- **PR #29**: eight new instruments, each with its ready-made sounds: the Modelled Mallets (52) and the Modelled Electric Piano (32),
+  measured on real ones; the String Machine (31); Phase Distortion, in the style of the Casio CZ, with import of its presets (tried on 128 sounds of two real cartridges)
+  (100); the Granular Synth (100); the Spectral Synth, in the ballpark of Absynth (102); the Hybrid Poly, in the style of the
+  Summit (101); and the Block Synth, in the style of Kurzweil's VAST (100). Seven effects: Flanger, Bit Crusher, Frequency
+  Shifter, Harmonizer, Shimmer Reverb, Granular Delay and Looper. The Modelled Guitar and Bass measured on real ones. The synthesizers menu
+  split by type. New sounds all near the same loudness. The tests in pieces, each a test of its own, that can be resumed.
+  At least 100 ready-made sounds for each synthesizer, and 50 for the simpler ones: a thousand new ones, all written here, and a
+  test that names any two that are too alike.
 - **PR #28**: the Modelled Piano measured on real ones: a grand, a stage grand and an upright to choose from, each partial as
   loud and as long as on the recordings; a soundboard and a pedal that no longer drown the strings; and a third of the
   work with the pedal down.

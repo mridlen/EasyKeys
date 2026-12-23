@@ -3,13 +3,13 @@
 A keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage.
 `SPEC.md` holds the full vision. This file covers what exists now, and `ROADMAP.md` what is planned.
 
-EasyKeys has thirty instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
+EasyKeys has thirty-eight instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
 keyboards, put up to ten effects on each, arrange them in songs with layouts and set lists, and connect every knob to
 your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 
-- [Instruments](#instruments): [synthesizers](#synthesizers), [chiptune synthesizers](#chiptune-synthesizers),
-  [guitars and basses](#guitars-and-basses), [organs and keys](#organs-and-keys), [samplers](#samplers),
-  [plugins](#plugins)
+- [Instruments](#instruments): [guitars and basses](#guitars-and-basses), [mallets and bells](#mallets-and-bells),
+  [organs and keys](#organs-and-keys), [samplers](#samplers), [plugins](#plugins), and synths: [analog monos](#synths-analog-monos), [analog polys](#synths-analog-polys),
+  [chiptune](#synths-chiptune), [digital](#synths-digital), [virtual analog](#synths-virtual-analog), [voices](#synths-voices)
 - [Effects](#effects)
 - [Playing](#playing), [keyboards and keysplits](#keyboards-and-keysplits), [songs and set lists](#songs-and-set-lists),
   [inputs, backing tracks and recording](#inputs-backing-tracks-and-recording), [sounds and presets](#sounds-and-presets),
@@ -21,101 +21,6 @@ your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 ## Instruments
 
 Grouped as in the menu above the list of sounds.
-
-### Synthesizers
-
-- **3-Osc Analog**, in the style of the Minimoog: three oscillators, a mixer that can growl, a ladder
-  filter that can sing by itself, and glide. It plays one note at a time like the original, four
-  detuned voices on one key, or chords with eight voices. Everything is on one page, laid out like the
-  original, with a line for each oscillator. *Loud ring* lets the filter sing as loud as the oscillators. Forty-four sounds
-- **Atomic Galaxy**, a deep virtual analog in the style of the Alesis Ion and Micron: three oscillators whose waves
-  bend from one shape into another, with sync, FM and ring; two filters out of twenty, from ladders to combs and
-  vowels, side by side or one into the other; three envelopes, two LFOs, sample and hold and a curve you draw, and
-  twelve routes from anything to nearly anything. It loads Ion and Micron presets
-- **Bass Line**, in the style of the classic acid bass machine: one saw or square through a squelchy
-  filter that sings. Hold a key and press the next to slide to it; strike hard to accent a note, and
-  accents in a row climb brighter. Thirty sounds of acid lines, basses and leads
-- **Binaural Poly**, in the style of the big binaural hybrids of the 2020s: every one of its ten voices is a pair, a
-  synth for the left ear and one for the right, each with its own oscillators, filter and loudness. The first oscillator
-  is a stack of seven, spread over both ears, and can blend one wave into the next; the second follows it, rings with it
-  or syncs to it. LFO 1 can be somewhere else in its turn for each ear, which makes sounds circle around you in
-  headphones. A drive, a high-pass and a filter that sings, two envelopes (one can go round and round), a matrix from
-  eight sources to eight places, unison, a ribbon and a chorus. Twenty-five sounds
-- **Duophonic Synth**, in the style of the two-note performance synths of the 1970s: hold two keys and each of its
-  two oscillators plays one. Sync, a ring modulator, sample and hold with a mixer of its own, a choice of the three
-  filters those synths had over the years, a high-pass, and two envelopes that the LFO can start. Twenty-five sounds
-- **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
-  45 sounds of its own. *Import Presets...* adds any `.syx` cartridge
-- **FM Matrix**, a modern FM synth: six operators of eight waves each, any of them changing any other or
-  itself through a grid you tap and drag, with ratios or fixed pitches, an envelope each, a filter, two LFOs, a
-  mod envelope, noise that can be heard or change any operator, and six routes from the wheel, touch, pressure or the
-  key to almost anything. Thirty-nine sounds
-  of keys, bells, basses, pads, leads and plucks
-- **Grand Poly**, in the style of the big late-70s two-layer polys: eight voices, each of two layers with
-  their own oscillator, high-pass and low-pass filters and envelopes. How hard a key is struck and how hard
-  it is pressed after brighten, swell, bend and shake each note; a ring modulator adds bells, and a ribbon
-  on the panel bends from wherever it is touched. Thirty-seven sounds of brass, strings, pads, leads, keys,
-  bells, basses and effects
-- **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
-  pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
-  cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
-  noise and ring modulation; two filters in a row, side by side or one for each oscillator, with ladders of one to
-  four poles and six kinds of saturation; envelopes whose sustain falls or rises, two more envelopes, three LFOs and
-  twelve free routes; unison of up to eight voices to a key; and its own drive, EQ, chorus, phaser or flanger, echo
-  and reverb. Forty-nine sounds of leads, pads, stabs, basses and movement
-- **Mono Synth**, in the style of the small early-80s monos: a saw, a pulse whose width can move, a sub
-  one or two octaves down and noise, into a four-pole filter. Its envelope can start again on every key,
-  or with every turn of the LFO for trills; glide can be only for joined notes. Thirty-seven sounds
-- **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
-  them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
-  knobs at once from the mod wheel, touch or pressure, and *Impulse* jumps any knobs you choose to other places for as
-  long as you like, at a press. Forty sounds of leads, basses, pads, brass, keys and effects
-- **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
-- **Patch Synth**, a semi-modular synth patched without cables: every input has a switch that picks what feeds
-  it, from any output there is. Three oscillators that can slow down to sweep the others, noise of three colours, a
-  ring modulator, sample and hold, a lag, a four-pole filter, two envelopes and a spring reverb; wired from the
-  start as a plain synth, and a page that says in words what goes where. Thirty-one sounds, many of them effects
-- **Pin Synth**, patched on a pin board: every source down the side, every destination across, and a pin with a
-  level wherever one goes into the other. Three oscillators (the third slows down to sweep the others), coloured
-  noise, a ring modulator, a filter that sings on its own, a trapezoid envelope that can repeat, a joystick and a
-  spring that can be fed back into the board. A Drone switch keeps it sounding when let go. Twenty-four sounds,
-  many of them drones and effects
-- **Supersaw**: three to nine saws or squares, each a little out of tune with the others and spread across
-  the stereo field, for trance leads, huge pads, stabs and plucks. A second oscillator, a sub and noise, a
-  filter with its own envelope, and an LFO that can follow the song's tempo for gates. Thirty-seven sounds
-- **Talking Synth**, a computer that talks and sings in the manner of the 1980s: type words, and rules turn their
-  spelling into the sounds of English, made by a pulse, noise and a row of resonances like those of a mouth. Each key
-  sings the next syllable and holds its vowel for as long as it is held; or it says a word, a phrase or everything,
-  at its own pace. A key of your choice can start the words again (off until you choose one, beside *Start over*). A word the rules get wrong can be spelled as it sounds, or given as its sounds in brackets: `[HH AH L OW]`.
-  Mouths from a child's to a giant's, a robot's flat voice or a natural one, breath, whisper, vibrato and glide, one
-  singer or a choir. The words are saved with the sound. English only. Twenty-one sounds
-- **Vintage Poly**, in the style of the late-70s five-voice classics: two oscillators with sync, noise and
-  a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
-  envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
-  Vintage knob lets the voices drift apart. Forty-four sounds of brass, pads, leads, keys and basses
-- **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
-  words. It plays its own synth, with fifteen sounds to start from, and offers to add a microphone if
-  the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
-  heard: the vocoder listens to muted inputs too. There is a **vocoder effect** as well, which gives your
-  words to any sound you put it on, in up to 40 bands
-- **Wavetable Synth**: two oscillators that sweep through twelve rows of waves, made for EasyKeys from
-  vowels, FM and more, and can be bent, synced or used to bend each other, with up to seven copies of
-  each. A filter that can form vowels, drive, and two LFOs, an envelope and the mod wheel to move it
-  all. Forty-three sounds, many of them talking growls
-
-### Chiptune synthesizers
-
-- Three **chiptune synthesizers**, each after the sound chip of an old machine. All three play *ornaments*: a few quick
-  notes that each key starts with before it stays on its own, or that go round while it is held, the way one voice
-  played whole chords in those games. Eighteen are ready made, one more is yours to draw, and they can follow the tempo:
-  - **8-Bit Computer**: three oscillators with seven waves, ring modulation and sync, an envelope each, pulse widths
-    that sweep, and the one gritty filter they share, as the early or the later chip had it. Twenty-three sounds
-  - **8-Bit Console**: two pulses, a triangle made of steps, and noise that can turn metallic. The second pulse can be
-    the first one's echo, and loudness can go in sixteen steps. Twenty-five sounds
-  - **16-Bit Console**: six voices of four-operator FM in eight arrangements, with the roughness of the chip's
-    converter, and square waves and noise from its little helper. Twenty-three sounds
-
-  They can play chords or one note, and the two 8-bit ones can share one chip's channels among the keys
 
 ### Guitars and basses
 
@@ -134,11 +39,22 @@ Grouped as in the menu above the list of sounds.
   mute, dead note, natural and pinch harmonics, slide, and strums down, up and muted; put them wherever they are out
   of the way of your keyboard or your split
 
+### Mallets and bells
+
+- **Modelled Mallets**: vibraphone, marimba, xylophone, glockenspiel, tubular bells, kalimba, steel pan and more, worked out
+  as you play. How long each overtone lasts and how loud it is were measured on real ones. Choose the mallet from soft yarn to hard
+  plastic, where it strikes, the tubes below the bars, the vibraphone's motor, how the bars are damped, and rolls for
+  as long as a key is held; turn one instrument gradually into another, or stretch its overtones into one nobody could
+  build. Fifty-two sounds
+
 ### Organs and keys
 
 - **Electric Clav**: a steel string for every key, struck by a hammer and heard by two pickups, with the
   four tone switches of the original, a mute, and the sound of the string coming off when you let go.
   Eighteen sounds, made for the wah and the phaser
+- **Modelled Electric Piano**: hammers on tines or reeds, or the plucked reeds of the smallest ones, heard by a pickup whose
+  place makes the bark when you dig in. The panel shows the tine swinging in front of it. Dampers and their noise, wear, a
+  suitcase's stereo tremolo and its amplifier. Measured on real ones. Thirty-two sounds
 - **Modelled Piano**, worked out as you play instead of recorded: felt hammers that harden the harder they strike, one
   to three strings for each key with the stiffness and the slow second decay of real ones, a soundboard and a case,
   dampers, and strings that ring along with each other. Choose a grand, a stage grand or an upright: how their partials
@@ -175,6 +91,132 @@ Grouped as in the menu above the list of sounds.
   own: when one crashes or hangs, EasyKeys plays on, an effect lets the sound through, and it can be restarted
   as it was
 
+### Synths: analog monos
+
+- **3-Osc Analog**, in the style of the Minimoog: three oscillators, a mixer that can growl, a ladder
+  filter that can sing by itself, and glide. It plays one note at a time like the original, four
+  detuned voices on one key, or chords with eight voices. Everything is on one page, laid out like the
+  original, with a line for each oscillator. *Loud ring* lets the filter sing as loud as the oscillators. A hundred sounds
+- **Bass Line**, in the style of the classic acid bass machine: one saw or square through a squelchy
+  filter that sings. Hold a key and press the next to slide to it; strike hard to accent a note, and
+  accents in a row climb brighter. Fifty-two sounds of acid lines, basses and leads
+- **Duophonic Synth**, in the style of the two-note performance synths of the 1970s: hold two keys and each of its
+  two oscillators plays one. Sync, a ring modulator, sample and hold with a mixer of its own, a choice of the three
+  filters those synths had over the years, a high-pass, and two envelopes that the LFO can start. A hundred sounds
+- **Mono Synth**, in the style of the small early-80s monos: a saw, a pulse whose width can move, a sub
+  one or two octaves down and noise, into a four-pole filter. Its envelope can start again on every key,
+  or with every turn of the LFO for trills; glide can be only for joined notes. Fifty-five sounds
+- **Patch Synth**, a semi-modular synth patched without cables: every input has a switch that picks what feeds
+  it, from any output there is. Three oscillators that can slow down to sweep the others, noise of three colours, a
+  ring modulator, sample and hold, a lag, a four-pole filter, two envelopes and a spring reverb; wired from the
+  start as a plain synth, and a page that says in words what goes where. A hundred sounds, many of them effects
+- **Pin Synth**, patched on a pin board: every source down the side, every destination across, and a pin with a
+  level wherever one goes into the other. Three oscillators (the third slows down to sweep the others), coloured
+  noise, a ring modulator, a filter that sings on its own, a trapezoid envelope that can repeat, a joystick and a
+  spring that can be fed back into the board. A Drone switch keeps it sounding when let go. A hundred sounds,
+  many of them drones and effects
+
+### Synths: analog polys
+
+- **Binaural Poly**, in the style of the big binaural hybrids of the 2020s: every one of its ten voices is a pair, a
+  synth for the left ear and one for the right, each with its own oscillators, filter and loudness. The first oscillator
+  is a stack of seven, spread over both ears, and can blend one wave into the next; the second follows it, rings with it
+  or syncs to it. LFO 1 can be somewhere else in its turn for each ear, which makes sounds circle around you in
+  headphones. A drive, a high-pass and a filter that sings, two envelopes (one can go round and round), a matrix from
+  eight sources to eight places, unison, a ribbon and a chorus. A hundred sounds
+- **Grand Poly**, in the style of the big late-70s two-layer polys: eight voices, each of two layers with
+  their own oscillator, high-pass and low-pass filters and envelopes. How hard a key is struck and how hard
+  it is pressed after brighten, swell, bend and shake each note; a ring modulator adds bells, and a ribbon
+  on the panel bends from wherever it is touched. A hundred sounds of brass, strings, pads, leads, keys,
+  bells, basses and effects
+- **Hybrid Poly**, in the style of the Novation Summit: three oscillators of plain waves or rows of waves that can bend
+  each other, all the way round; two filters in one, side by side or in a row, with a knob that moves them apart; drive before
+  and distortion after; two shapes that can go round and round; four slow waves; sixteen routes, each of two sources
+  multiplied; and two *Animate* buttons that change the sound while they are on. A hundred and one sounds
+- **OB Analog**, a 32-voice analog polysynth built on a fork of the OB-Xf engine, with 621 factory sounds
+- **Vintage Poly**, in the style of the late-70s five-voice classics: two oscillators with sync, noise and
+  a four-pole filter in each of five or ten voices, or all five in unison. Poly mod lets the filter
+  envelope and oscillator B bend A, sweep its pulse or move the filter, for sync sweeps and bells, and a
+  Vintage knob lets the voices drift apart. A hundred sounds of brass, pads, leads, keys and basses
+
+- **String Machine**, in the style of the Solina: every key at once from divided-down saws, in six registers, with one slow
+  swell and the three-phase ensemble that makes it; a phaser, a plucked sound and a filter as some of its rivals had. Thirty-one sounds
+
+### Synths: chiptune
+
+- Three **chiptune synthesizers**, each after the sound chip of an old machine. All three play *ornaments*: a few quick
+  notes that each key starts with before it stays on its own, or that go round while it is held, the way one voice
+  played whole chords in those games. Eighteen are ready made, one more is yours to draw, and they can follow the tempo:
+  - **8-Bit Computer**: three oscillators with seven waves, ring modulation and sync, an envelope each, pulse widths
+    that sweep, and the one gritty filter they share, as the early or the later chip had it. Fifty sounds
+  - **8-Bit Console**: two pulses, a triangle made of steps, and noise that can turn metallic. The second pulse can be
+    the first one's echo, and loudness can go in sixteen steps. Fifty sounds
+  - **16-Bit Console**: six voices of four-operator FM in eight arrangements, with the roughness of the chip's
+    converter, and square waves and noise from its little helper. Fifty-one sounds
+
+  They can play chords or one note, and the two 8-bit ones can share one chip's channels among the keys
+
+### Synths: digital
+
+- **FM Digital**, a six-operator FM synth in the style of the DX7, built on Dexed's engine, with
+  100 sounds of its own. *Import Presets...* adds any `.syx` cartridge
+- **FM Matrix**, a modern FM synth: six operators of eight waves each, any of them changing any other or
+  itself through a grid you tap and drag, with ratios or fixed pitches, an envelope each, a filter, two LFOs, a
+  mod envelope, noise that can be heard or change any operator, and six routes from the wheel, touch, pressure or the
+  key to almost anything. A hundred sounds
+  of keys, bells, basses, pads, leads and plucks
+- **Granular Synth**: clouds of up to dozens of grains a moment, cut from a recording of your own (*Choose a recording...*) or from one
+  of sixteen that EasyKeys makes itself. Where in the recording, how long, how many, how scattered, backwards, in which octaves; a freeze; and
+  keys that play the pitch, the place in the recording, or both. A hundred sounds
+- **Phase Distortion**, in the style of the Casio CZ: two lines of eight waves bent from a sine, ring and noise modulation, and
+  six envelopes of eight steps. It loads CZ presets. A hundred sounds
+- **Spectral Synth**: each note a sum of up to 64 partials that drift from one spectrum to another through four, out of
+  twenty-five or one that you draw; stretched, shifted, combed, and filtered one by one. An envelope of up to eight
+  points can go round and follow the tempo; a second oscillator adds or rings; and a pipe, a swarm or echoes wait
+  at the end. A hundred and two sounds
+- **Wavetable Synth**: two oscillators that sweep through twelve rows of waves, made for EasyKeys from
+  vowels, FM and more, and can be bent, synced or used to bend each other, with up to seven copies of
+  each. A filter that can form vowels, drive, and two LFOs, an envelope and the mod wheel to move it
+  all. A hundred sounds, many of them talking growls
+
+### Synths: virtual analog
+
+- **Atomic Galaxy**, a deep virtual analog in the style of the Alesis Ion and Micron: three oscillators whose waves
+  bend from one shape into another, with sync, FM and ring; two filters out of twenty, from ladders to combs and
+  vowels, side by side or one into the other; three envelopes, two LFOs, sample and hold and a curve you draw, and
+  twelve routes from anything to nearly anything. It loads Ion and Micron presets. A hundred sounds
+- **Block Synth**, in the style of the virtual analog side of the Kurzweils: three layers, each with a wiring you pick out of twelve and five
+  blocks you fill: waves, filters, shapers, ways to join two. A layer can go through the next one. *Sums* join two controls into
+  one, such as one that is caught each time another rises. A picture shows what each block does. A hundred sounds
+- **Hyper Synth**, the virtual analog of trance and dance music: two oscillators that can each be a classic saw or
+  pulse, a HyperSaw of up to nine saws, a sweep through a wavetable or a pulse made of one, singing grains of one, a
+  cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
+  noise and ring modulation; two filters in a row, side by side or one for each oscillator, with ladders of one to
+  four poles and six kinds of saturation; envelopes whose sustain falls or rises, two more envelopes, three LFOs and
+  twelve free routes; unison of up to eight voices to a key; and its own drive, EQ, chorus, phaser or flanger, echo
+  and reverb. A hundred sounds of leads, pads, stabs, basses and movement
+- **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
+  them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
+  knobs at once from the mod wheel, touch or pressure, and *Impulse* jumps any knobs you choose to other places for as
+  long as you like, at a press. A hundred sounds of leads, basses, pads, brass, keys and effects
+- **Supersaw**: three to nine saws or squares, each a little out of tune with the others and spread across
+  the stereo field, for trance leads, huge pads, stabs and plucks. A second oscillator, a sub and noise, a
+  filter with its own envelope, and an LFO that can follow the song's tempo for gates. A hundred sounds
+
+### Synths: voices
+
+- **Talking Synth**, a computer that talks and sings in the manner of the 1980s: type words, and rules turn their
+  spelling into the sounds of English, made by a pulse, noise and a row of resonances like those of a mouth. Each key
+  sings the next syllable and holds its vowel for as long as it is held; or it says a word, a phrase or everything,
+  at its own pace. A key of your choice can start the words again (off until you choose one, beside *Start over*). A word the rules get wrong can be spelled as it sounds, or given as its sounds in brackets: `[HH AH L OW]`.
+  Mouths from a child's to a giant's, a robot's flat voice or a natural one, breath, whisper, vibrato and glide, one
+  singer or a choir. The words are saved with the sound. English only. Thirty-four sounds
+- **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your
+  words. It plays its own synth, with thirty-one sounds to start from, and offers to add a microphone if
+  the song has none. That microphone starts muted in the song mixer, so that only the vocoder is
+  heard: the vocoder listens to muted inputs too. There is a **vocoder effect** as well, which gives your
+  words to any sound you put it on, in up to 40 bands
+
 ## Effects
 
 Up to ten in each sound, in any order, and more than one of a kind if you like. Right-click one, or hold a finger on it,
@@ -184,6 +226,7 @@ are effects go in the same row.
 - **Amplifier**: six amplifiers (clean, tweed, British, lead, bass and acoustic) with gain, tone controls, presence, a
   power stage that sags, and a gate; then a loudspeaker cabinet out of six, or none, and where the microphone stands. For
   the guitars and basses, and for anything else. Thirteen presets
+- **Bit Crusher**: fewer bits and fewer samples a second, as in old samplers and games
 - **Chorus**, with a depth, a width and an ensemble
 - **Compressor**
 - **Convolution Reverb**: it plays spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a
@@ -193,13 +236,21 @@ are effects go in the same row.
 - **Delay**, which can follow the tempo in note values from its *Tempo* menu
 - **Distortion**, with six models: tube, overdrive, fuzz, soft and hard clipping and foldback
 - **EQ**
+- **Flanger**: a comb that sweeps, like two tape machines, by itself or in time
+- **Frequency Shifter**: moves every overtone by the same amount, or rings the sound with a tone
+- **Granular Delay**: echoes broken into grains, scattered, turned around and moved to other octaves
+- **Harmonizer**: two more voices at other pitches
 - **Limiter**: every new part ends with one, switched on, that catches sudden loud peaks (a ceiling of -1 dB; under it
   nothing changes); effects you add go in before it. It adds no delay unless you switch on *Look ahead*, which turns peaks
   down more smoothly for 1 ms of delay. Songs and sounds saved before it came keep their effects as they were
+- **Looper**: records what you play, goes round with it and adds more on top, with one press or footswitch to record, play and
+  add, and another to stop and clear. Loops of up to a minute, as long as you played or to the next whole beat or bar,
+  forwards or backwards, and older layers can fade. A loop isn't saved with the song
 - **Phaser**
 - **Reverb**: a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width, modulation, early
   reflections, ducking and a pre-delay that can follow the tempo
 - **Rotary speaker**
+- **Shimmer Reverb**: a great space whose echoes climb by an octave, or a fifth, with a freeze
 - **Tape**: what recording to tape does to a sound. It remembers what came before, as magnetism does, so that loud
   passages round off and thicken; with bias, five speeds from cassette to 30 ips with their own low bump and highs, wow,
   flutter, wear, and hiss (off until you want it). Nine presets, from gentle glue to a worn-out cassette
@@ -349,6 +400,7 @@ needed afterwards. To take a bank away, delete its file there.
 
 | Made for | Plays on | Files |
 |---|---|---|
+| Casio CZ-101, 1000, 3000, 5000, 1 | Phase Distortion | `.syx`, `.mid` |
 | Clavia Nord Lead 2, 2X | Morph Lead | `.syx`, `.mid` |
 | Clavia Nord Lead 3 | Morph Lead | `.syx`, `.mid` |
 | Clavia Nord Lead 4 | Morph Lead | `.nl4s`, `.nl4sbundle` |
@@ -471,8 +523,15 @@ The build tree is kept outside this folder so that Dropbox doesn't sync it.
 Tests render audio offline and play every factory sound:
 
     ~/.cache/easykeys/build/easykeys_tests_artefacts/Release/easykeys_tests
+    .../easykeys_tests --resume                  # goes on where a run stopped or failed, if nothing was built since
+    .../easykeys_tests --jobs=2                  # two sections at a time
+    .../easykeys_tests --section="hyper synth"   # those with that in their name; --list-sections names them all
     .../easykeys_tests --snapshot=some/folder    # PNG of every panel
-    .../easykeys_tests --vst3=path/to/EasyKeys.vst3   # loads the plugin as a DAW does (ctest runs both)
+    .../easykeys_tests --vst3=path/to/EasyKeys.vst3   # loads the plugin as a DAW does
+
+They are in sections, by subject in `tests/Test*.cpp`, and each runs in a process of its own: one that crashes or runs out of
+memory doesn't take the others with it. `ctest` has every section as a test, and the plugin's, so `ctest -R` and
+`ctest --rerun-failed` work too. A new one is an `EK_TEST ("name")` in any of those files.
 
 Every push is built and tested on Linux, macOS and Windows by GitHub Actions. When all three pass
 on `main`, the programs are published as a [release](https://github.com/mridlen/EasyKeys/releases/latest),

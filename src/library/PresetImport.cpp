@@ -3,6 +3,7 @@
 #include "PatchLibrary.h"
 #include "Synth1Legacy.h"
 #include "../instruments/DxVoice.h"
+#include "../instruments/Later.h"
 
 #include <optional>
 
@@ -11,7 +12,7 @@ namespace ek::preset
 
 namespace
 {
-constexpr size_t prophetSize = 128, nordSize = 66, nord3Size = 200, virusSize = 256, virusTiSize = 512, synth1Values = 99, synth1Size = 2 * synth1Values;
+constexpr size_t prophetSize = 128, czSize = 128, nordSize = 66, nord3Size = 200, virusSize = 256, virusTiSize = 512, synth1Values = 99, synth1Size = 2 * synth1Values;
 constexpr int mostSounds = 20000;          // in one file
 constexpr juce::int64 mostInZip = 64 << 20; // once unpacked
 constexpr const char* packedAs = "EasyKeys bank 1";
@@ -70,6 +71,31 @@ std::vector<Sound> readProphet (const juce::MemoryBlock& file)
         if (name.isEmpty()) name = isProgram ? "Program " + juce::String (m[3] + 1) + "-" + twoDigits (m[4] + 1) : "Program";
         sounds.push_back ({ name, juce::MemoryBlock (v.data(), v.size()) });
     }
+    return sounds;
+}
+
+std::vector<Sound> readCz (const juce::String& fileName, const juce::MemoryBlock& file)
+{
+    // Casio, 0, 0, 7 and the channel, what is said (10, 20 and their like, or 30 for an answer), which one; then each value
+    // as two halves, the lower first. Only a CZ-1 says what its sounds are called.
+    std::vector<Sound> sounds;
+    for (const auto& [m, size] : messagesIn (file))
+    {
+        if (size < 5 + 2 * czSize || m[0] != 0x44 || (m[3] & 0x70) != 0x70) continue;
+        const auto header = m[4] == 0x30 ? (size_t) 5 : (size_t) 6;
+        if (size < header + 2 * czSize) continue;
+        const auto at = [&, p = m + header] (size_t i) { return (juce::uint8) ((p[2 * i] & 15) | (p[2 * i + 1] & 15) << 4); };
+        std::array<juce::uint8, czSize> v {};
+        for (size_t i = 0; i < v.size(); ++i) v[i] = at (i);
+        juce::String name;
+        if (size >= header + 2 * (czSize + 16)) for (size_t i = 0; i < 16; ++i) if (const auto c = at (czSize + i); c >= 32 && c < 127) name << juce::String::charToString ((juce::juce_wchar) c);
+        name = name.trim();
+        if (name.isEmpty()) name = header == 6 && m[5] < 0x60 ? "Sound " + twoDigits ((m[5] & 15) + 1) : juce::String();
+        sounds.push_back ({ name, juce::MemoryBlock (v.data(), v.size()) });
+    }
+    // One to a file is how most are kept: then the file has its name
+    if (sounds.size() == 1 && (sounds[0].name.isEmpty() || sounds[0].name.startsWith ("Sound "))) sounds[0].name = fileName;
+    for (size_t i = 0; i < sounds.size(); ++i) if (sounds[i].name.isEmpty()) sounds[i].name = "Sound " + twoDigits ((int) i + 1);
     return sounds;
 }
 
@@ -1639,6 +1665,21 @@ Module::Settings micronSettings (Bytes v)
                              { id[f][5], percent (664 + 8 * f) }, { id[f][6], within ((float) whole (704 + 8 * f), -100.0f, 100.0f) } });
     }
 
+    // Our six-pole band and hollow comb get quieter as they resonate, by 15 dB, and theirs don't: 578 programs say so.
+    // What goes through one is brought up by the volume, and what goes another way brought down by as much
+    float quieter[] { 0.0f, 0.0f };
+    for (int f = 0; f < 2; ++f)
+        if (const auto type = bits (608 + 8 * f, 5); whole (664 + 8 * f) > 0 && (type == A::band6 || type == A::comb2))
+            quieter[f] = 12.0f * juce::jmax (0.0f, 2.0f * percent (536 + 8 * f) - 1.0f);
+    if (const auto most = juce::jmax (quieter[0], quieter[1]); most > 0.0f)
+        for (auto& [id, value] : s)
+        {
+            if (std::strcmp (id, "volume") == 0) value = juce::jmin (12.0f, value + most);
+            if (std::strcmp (id, "out1") == 0)   value *= juce::Decibels::decibelsToGain (quieter[0] - most);
+            if (std::strcmp (id, "out2") == 0)   value *= juce::Decibels::decibelsToGain (quieter[1] - most);
+            if (std::strcmp (id, "preOut") == 0) value *= juce::Decibels::decibelsToGain (-most);
+        }
+
     static const char* const envIds[][13] {
         { "attack1", "decay1", "fade1", "sustain1", "release1", "touch1", "attackShape1", "decayShape1", "releaseShape1", "loop1", "legato1", "runs1", "pedal1" },
         { "attack2", "decay2", "fade2", "sustain2", "release2", "touch2", "attackShape2", "decayShape2", "releaseShape2", "loop2", "legato2", "runs2", "pedal2" },
@@ -2140,6 +2181,7 @@ const std::vector<Format>& formats()
         { Kind::micron,   "micron",   PatchLibrary::atomicName,  "Alesis Ion, Micron",         "*.syx;*.mid" },
         { Kind::prophet5, "prophet5", PatchLibrary::polyName,    "Prophet-5 and 10, Rev4",     "*.syx;*.mid" },
         { Kind::dx7,      "dx7",      PatchLibrary::fmName,      "DX7",                        "*.syx;*.mid" },
+        { Kind::cz,       "cz",       "Phase Distortion",        "Casio CZ",                   "*.syx;*.mid" },
         { Kind::obxf,     "obxf",     "OB Analog",               "OB-Xf",                      "*.fxp" },
     };
     return all;
@@ -2163,6 +2205,7 @@ std::vector<Bank> read (Kind kind, const juce::String& fileName, const juce::Mem
     switch (kind)
     {
         case Kind::prophet5: sounds = readProphet (data); break;
+        case Kind::cz:       sounds = readCz (name, data); break;
         case Kind::nordLead: sounds = readNord (data); break;
         case Kind::nordLead3: sounds = readNord3 (data); break;
         case Kind::voyager:  sounds = readVoyager (data); break;
@@ -2198,6 +2241,7 @@ Module::Settings settingsOf (Kind kind, const juce::MemoryBlock& data)
     const auto* b = static_cast<Bytes> (data.getData());
     switch (kind)
     {
+        case Kind::cz:       return data.getSize() == czSize ? phaseSettingsFromCz (b) : Module::Settings();
         case Kind::prophet5: return data.getSize() == prophetSize ? prophetSettings (b) : Module::Settings();
         case Kind::nordLead: return data.getSize() == nordSize ? nordSettings (b) : Module::Settings();
         case Kind::nordLead3: return data.getSize() == nord3Size ? nord3Settings (b) : Module::Settings();

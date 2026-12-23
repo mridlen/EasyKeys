@@ -107,7 +107,7 @@ public:
     virtual juce::String status() const { return {}; }
 
     /** What would put that right, where one press can do it. */
-    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin, chooseImpulse };
+    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin, chooseImpulse, chooseRecording };
     virtual Remedy remedy() const { return Remedy::none; }
 
     /** Whether it makes sound, or is about to, without a key being held. Audio thread. */
