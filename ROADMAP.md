@@ -66,6 +66,26 @@ The common start of the names keeps them together in the alphabetical menu; *Chi
 chiptune*. The electric piano goes under *Organs and keys*, and the mallets need a group (*Mallets and bells*).
 *Import Presets...* is in the synthesizers' group today and needs a place of its own, at the menu's end.
 
+### At least 100 ready-made sounds for each synthesizer
+Asked for 2026-12-23: 100 or more each, and fewer are fine for the simpler ones, like the Bass Line. Counted that day:
+
+| Goal | Sounds now |
+|---|---|
+| 100 | 3-Osc Analog 50, Hyper Synth 49, FM Digital 45, Vintage Poly 44, Wavetable Synth 43, Morph Lead 40, FM Matrix 39, Grand Poly 37, Supersaw 37, Patch Synth 31, Atomic Galaxy 30, Binaural Poly 25, Duophonic Synth 25, Pin Synth 24 |
+| 50 to 60 (proposed) | Mono Synth 37, Bass Line 30, 8-Bit Console 25, 8-Bit Computer 23, 16-Bit Console 23 |
+| 30 to 40 (proposed) | Talking Synth 21, Vocoder 15 |
+| Reached | OB Analog 621 |
+
+That is about 880 new sounds for the first row and 140 to 200 for the others. New synthesizers come with their full number.
+- **All our own**: none is copied or converted from somebody's bank, the user's imported ones included.
+- **Different from each other**: a hundred that a player would tell apart, not ten with a knob moved. Spread them over basses, leads,
+  pads, keys, plucks, brass, strings, bells, movement and effects, as suits each synth, and use what only that synth has. Have the
+  wheel, touch and pressure do something. A test compares the settings and the spectra, and names any two too alike.
+- **Checked as now**: each plays, isn't too quiet or too loud, stays finite and stops when let go; and all are near the
+  same loudness, so that going through them is no surprise.
+- **Heard**: one synth or two at a time, so that the user can listen and say which to change before the next.
+- The sounds there are now keep their names and settings, as songs and layouts use them. Bring the counts in the README up to date.
+
 ### A hybrid poly in the style of the Novation Summit
 Sixteen voices in two parts, layered, split or dual. In each voice: three oscillators of plain waves or wavetables (rows of five
 waves), FM from each oscillator to the next (3 to 1 as well) and from noise to the first, a ring modulator and noise; drive
