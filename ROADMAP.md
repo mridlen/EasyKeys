@@ -30,7 +30,8 @@ Asked 2026-12-23: two instruments, made the way the Modelled Piano, Guitar, Bass
   how a note starts and stops, breath and noise), and the model is set by those numbers. The scripts in `tools/piano`,
   `tools/pluck` and `tools/mallets` are the starting point; new ones go beside them.
 - Only recordings whose licence allows it are measured, and each is credited in `CREDITS.md` and in the app. First to
-  look at, licences and contents to be checked: VCSL (the piano's source too) and VSCO 2 Community Edition.
+  look at: VCSL (the piano's source too) and VSCO 2 Community Edition (CC0, the recorded Strings' source); which
+  brass and woodwinds they have is to be checked.
 - Processor time and memory are measured early, and each instrument gets its own ready-made sounds and tests.
 
 What is new here is that these notes are held by breath, not struck and left to ring. Loudness and brightness must follow
@@ -40,6 +41,20 @@ should slur.
   the brassy edge when played loud, mutes, falls and growls; one player or a section.
 - **Modelled Woodwinds**: an air jet (flute, piccolo, recorder, pan pipes), a single reed (clarinet, saxophones) and a
   double reed (oboe, English horn, bassoon); breath and key noise, vibrato, overblowing and growl.
+
+### Modelled Strings
+Asked 2026-12-23: bowed strings as a serious stand-in for real ones, made the same way as Modelled Brass and Woodwinds
+(above): no recordings in the app, set by measurements of real ones. It is neither the String Machine, which is a Solina-style
+synthesizer, nor the recorded Strings, which stay.
+- Violin, viola, cello and double bass, each with the resonances of its own body; a solo player, or a section of
+  players who differ a little in pitch, timing and vibrato, as real ones do.
+- The bow is what makes it: its speed, its pressure and its place on the string, followed all through the note from the
+  same controls as the breath, with bow noise and a scratch when pressed too hard.
+- Ways of playing: long bows, slurs and slides, short and bounced bows, tremolo, plucked, harmonics, near the bridge or
+  over the fingerboard, and mutes. The Modelled Guitar and Bass's strings (`src/instruments/PluckedModule.cpp`) may serve for the plucking.
+- To measure first: VSCO 2 Community Edition, which the recorded Strings come from (CC0; violins, violas, cellos and a
+  double bass). Solo players and single strokes to be looked for.
+- A section costs a string for every player and note: measure the processor time early.
 
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
