@@ -12,6 +12,73 @@ How work goes in:
 
 ## Next
 
+### Modelled Guitar and Bass measured on real ones
+As PR #28 did for the piano: measure how loud each partial is and how it dies on recordings, then set the model by it,
+with a table of numbers in the app and no recording. The scripts in `tools/piano` are the starting point. Besides the
+partials, compare what the piano didn't have: the pluck's noise, where along the string it is plucked, soft against hard,
+muted and staccato notes, hammer-ons, the sound of letting go, and squeaks. Recordings to measure, each CC0 by the
+licence file in its own repository (checked 2026-12-23); credit those that are used:
+- **Electric guitar**: Karoryfer's [Emilyguitar](https://github.com/sfzinstruments/karoryfer.emilyguitar) first, as it was
+  recorded direct, without an amplifier (four strengths, three takes, releases, noises); then
+  [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), a Gretsch and a
+  Hofner (staccato, hammer-ons, releases).
+- **Semi-hollow**: [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar), an archtop heard by its pickup
+  and by a microphone at once, which could show what the body adds.
+- **Nylon**: FreePats' [Spanish classical guitar](https://github.com/freepats/spanish-classical-guitar), one strength only, and
+  filtered against noise by its makers, so its top end isn't to be trusted.
+- **Electric bass**: [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass), a Jazz Bass with roundwounds
+  recorded direct (four strengths, staccato, releases); [Pastabass](https://github.com/sfzinstruments/karoryfer.pastabass)
+  for fingers against a pick and flat strings against round; and
+  [Black And Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses), two five-strings.
+- **Upright bass**: the plucked notes of [Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass).
+- **Still to find**: a steel-string acoustic, a fretless bass, and slapped notes. The Ovation guitar at sfzinstruments has
+  no licence, so it can't be used.
+
+### The synthesizers menu, split up
+Nineteen instruments are in *Synthesizers*, and the three below make twenty-two. Mono against poly was the first
+thought, but it is about six against sixteen, and several play both ways. Proposed instead, by how they make their sound
+(to be agreed with the user before it is built):
+
+| Group | Instruments |
+|---|---|
+| Synths: analog monos | 3-Osc Analog, Bass Line, Duophonic Synth, Mono Synth, Patch Synth, Pin Synth |
+| Synths: analog polys | Binaural Poly, Grand Poly, OB Analog, Vintage Poly, and the Summit-style synth |
+| Synths: digital | FM Digital, FM Matrix, Wavetable Synth, and the additive synth |
+| Synths: virtual analog | Atomic Galaxy, Hyper Synth, Morph Lead, Supersaw, and the VAST-style synth |
+| Synths: voices | Talking Synth, Vocoder |
+
+The common start of the names keeps them together in the alphabetical menu; *Chiptune synthesizers* becomes *Synths:
+chiptune*. *Import Presets...* is in the synthesizers' group today and needs a place of its own, at the menu's end.
+
+### A hybrid poly in the style of the Novation Summit
+Sixteen voices in two parts, layered, split or dual. In each voice: three oscillators of plain waves or wavetables (rows of five
+waves), FM from each oscillator to the next (3 to 1 as well) and from noise to the first, a ring modulator and noise; drive
+before a 12 or 24 dB filter and distortion after it, or two 12 dB filters in series or side by side with a knob that moves them
+apart; a loudness envelope and two others that can loop; two LFOs, and two more for all voices; sixteen routes with two
+sources each; two *Animate* buttons that change the sound while they are held; and chorus, delay and reverb.
+- Decide first how it differs from the Binaural Poly and Hyper Synth, so that it isn't a third of the same.
+- Its two parts could be EasyKeys' own layers and splits, as with the Super Gemini.
+- Importing Summit and Peak patches wasn't asked for. No published description of their files was found; it would need
+  real banks and working out.
+
+### A building-block synth in the style of Kurzweil's VAST
+Its virtual analog side only: no samples and **no preset import** (the user's choice, as its programs lean on its sample
+memory). Each layer picks an algorithm, a drawing of how its blocks are wired, and then what each block does: oscillators
+that bend smoothly from one wave to another, hard sync, filters, shapers, wrapping, mixers, ring modulation and gain. Layers
+can go through one another's blocks (cascade). Envelopes, LFOs and small sums of two controls (its "FUNs") move anything.
+- What sets it apart from the Patch and Pin Synths is the algorithms: pick a shape, then fill it, with nothing to patch.
+- Ours needs far fewer layers than the original's 32: a few, with the cost in processor and memory measured.
+
+### An additive synth, with the evolving side of Absynth
+Only the Tonewheel Organ and the Pipe Organ are additive so far. Absynth itself is mostly not: it is semi-modular, with
+subtractive, FM, wavetable and granular channels, though its waves can be drawn as harmonics. So this one is meant to be both:
+- **Additive at heart**: each voice a sum of partials, drawn as bars, with loudness, decay, stretch and detune over the
+  whole row; a filter that works on the partials themselves; and a slow morph between several spectra. Perhaps later, a
+  spectrum taken from a recording.
+- **From Absynth**: three channels, each with an oscillator, a filter or shaper and a ring modulator or frequency shifter;
+  long envelopes of many points that can loop and follow the tempo, drawn by hand; and strange, moving effects at the end.
+- Partials cost processor time: measure early, and drop those too high or too quiet to hear.
+
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
 - **Andromeda import** (messages that start `F0 00 00 0E 1D`, 2350 bytes for each program). Alesis's "A6 MIDI Sysex
@@ -59,6 +126,18 @@ and added again. Most likely the NaN fixed in PR #15; not seen since. If it happ
 sound file before touching it.
 
 ## Ideas mentioned, not scheduled
+- **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
+  doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its
+  filter and bit-crushing distortions other than as a little drive, and routes past the twelfth.
+- **Suggested 2026-12-23, for the user to pick from.** Instruments:
+  - Modelled Electric Piano, with tines or reeds, measured on recordings as the piano was. The Sampler has one Rhodes only.
+  - Modelled mallets and percussion: vibraphone, marimba, kalimba, bells, steel pan.
+  - Drum Machine, in the style of the 808 and 909, with its patterns in the arpeggiator's grid.
+  - String Machine, in the style of the Solina: every key at once through its ensemble. Small and cheap to run.
+  - Phase distortion, in the style of the Casio CZ, with import if its file format is documented well enough.
+  - Granular synth that plays clouds from the player's own recordings.
+- Effects suggested the same day: a looper; a flanger; a frequency shifter and ring modulator; a pitch shifter and
+  harmonizer; a shimmer reverb, with freeze; a bit crusher; and a granular delay.
 - The VST3 plugin: AU and CLAP too. JUCE makes an AU by itself, but it needs a Mac to try it on; CLAP needs another
   library. And a hand test of the VST3 in Reaper or Bitwig.
 - More impulse responses: OpenAIR has many more (CC BY 4.0: check each); Voxengo's forbid redistribution.
