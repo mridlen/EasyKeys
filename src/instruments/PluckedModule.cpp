@@ -456,7 +456,8 @@ void PluckedModule::strumNow (bool up, bool muted, float velocity)
             if (! wanted[(size_t) (k % 12)]) ++kinds;
             wanted[(size_t) (k % 12)] = true;
         }
-    std::array<int, numStrings> frets; frets.fill (-1);
+    constexpr auto unplayed = -1000;
+    std::array<int, numStrings> frets; frets.fill (unplayed);
     if (count == 0)
     {
         if (! muted) return;
@@ -469,7 +470,8 @@ void PluckedModule::strumNow (bool up, bool muted, float velocity)
             if (heldKeys[(size_t) k] > 0.0f)
             {
                 while (i > 0 && k < strings[(size_t) i].open) --i;
-                frets[(size_t) i--] = k - strings[0].open < 0 ? k - strings[0].open : k - strings[(size_t) (i + 1)].open;
+                frets[(size_t) i] = k - strings[(size_t) i].open; // below 0 only on the lowest, which is slackened for it
+                --i;
             }
     }
     else
@@ -477,7 +479,7 @@ void PluckedModule::strumNow (bool up, bool muted, float velocity)
         auto best = -1.0e9f;
         for (int base = 0; base <= 12; ++base)
         {
-            std::array<int, numStrings> f; f.fill (-1);
+            std::array<int, numStrings> f; f.fill (unplayed);
             std::array<bool, 12> got {};
             auto begun = false;
             auto score = -0.35f * (float) base;
@@ -504,14 +506,14 @@ void PluckedModule::strumNow (bool up, bool muted, float velocity)
     }
 
     auto many = 0;
-    for (auto f : frets) many += f != -1 ? 1 : 0;
+    for (auto f : frets) many += f != unplayed ? 1 : 0;
     const auto step = many > 1 ? strumMs->natural() / (float) (many - 1) : 0.0f;
     numWaiting = 0;
     auto nth = 0;
     for (int n = 0; n < used; ++n)
     {
         const auto i = up ? used - 1 - n : n;
-        if (frets[(size_t) i] == -1) continue;
+        if (frets[(size_t) i] == unplayed) continue;
         if (up && nth >= 5) break; // coming back up, the lowest is often missed
         const auto v = juce::jlimit (0.02f, 1.0f, velocity * (0.93f + 0.07f * random()) * (up ? 1.0f - 0.05f * (float) nth : 0.92f + 0.02f * (float) nth));
         later (i, frets[(size_t) i], chordKey, v, muted ? mutedStroke : wayNow <= harmonic ? wayNow : normal, (double) step * nth * (1.0 + 0.08 * random()));
