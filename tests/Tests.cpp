@@ -8429,7 +8429,8 @@ int main (int argc, char** argv)
             ++tried;
             const auto name = lib.entries()[(size_t) i].name;
             auto& last = c.effectAt (c.numEffects() - 1);
-            const auto level = [&] { return render (c, 0.5, 0.6).rms; };
+            // Several times over, as oscillators that start anywhere can make one time twice as loud as the next
+            const auto level = [&] { auto sum = 0.0f; for (int k = 0; k < 8; ++k) sum += render (c, 0.5, 0.6).rms; return sum / 8.0f; };
             std::vector<bool> was;
             for (int k = 0; k < c.numEffects(); ++k) was.push_back (c.effectAt (k).enabled.load());
             effectsOff (c);
