@@ -12,60 +12,6 @@ How work goes in:
 
 ## Next
 
-### Tests in pieces, so that a run that stops can be resumed
-Asked for 2026-12-23. All tests are in one file of over 10,000 lines, most of them in one long `main()`, and ctest sees them as one
-test. When a run crashes, hangs or is stopped for want of memory, as thread (TSAN) runs have been near their end, everything
-starts over. `--section=<name>` runs one part already, but nothing lists the parts or remembers which have passed.
-- **A test of its own in ctest for each section**, each in its own process, so that one crash or lack of memory costs one section,
-  each has its own time limit, and `ctest --rerun-failed` or `-R <name>` runs only what is needed. A `--list-sections` gives
-  the names, so that no list is kept by hand, and an unknown name is an error rather than a pass with nothing run.
-- **Resuming**: a runner that notes each section passed, for that very build and kind of check, and with `--resume` goes on from the
-  first that hasn't. A new build starts from nothing, so that an old pass is never taken for a new one.
-- **Sections that stand alone**: none may lean on what an earlier one left behind. Each has its own temporary folder and
-  home, so that they can run in any order. Then see whether two at once fit in memory; one at a time stays the default.
-- **The file split up** by subject (instruments, imports, effects, songs, plugins, screens), with the helpers in a header. It also
-  builds faster after a small change, and does away with Windows' special stack size for the long `main()`.
-- **Nothing is trimmed**: the same checks run as before, and the full ASAN and TSAN runs stay. Count the checks before and after to
-  show it. CI keeps running everything on all three systems, and names the section that failed.
-
-### Modelled Guitar and Bass measured on real ones
-As PR #28 did for the piano: measure how loud each partial is and how it dies on recordings, then set the model by it,
-with a table of numbers in the app and no recording. The scripts in `tools/piano` are the starting point. Besides the
-partials, compare what the piano didn't have: the pluck's noise, where along the string it is plucked, soft against hard,
-muted and staccato notes, hammer-ons, the sound of letting go, and squeaks. Recordings to measure, each CC0 by the
-licence file in its own repository (checked 2026-12-23); credit those that are used:
-- **Electric guitar**: Karoryfer's [Emilyguitar](https://github.com/sfzinstruments/karoryfer.emilyguitar) first, as it was
-  recorded direct, without an amplifier (four strengths, three takes, releases, noises); then
-  [Black And Green Guitars](https://github.com/sfzinstruments/karoryfer.black-and-green-guitars), a Gretsch and a
-  Hofner (staccato, hammer-ons, releases).
-- **Semi-hollow**: [Shinyguitar](https://github.com/sfzinstruments/karoryfer.shinyguitar), an archtop heard by its pickup
-  and by a microphone at once, which could show what the body adds.
-- **Nylon**: FreePats' [Spanish classical guitar](https://github.com/freepats/spanish-classical-guitar), one strength only, and
-  filtered against noise by its makers, so its top end isn't to be trusted.
-- **Electric bass**: [Growlybass](https://github.com/sfzinstruments/karoryfer.growlybass), a Jazz Bass with roundwounds
-  recorded direct (four strengths, staccato, releases); [Pastabass](https://github.com/sfzinstruments/karoryfer.pastabass)
-  for fingers against a pick and flat strings against round; and
-  [Black And Blue Basses](https://github.com/sfzinstruments/karoryfer.black-and-blue-basses), two five-strings.
-- **Upright bass**: the plucked notes of [Meatbass](https://github.com/sfzinstruments/karoryfer.meatbass).
-- **Still to find**: a steel-string acoustic, a fretless bass, and slapped notes. The Ovation guitar at sfzinstruments has
-  no licence, so it can't be used.
-
-### The synthesizers menu, split up
-Nineteen instruments are in *Synthesizers*, and more are coming. Agreed with the user 2026-12-23: by how they make their
-sound, not by mono and poly, which would be lopsided, as several play both ways. To be built before the new synthesizers:
-
-| Group | Instruments |
-|---|---|
-| Synths: analog monos | 3-Osc Analog, Bass Line, Duophonic Synth, Mono Synth, Patch Synth, Pin Synth |
-| Synths: analog polys | Binaural Poly, Grand Poly, OB Analog, Vintage Poly; to come: the Summit-style synth, the String Machine |
-| Synths: digital | FM Digital, FM Matrix, Wavetable Synth; to come: the spectral, phase distortion and granular synths |
-| Synths: virtual analog | Atomic Galaxy, Hyper Synth, Morph Lead, Supersaw; to come: the VAST-style synth |
-| Synths: voices | Talking Synth, Vocoder |
-
-The common start of the names keeps them together in the alphabetical menu; *Chiptune synthesizers* becomes *Synths:
-chiptune*. The electric piano goes under *Organs and keys*, and the mallets need a group (*Mallets and bells*).
-*Import Presets...* is in the synthesizers' group today and needs a place of its own, at the menu's end.
-
 ### At least 100 ready-made sounds for each synthesizer
 Asked for 2026-12-23: 100 or more each, and fewer are fine for the simpler ones, like the Bass Line. Counted that day:
 
@@ -85,73 +31,6 @@ That is about 880 new sounds for the first row and 140 to 200 for the others. Ne
   same loudness, so that going through them is no surprise.
 - **Heard**: one synth or two at a time, so that the user can listen and say which to change before the next.
 - The sounds there are now keep their names and settings, as songs and layouts use them. Bring the counts in the README up to date.
-
-### A hybrid poly in the style of the Novation Summit
-Sixteen voices in two parts, layered, split or dual. In each voice: three oscillators of plain waves or wavetables (rows of five
-waves), FM from each oscillator to the next (3 to 1 as well) and from noise to the first, a ring modulator and noise; drive
-before a 12 or 24 dB filter and distortion after it, or two 12 dB filters in series or side by side with a knob that moves them
-apart; a loudness envelope and two others that can loop; two LFOs, and two more for all voices; sixteen routes with two
-sources each; two *Animate* buttons that change the sound while they are held; and chorus, delay and reverb.
-- Decide first how it differs from the Binaural Poly and Hyper Synth, so that it isn't a third of the same.
-- Its two parts could be EasyKeys' own layers and splits, as with the Super Gemini.
-- Importing Summit and Peak patches wasn't asked for. No published description of their files was found; it would need
-  real banks and working out.
-
-### A building-block synth in the style of Kurzweil's VAST
-Its virtual analog side only: no samples and **no preset import** (the user's choice, as its programs lean on its sample
-memory). Each layer picks an algorithm, a drawing of how its blocks are wired, and then what each block does: oscillators
-that bend smoothly from one wave to another, hard sync, filters, shapers, wrapping, mixers, ring modulation and gain. Layers
-can go through one another's blocks (cascade). Envelopes, LFOs and small sums of two controls (its "FUNs") move anything.
-- What sets it apart from the Patch and Pin Synths is the algorithms: pick a shape, then fill it, with nothing to patch.
-- Ours needs far fewer layers than the original's 32: a few, with the cost in processor and memory measured.
-
-### A spectral synth, in the ballpark of Absynth
-Asked for as additive synthesis with something of Absynth; the user wants the ballpark, not a copy, and **no preset import**.
-Only the Tonewheel Organ and the Pipe Organ are additive so far. One instrument:
-- **Additive at heart**: each voice a sum of partials, drawn as bars, with loudness, decay, stretch and detune over the
-  whole row; a filter that works on the partials themselves; and a slow morph between several spectra. Perhaps later, a
-  spectrum taken from a recording.
-- **From Absynth**: three channels, each with an oscillator, a filter or shaper and a ring modulator or frequency shifter;
-  long envelopes of many points that can loop and follow the tempo, drawn by hand; and strange, moving effects at the end.
-- Partials cost processor time: measure early, and drop those too high or too quiet to hear.
-
-### Modelled Mallets (the user: "big yes")
-Struck and plucked bars, tines and pans, worked out as you play, as the Modelled Piano is: a mallet from soft yarn to hard
-plastic, where it strikes, the bar's own overtones, a resonator tube below it, the vibraphone's motor and pedal, dampening, and
-rolls. Vibraphone, marimba, xylophone, glockenspiel, tubular bells, kalimba and steel pan, and ones nobody could build.
-Recordings to measure:
-- [VCSL](https://github.com/sgossner/VCSL) (CC0): vibraphone, marimba, xylophone, glockenspiel, tubular bells, balafon, two
-  kalimbas and three mbiras.
-- [jSteelDrum](https://github.com/sfzinstruments/jlearman.SteelDrum) (public domain, Unlicense): a steel pan at five strengths.
-- Not Terkelsen's Marimba or Kastendieck's Steel Drum at sfzinstruments: neither has a licence file.
-
-### Modelled Electric Piano
-Hammers on tines or reeds, with the pickup that makes the bark when played hard: where it stands, dampers, their noise,
-and a suitcase's stereo tremolo. Tines, reeds and, if it fits, the plucked pads of the Pianet. Recordings to measure:
-- [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) (CC BY 4.0), the Rhodes our Sampler plays: from the harp
-  directly, at five strengths, but with some EQ.
-- [Greg Sullivan's E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos) (CC BY 3.0): a Wurlitzer EP200 and a
-  Pianet T, and a CP80 electric grand, which could become a fourth piano for the Modelled Piano.
-
-### String Machine
-In the style of the Solina: every key at once from divided-down saws, in a few registers, with one slow envelope and the
-three-phase ensemble that makes it. Small, and cheap to run.
-
-### A phase distortion synth in the style of the Casio CZ
-The user loves the CZ. Two lines, each with one or two of eight waves, bent from a sine by the phase; three envelopes of
-eight steps for each line, for pitch, wave and loudness; ring and noise modulation, detune and vibrato. With **import of CZ
-presets** (`.syx`): enorrmann's [casio-cz-sysex-editor](https://github.com/enorrmann/casio-cz-sysex-editor) (MIT) has a
-description of them, to be credited if used, and checked against real banks.
-
-### Granular synth
-Clouds of grains from the player's own recordings, or from ones made by EasyKeys: place, size, density, pitch, spread and
-direction, each with some chance in it; a freeze; and an envelope or the wheel to move through the recording. It keeps its own
-copies, as the Sample Player does. The Hyper Synth's grains are of its wavetables only.
-
-### More effects
-A flanger; a bit crusher; a frequency shifter and ring modulator; a pitch shifter and harmonizer; a shimmer reverb, with
-freeze; a granular delay (it can share its grains with the synth above, and its pitch shifting with the shimmer); and a
-looper, which needs thought first: footswitch control, following the tempo, and memory for long loops. Presets for each.
 
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
@@ -182,6 +61,8 @@ Amplifier, and say which sounds to change. For the Talking Synth, say which word
   instrument files (such as `.sid`, `.nsf`, `.vgm`, `.tfi`).
 
 ### Modelled instruments: what could follow
+- No recording that may be used was found of a steel-string acoustic, a fretless bass or slapped notes, so those are still by
+  published numbers. Hammer-ons, muted notes and squeaks weren't measured either.
 - The piano's strings and hammers are computed for each string alone; energy doesn't travel back from the soundboard
   into them, except as the sympathy control adds it.
 - The guitar can't yet be given a chord chart; it lays out the keys that are held. No slide guitar, and no capo.
@@ -210,6 +91,12 @@ sound file before touching it.
 
 ## Done
 
+- **PR #29**: eight new instruments, each with its ready-made sounds: the Modelled Mallets (52) and the Modelled Electric Piano (32),
+  measured on real ones; the String Machine (31); Phase Distortion, in the style of the Casio CZ, with import of its presets
+  (100); the Granular Synth (100); the Spectral Synth, in the ballpark of Absynth (102); the Hybrid Poly, in the style of the
+  Summit (101); and the Block Synth, in the style of Kurzweil's VAST (100). Seven effects: Flanger, Bit Crusher, Frequency
+  Shifter, Harmonizer, Shimmer Reverb, Granular Delay and Looper. The Modelled Guitar and Bass measured on real ones. The synthesizers menu
+  split by type. New sounds all near the same loudness. The tests in pieces, each a test of its own, that can be resumed.
 - **PR #28**: the Modelled Piano measured on real ones: a grand, a stage grand and an upright to choose from, each partial as
   loud and as long as on the recordings; a soundboard and a pedal that no longer drown the strings; and a third of the
   work with the pedal down.

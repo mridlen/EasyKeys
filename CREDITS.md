@@ -47,7 +47,11 @@ Dalzell of Ivy Audio, from the Versilian Community Sample Library (CC0, https://
 recordings is in it.
 
 **Modelled Guitar**, **Modelled Bass** and their sounds were made for EasyKeys. Their strings are waveguides, in the manner
-of Kevin Karplus and Alex Strong's plucked string (1983) and its extensions by David Jaffe and Julius Smith. No recording is in them.
+of Kevin Karplus and Alex Strong's plucked string (1983) and its extensions by David Jaffe and Julius Smith. How loud each partial is and how it dies was measured, with the scripts in
+`tools/pluck`, on recordings by **Karoryfer Samples** of an electric guitar (Emilyguitar), an electric bass with round and flat strings
+(Growlybass and Pastabass) and an upright bass (Meatbass), all CC0, and of an archtop (Shinyguitar, which its makers let anybody use,
+"royalty-free for all commercial and non-commercial use"), https://github.com/sfzinstruments; and of the **FreePats** project's Spanish classical guitar (CC0,
+https://github.com/freepats/spanish-classical-guitar). None of the recordings is in them.
 
 **Talking Synth** and its sounds were made for EasyKeys: a formant synthesizer in the manner of Dennis Klatt's (1980). Its
 rules from spelling to sound are our own, written in the way of the US Naval Research Laboratory's report of 1976 (Elovitz,
@@ -117,6 +121,26 @@ table of measured places. Licence: MIT. No code of it is used.
 
 **Electric Clav** and its sounds were made for EasyKeys.
 
+**Modelled Mallets** and its sounds were made for EasyKeys. How its bars and pans ring was measured on recordings of the
+**Versilian Community Sample Library** (VCSL) by Versilian Studios and contributors (CC0, https://github.com/sgossner/VCSL)
+and on **jSteelDrum** by Jeff Learman (Unlicense, public domain, https://github.com/sfzinstruments/jlearman.SteelDrum).
+No recording is in it, only numbers measured on them.
+
+**Modelled Electric Piano** and its sounds were made for EasyKeys. It was measured on **jRhodes3d** by Jeff Learman (CC BY 4.0,
+https://github.com/sfzinstruments/jlearman.jRhodes3d) and **E-Pianos** by Greg Sullivan (CC BY 3.0,
+https://github.com/sfzinstruments/GregSullivan.E-Pianos). No recording is in it, only numbers measured on them.
+
+**String Machine** and its sounds were made for EasyKeys, after the string ensembles of the 1970s.
+
+**Phase Distortion** and its sounds were made for EasyKeys, after the small digital synths of the mid-1980s. Where each setting is in a
+CZ preset, when one is imported, is from enorrmann's casio-cz-sysex-editor (MIT, https://github.com/enorrmann/casio-cz-sysex-editor).
+No code of it is used.
+
+**Granular Synth**, **Spectral Synth**, **Hybrid Poly** and **Block Synth**, their sounds, and the recordings that the first one comes with,
+were made for EasyKeys. The recordings are made by the program itself.
+
+**Flanger**, **Bit Crusher**, **Frequency Shifter**, **Harmonizer**, **Shimmer**, **Granular Delay** and **Looper** were made for EasyKeys.
+
 **Vocoder** and its sounds were made for EasyKeys.
 
 **Grand piano** recordings are the Salamander Grand Piano by Alexander Holm, a Yamaha C5, with tuning by Markus Fiedler and key mapping by kinwie. Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. Changed for EasyKeys: eight of the sixteen velocity layers, 16 bits, and the silence before each note removed. https://github.com/sfzinstruments/SalamanderGrandPiano
@@ -151,4 +175,4 @@ table of measured places. Licence: MIT. No code of it is used.
 
 ## Names
 
-Yamaha, DX7, Rhodes, Oberheim, Minimoog, Clavia, Nord Lead, Access, Virus, Sequential, Prophet-5, Prophet-10 and Synth1 are names or trademarks of their owners, who have no connection with EasyKeys. They are used only to say which presets can be imported. VST is a trademark of Steinberg Media Technologies GmbH.
+Yamaha, DX7, Casio, Rhodes, Oberheim, Minimoog, Clavia, Nord Lead, Access, Virus, Sequential, Prophet-5, Prophet-10 and Synth1 are names or trademarks of their owners, who have no connection with EasyKeys. They are used only to say which presets can be imported. VST is a trademark of Steinberg Media Technologies GmbH.
