@@ -24,7 +24,7 @@ PR #23 brought the synth and Ion and Micron import. Both of these need files tha
   Fly-By and Bromide. The thirteen that peak above full scale with four-note chords are caught by the part's limiter.
 
 ### Listening, by someone with ears
-The instruments of PR #25 and of @PR@ were set by measured levels, pitches and spectra, not by ear. Listen through the
+The instruments of PR #25 and of PR #27 were set by measured levels, pitches and spectra, not by ear. Listen through the
 Binaural Poly, the chiptune synthesizers, the Modelled Piano, Guitar and Bass, the Talking Synth, the Tape and the
 Amplifier, and say which sounds to change. For the Talking Synth, say which words it gets wrong.
 
@@ -65,7 +65,7 @@ sound file before touching it.
 
 ## Done
 
-- **@PR@**: the Modelled Piano, the Modelled Guitar and the Modelled Bass, made without recordings, with 21, 27
+- **PR #27**: the Modelled Piano, the Modelled Guitar and the Modelled Bass, made without recordings, with 21, 27
   and 15 sounds; the Talking Synth, which says or sings what is typed, with 21 sounds; the Tape and Amplifier effects; three recorded
   spaces from OpenAIR for the Convolution Reverb; slides and accents in the arpeggiator's patterns; presets for plugins
   and the Sample Player; a louder ring for the 3-Osc Analog's filter, used by Voyager presets that need it; more of what
