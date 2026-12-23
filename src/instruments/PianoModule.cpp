@@ -50,6 +50,25 @@ struct Bundle
         for (int j = 0; j < lanes; ++j) { x[j] = a[j]; y[j] = b[j]; }
     }
 
+    /** Goes on by n steps of two samples each. */
+    void runHalf (const float* in, float keep, float* sum, int n)
+    {
+        float a[lanes], b[lanes], cc[lanes], ss[lanes];
+        for (int j = 0; j < lanes; ++j) { a[j] = x[j]; b[j] = y[j]; cc[j] = (c[j] * c[j] - s[j] * s[j]) * keep; ss[j] = 2.0f * c[j] * s[j] * keep; }
+        for (int i = 0; i < n; ++i, sum += lanes)
+        {
+            const auto f = 2.0f * in[i];
+            for (int j = 0; j < lanes; ++j)
+            {
+                const auto p = a[j] + hit[j] * f;
+                a[j] = cc[j] * p - ss[j] * b[j];
+                b[j] = ss[j] * p + cc[j] * b[j];
+                sum[j] += out[j] * b[j];
+            }
+        }
+        for (int j = 0; j < lanes; ++j) { x[j] = a[j]; y[j] = b[j]; }
+    }
+
     /** Pushed by `in`, and heard in two places at once. */
     void runTwice (const float* in, const float* other, float* first, float* second, int n)
     {
@@ -98,14 +117,18 @@ float betweenLog (std::initializer_list<std::pair<float, float>> points, float k
 
 /** What was measured of a partial, between the two nearest of the keys that were measured. */
 struct Measured { float gain, fast, slow, share; }; // the rates in decibels in a second
-Measured measured (int key, int n)
+/** The measured key at or below a key, and how far it is from there to the next. */
+std::pair<int, float> placeOf (const pianoTable::Piano& t, int key)
 {
-    namespace t = pianoTable;
-    const auto place = juce::jlimit (0.0f, (float) (t::numKeys - 1), (float) (key - t::firstKey) / (float) t::keyStep);
-    const auto low = juce::jmin (t::numKeys - 2, (int) place);
-    const auto part = place - (float) low;
-    const auto of = [n] (int k) -> const t::Partial& { return t::partials[juce::jmin (t::first[k] + n - 1, t::first[k + 1] - 1)]; };
-    const auto count = [] (int k) { return t::first[k + 1] - t::first[k]; };
+    auto low = 0;
+    while (low < t.numKeys - 2 && t.keys[low + 1] <= key) ++low;
+    return { low, juce::jlimit (0.0f, 1.0f, (float) (key - t.keys[low]) / (float) (t.keys[low + 1] - t.keys[low])) };
+}
+Measured measured (const pianoTable::Piano& t, int key, int n)
+{
+    const auto [low, part] = placeOf (t, key);
+    const auto of = [n, &t] (int k) -> const pianoTable::Partial& { return t.partials[juce::jmin (t.first[k] + n - 1, t.first[k + 1] - 1)]; };
+    const auto count = [&t] (int k) { return t.first[k + 1] - t.first[k]; };
     auto mix = part;
     if (n > count (low + 1)) mix = part < 0.99f && n <= count (low) ? 0.0f : part; // only the lower key has one so high
     const auto &a = of (low), &b = of (low + 1);
@@ -172,7 +195,9 @@ struct PianoModule::Key
     float hammer = 0.0f, speed = 0.0f, mass = 0.003f, stiff = 1.0e9f, power = 2.5f, giveAll = 0.0f;
     int contact = 0;
     float level = 1.0f, left[lanes] {}, right[lanes] {},  growling = 0.0f, phantom = 0.0f;
-    float before[chunk] {}; // what it gave the bridge, last time
+    float gave[chunk] {}; // to the bridge, since the last time that the others rang along
+    bool didGive = false;
+    float softer = 1.0f; // felt that is hardly pressed
     float loud = 0.0f; // for the panel
     bool isQuiet() const { return ! touching && active[prompt] + active[after] + active[after2] == 0; }
 };
@@ -189,7 +214,8 @@ struct PianoModule::Strings
     tools::Biquad low, lidTone, body;
     Spread spread[2];
     juce::SmoothedValue<float> loud, boardLevel, directLevel;
-    float lastBridge[chunk] {};
+    float driven[chunk] {}, halo[2][chunk / 2 + 1] {}; // what stirs the other strings, and how they sound, at half the rate
+    int filled = 0;
     float lidAt = -1.0f;
     float settings[7] {};
 };
@@ -214,6 +240,7 @@ PianoModule::PianoModule() : Module ({ "piano", "Modelled Piano", "Hammers, stri
     view = &add (Param::choice ("view", "Heard from", { "Player", "Audience", "Close by" }, 0));
     width = &add (Param::percent ("width", "Width", 0.7f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
+    kind = &add (Param::choice ("kind", "Piano", { "Grand", "Stage grand", "Upright" }, 0));
 }
 
 PianoModule::~PianoModule() { live.store (nullptr); }
@@ -239,7 +266,7 @@ std::vector<Page> PianoModule::panel()
         }
     };
     return { { "Piano", {
-        { { "The strings, lit while they ring", 1.0f, {}, g } },
+        { { "The strings, lit while they ring", 1.0f, { { { "kind", "Piano" } } }, g } },
         { { "Hammers", 1.0f, { { { "hardness", "Hardness" }, { "felt", "Felt" }, { "place", "Place" }, { "dynamics", "Dynamics" } } } },
           { "Strings", 1.5f, { { { "length", "Length" }, { "unison", "Unison" }, { "stretch", "Stretch" }, { "ring", "Ring" }, { "condition", "Wear" }, { "growl", "Growl" } } } } },
         { { "Around them", 1.0f, { { { "sympathy", "Sympathy" }, { "board", "Soundboard" }, { "lid", "Lid" } } } },
@@ -252,12 +279,13 @@ float PianoModule::random() { seed = seed * 1664525u + 1013904223u; return (floa
 /** How much a string's stiffness raises its higher partials: least in the middle of the bass, most at the top. */
 float PianoModule::inharmonicity (int key) const
 {
-    namespace t = pianoTable;
-    const auto place = juce::jlimit (0.0f, (float) (t::numKeys - 1), (float) (key - t::firstKey) / (float) t::keyStep);
-    const auto low = juce::jmin (t::numKeys - 2, (int) place);
-    const auto big = t::inharmonicity[low] * std::pow (t::inharmonicity[low + 1] / t::inharmonicity[low], place - (float) low);
+    const auto which = juce::jlimit (0, 2, kind->choiceIndex());
+    const auto& t = pianoTable::pianos[which];
+    const auto [low, part] = placeOf (t, key);
+    const auto big = t.inharmonicity[low] * std::pow (t.inharmonicity[low + 1] / t.inharmonicity[low], part);
+    static constexpr float itsLength[] { 2.7f, 2.1f, 1.3f };
     // A short piano has thicker strings in the bass; the top is about the same in all
-    const auto more = std::pow (2.7f / length->natural(), between ({ { 21, 2.8f }, { 48, 2.2f }, { 72, 0.8f }, { 108, 0.3f } }, (float) key));
+    const auto more = std::pow (itsLength[which] / length->natural(), between ({ { 21, 2.8f }, { 48, 2.2f }, { 72, 0.8f }, { 108, 0.3f } }, (float) key));
     return juce::jmin (0.03f, big * more);
 }
 
@@ -347,10 +375,13 @@ void PianoModule::reset()
         k.touching = k.down = k.held = k.sostenuto = false;
         k.damped = 1.0f;
         k.phantom = k.loud = 0.0f;
-        for (auto& x : k.before) x = 0.0f;
+        for (auto& x : k.gave) x = 0.0f;
+        k.didGive = false;
     }
     for (auto& b : s.board) b.clear();
-    for (auto& x : s.lastBridge) x = 0.0f;
+    for (auto& x : s.driven) x = 0.0f;
+    for (auto& side : s.halo) for (auto& x : side) x = 0.0f;
+    s.filled = 0;
     s.knock = s.knockLow = s.rustle = 0.0f;
     for (auto* f : { &s.low, &s.lidTone, &s.body }) f->clear();
     for (auto& x : s.spread) x.clear();
@@ -376,6 +407,7 @@ void PianoModule::tune (Strings& s, int i)
 
     const auto longer = ring->natural() * (1.0f - 0.35f * worn);
     const auto apart = unison->get();
+    const auto untuned = juce::jlimit (0.0f, 1.0f, (apart - 0.2f) / 0.8f);     // the strings of a key go their own ways, and are heard as several
     const auto spread = 0.35f + 26.0f * apart * apart * apart + 3.5f * apart; // cents, from one string of a key to the next
     const auto more = 0.9f + 2.0f * apart;                                      // how much of it is in what stays, beside what was measured
 
@@ -405,8 +437,9 @@ void PianoModule::tune (Strings& s, int i)
                 const auto offset = set == Key::prompt ? 0.0f : set == Key::after ? spread * (0.75f + 0.25f * luck (i * 7 + 3)) : set == Key::after2 ? -spread * (0.7f + 0.3f * luck (i * 7 + 4)) : 0.0f;
                 const auto f = (float) n * hz * std::sqrt (1.0f + stiffness * (float) (n * n)) / first * std::pow (2.0f, offset / 1200.0f);
                 if (f > top) { to.c[j] = to.s[j] = to.hit[j] = to.seen[j] = to.out[j] = 0.0f; continue; }
-                const auto was = measured (i + lowest, n);
-                const auto loss = (set == Key::prompt ? was.fast : was.slow) * 0.11513f / longer * (1.0f + worn * f / 2000.0f);
+                const auto was = measured (pianoTable::pianos[juce::jlimit (0, 2, kind->choiceIndex())], i + lowest, n);
+                const auto share = was.share + (0.55f - was.share) * untuned;
+                const auto loss = (set == Key::prompt ? was.fast : was.slow * std::pow (was.fast / was.slow, 0.6f * untuned)) * 0.11513f / longer * (1.0f + worn * f / 2000.0f);
                 const auto w = twoPi * f, r = std::exp (-loss * dt);
                 to.c[j] = r * std::cos (w * dt);
                 to.s[j] = r * std::sin (w * dt);
@@ -422,7 +455,7 @@ void PianoModule::tune (Strings& s, int i)
                 }
                 else
                 {
-                    to.hit[j] = push * (set == Key::prompt ? 1.0f - was.share : more * was.share * (k.from[Key::after2] == k.from[Key::along] ? 1.0f : set == Key::after ? 0.85f : 0.25f + 0.4f * apart));
+                    to.hit[j] = push * (set == Key::prompt ? 1.0f - share : (more + (1.0f - more) * untuned) * share * (k.from[Key::after2] == k.from[Key::along] ? 1.0f : set == Key::after ? 0.85f : 0.25f + 0.4f * apart));
                     to.seen[j] = set == Key::prompt ? at : 0.0f;
                     to.out[j] = heard;
                     k.giveAll += to.seen[j] * to.hit[j] * to.s[j];
@@ -438,6 +471,7 @@ void PianoModule::strike (Strings& s, int i, float velocity)
     k.down = true;
     k.held = false;
     const auto range = 0.6f + 3.4f * dynamics->get();
+    k.softer = juce::jmax (0.02f, std::pow (juce::jmin (1.0f, velocity / 0.36f), 1.5f));
     k.speed = 2.2f * std::exp (range * (velocity - 0.7f)) * (s.soft ? 0.8f : 1.0f) * (1.0f + 0.25f * condition->get() * random());
     if (! k.touching)
     {
@@ -500,6 +534,44 @@ void PianoModule::handle (Strings& s, const juce::MidiMessage& m)
     else if (m.isAllSoundOff()) { s.pedal = 0.0f; s.soft = s.sostenuto = false; reset(); }
 }
 
+/** The strings that no damper lies on take up what the bridge carries: all together, and at half the rate, for with the
+    pedal down that is every one of them. */
+void PianoModule::ringAlong (Strings& s, float along)
+{
+    constexpr int steps = chunk / 2;
+    alignas (32) float sum[steps * lanes] {};
+    float in[steps], most = 0.0f;
+    for (int t = 0; t < steps; ++t) { in[t] = 0.5f * (s.driven[2 * t] + s.driven[2 * t + 1]); most = juce::jmax (most, std::abs (in[t])); }
+    for (auto& k : s.keys)
+    {
+        auto& ringing = k.active[Key::along];
+        const auto open = 1.0f - k.damped;
+        const auto stirred = most > 1.0e-5f && open > 0.02f; // below that, what rings goes on by itself
+        if (stirred || ringing > 0)
+        {
+            float mine[steps];
+            for (int t = 0; t < steps; ++t) mine[t] = (in[t] - (k.didGive ? 0.5f * along * (k.gave[2 * t] + k.gave[2 * t + 1]) : 0.0f)) * open; // the others, not itself
+            auto& b = k.bundles[(size_t) k.from[Key::along]];
+            b.runHalf (mine, std::exp (-2.0f * k.damperPull * k.damped / (float) rate), sum, steps);
+            const auto energy = b.energy();
+            ringing = stirred || energy > 1.0e-11f ? 1 : 0;
+            if (ringing == 0) b.clear();
+            k.loud = juce::jmax (k.loud, energy);
+        }
+        if (k.didGive) { std::fill (k.gave, k.gave + chunk, 0.0f); k.didGive = false; }
+    }
+    for (int side = 0; side < 2; ++side)
+    {
+        s.halo[side][0] = s.halo[side][steps];
+        for (int t = 0; t < steps; ++t)
+        {
+            auto x = 0.0f;
+            for (int j = 0; j < lanes; ++j) x += sum[t * lanes + j] * (side == 0 ? 0.7f : -0.7f) * (j % 2 == side ? 1.2f : -0.75f); // from all around
+            s.halo[side][t + 1] = x;
+        }
+    }
+}
+
 void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     auto* playing = live.load (std::memory_order_acquire);
@@ -509,7 +581,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     const auto sr = (float) rate, dt = 1.0f / sr;
 
     // What the strings are made of has changed: they follow a few at a time
-    const float wanted[] { hardness->get() + 10.0f * felt->get(), place->get(), length->get(), unison->get() + 10.0f * stretch->get(), ring->get(), condition->get(), growl->get() };
+    const float wanted[] { hardness->get() + 10.0f * felt->get(), place->get(), length->get() + 10.0f * (float) kind->choiceIndex(), unison->get() + 10.0f * stretch->get(), ring->get(), condition->get(), growl->get() };
     if (! std::equal (std::begin (wanted), std::end (wanted), s.settings)) { std::copy (std::begin (wanted), std::end (wanted), s.settings); ++s.version; }
 
     s.loud.setTargetValue (juce::Decibels::decibelsToGain (volume->natural()) * 1.0f);
@@ -529,7 +601,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     for (int done = 0; done < total;)
     {
         for (; event != midi.end() && (*event).samplePosition <= done; ++event) handle (s, (*event).getMessage());
-        auto n = juce::jmin (chunk, total - done);
+        auto n = juce::jmin (chunk - s.filled, total - done);
         if (event != midi.end()) n = juce::jlimit (1, n, (*event).samplePosition - done);
         for (int tries = 0; tries < 2; ++tries)
         {
@@ -538,27 +610,18 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         }
 
         float bridge[chunk] {}, left[chunk] {}, right[chunk] {}, thud[chunk] {};
-        float driven[chunk];
-        for (int j = 0; j < n; ++j) driven[j] = s.lastBridge[j] * along + s.rustle * random();
-        s.rustle *= std::exp (-(float) n * dt / 0.05f);
-        if (s.rustle < 1.0e-6f) s.rustle = 0.0f;
-
-        auto most = 0.0f;
-        for (int j = 0; j < n; ++j) most = juce::jmax (most, std::abs (driven[j]));
-        const auto stirred = most > 1.0e-5f; // below that, what rings goes on by itself
-
+        const auto settle = 1.0f - std::exp (-(float) n * dt / 0.008f);
         // Half-way down, the dampers only brush the strings
         const auto lifted = juce::jlimit (0.0f, 1.0f, (s.pedal - 0.25f) / 0.5f);
-        const auto lying = (1.0f - lifted) * (1.0f - lifted);
+        const auto lying = (1.0f - lifted) * (1.0f - lifted) * (1.0f - lifted);
         for (int i = 0; i < numKeys; ++i)
         {
             auto& k = s.keys[(size_t) i];
             const auto goal = k.down || k.sostenuto || i + lowest >= firstUndamped ? 0.0f : lying;
-            k.damped += (goal - k.damped) * (1.0f - std::exp (-(float) n * dt / 0.008f));
+            k.damped += (goal - k.damped) * settle;
             if (std::abs (goal - k.damped) < 1.0e-3f) k.damped = goal;
 
-            const auto ringsAlong = k.damped < 0.98f && stirred;
-            if (k.isQuiet() && ! ringsAlong && k.active[Key::along] == 0) { k.loud *= 0.99f; std::fill (k.before, k.before + chunk, 0.0f); continue; }
+            if (k.isQuiet()) { k.loud *= 0.99f; continue; }
 
             alignas (32) float sum[chunk * lanes] {};
             float own[chunk] {};
@@ -569,7 +632,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                 // Sample by sample, as the hammer and the string push each other
                 const auto keep = std::exp (-pull * dt);
                 const auto give = dt * dt / k.mass + k.giveAll;
-                const auto stiff = k.stiff * (s.soft ? 0.4f : 1.0f);
+                const auto stiff = k.stiff * k.softer * (s.soft ? 0.4f : 1.0f);
                 const auto blow = 0.0011f * knocking * betweenLog ({ { 48, 0.6f }, { 60, 0.6f }, { 84, 1.0f }, { 90, 5.0f }, { 96, 14.0f }, { 102, 30.0f }, { 108, 100.0f } }, (float) (i + lowest));
                 for (; done2 < n && k.touching; ++done2)
                 {
@@ -650,36 +713,15 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                     own[t] += extra; left[t] += extra * 0.7f; right[t] += extra * 0.7f;
                 }
 
-            most = 0.0f;
+            auto most = 0.0f;
+            k.didGive = true;
             for (int t = 0; t < n; ++t)
             {
                 bridge[t] += own[t];
+                k.gave[s.filled + t] = own[t];
                 most = juce::jmax (most, std::abs (own[t]));
             }
 
-            if (ringsAlong || k.active[Key::along] > 0)
-            {
-                float with[chunk * lanes] {};
-                const auto open = 1.0f - k.damped;
-                float in[chunk];
-                for (int t = 0; t < n; ++t) in[t] = (driven[t] - k.before[t] * along) * open; // the others, not itself
-                auto energy = 0.0f;
-                for (int b = k.from[Key::along]; b < k.from[Key::along + 1]; ++b)
-                {
-                    k.bundles[(size_t) b].run (in, std::exp (-pull * dt), with, n);
-                    energy = juce::jmax (energy, k.bundles[(size_t) b].energy());
-                }
-                k.active[Key::along] = energy > 1.0e-11f || ringsAlong ? 1 : 0;
-                if (k.active[Key::along] == 0) for (int b = k.from[Key::along]; b < k.from[Key::along + 1]; ++b) k.bundles[(size_t) b].clear();
-                for (int t = 0; t < n; ++t)
-                {
-                    auto y = 0.0f;
-                    for (int j = 0; j < lanes; ++j) y += with[t * lanes + j];
-                    left[t] += y * 0.7f; right[t] += y * 0.7f;
-                    most = juce::jmax (most, std::abs (y));
-                }
-            }
-            std::copy (own, own + chunk, k.before);
             k.loud = juce::jmax (most * most, k.loud * 0.995f);
         }
 
@@ -692,10 +734,15 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                 thud[t] += s.knock * s.knockLow * 6.0f;
                 s.knock *= s.knockFall;
             }
-            s.lastBridge[t] = bridge[t];
+            s.driven[s.filled + t] = bridge[t] * along + s.rustle * random();
+            const auto h = s.filled + t; // the others, a moment later
+            for (int side = 0; side < 2; ++side) (side == 0 ? left : right)[t] += h % 2 == 1 ? s.halo[side][h / 2 + 1] : 0.5f * (s.halo[side][h / 2] + s.halo[side][h / 2 + 1]);
             bridge[t] = bridge[t] * 0.06f + thud[t] * 5.0f;
         }
-        for (int t = n; t < chunk; ++t) s.lastBridge[t] = 0.0f;
+        s.rustle *= std::exp (-(float) n * dt / 0.05f);
+        if (s.rustle < 1.0e-6f) s.rustle = 0.0f;
+        s.filled += n;
+        if (s.filled == chunk) { ringAlong (s, along); s.filled = 0; }
 
         alignas (32) float woodLeft[chunk * lanes] {}, woodRight[chunk * lanes] {};
         for (size_t b = 0; b < s.board.size(); ++b) s.board[b].runTwice (bridge, s.boardRight[b].data(), woodLeft, woodRight, n);
@@ -718,30 +765,31 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
 const std::vector<PianoSound>& pianoSounds()
 {
     enum { player, audience, closeBy };
+    enum { stage = 1, upright };
     static const std::vector<PianoSound> sounds {
         { "Modelled Piano", "Modelled grands", {} },
-        { "Concert Grand", "Modelled grands", { { "length", 3.0f }, { "hardness", 0.55f }, { "lid", 1 }, { "board", 0.6f }, { "sympathy", 0.6f }, { "view", audience }, { "width", 0.8f } } },
-        { "Bright Pop Grand", "Modelled grands", { { "hardness", 0.72f }, { "lid", 1 }, { "dynamics", 0.45f }, { "board", 0.35f }, { "view", closeBy }, { "volume", 4 } } },
-        { "Warm Ballad Grand", "Modelled grands", { { "hardness", 0.33f }, { "lid", 0.55f }, { "sympathy", 0.65f }, { "ring", 1.2f }, { "volume", 1 } } },
-        { "Parlour Grand", "Modelled grands", { { "length", 1.8f }, { "hardness", 0.5f }, { "lid", 0.7f }, { "board", 0.6f }, { "growl", 0.45f } } },
-        { "Baby Grand, Lid Closed", "Modelled grands", { { "length", 1.5f }, { "hardness", 0.45f }, { "lid", 0.15f }, { "board", 0.7f }, { "volume", -2 } } },
-        { "Rock Grand", "Modelled grands", { { "hardness", 0.85f }, { "dynamics", 0.3f }, { "growl", 0.7f }, { "lid", 1 }, { "sympathy", 0.3f }, { "volume", 2 } } },
-        { "Jazz Trio", "Modelled grands", { { "length", 2.1f }, { "hardness", 0.58f }, { "ring", 0.8f }, { "board", 0.45f }, { "view", closeBy }, { "width", 0.5f }, { "dynamics", 0.7f }, { "volume", 3 } } },
+        { "Concert Grand", "Modelled grands", { { "kind", stage }, { "length", 2.4f }, { "hardness", 0.52f }, { "lid", 1 }, { "board", 0.5f }, { "sympathy", 0.6f }, { "view", audience }, { "width", 0.8f }, { "volume", 0.5f } } },
+        { "Bright Pop Grand", "Modelled grands", { { "hardness", 0.68f }, { "lid", 1 }, { "dynamics", 0.35f }, { "board", 0.4f }, { "view", closeBy }, { "sympathy", 0.4f } } },
+        { "Warm Ballad Grand", "Modelled grands", { { "kind", stage }, { "length", 2.1f }, { "hardness", 0.36f }, { "lid", 0.6f }, { "sympathy", 0.65f }, { "ring", 1.15f }, { "volume", 0.5f } } },
+        { "Parlour Grand", "Modelled grands", { { "kind", stage }, { "length", 1.7f }, { "hardness", 0.5f }, { "lid", 0.75f }, { "board", 0.6f }, { "growl", 0.45f }, { "width", 0.6f }, { "volume", 0.5f } } },
+        { "Baby Grand, Lid Closed", "Modelled grands", { { "length", 1.9f }, { "hardness", 0.45f }, { "lid", 0.15f }, { "board", 0.65f }, { "ring", 0.85f } } },
+        { "Rock Grand", "Modelled grands", { { "hardness", 0.8f }, { "dynamics", 0.25f }, { "growl", 0.7f }, { "lid", 1 }, { "sympathy", 0.3f } } },
+        { "Jazz Trio", "Modelled grands", { { "kind", stage }, { "length", 2.1f }, { "hardness", 0.58f }, { "ring", 0.85f }, { "view", closeBy }, { "width", 0.5f }, { "dynamics", 0.5f }, { "volume", 0.5f } } },
 
-        { "Upright", "Modelled uprights", { { "length", 1.25f }, { "hardness", 0.48f }, { "unison", 0.3f }, { "condition", 0.15f }, { "lid", 0.5f }, { "board", 0.75f }, { "ring", 0.7f }, { "width", 0.5f }, { "keyNoise", 0.45f }, { "volume", -2 } } },
-        { "Felt Piano", "Modelled uprights", { { "length", 1.3f }, { "felt", 0.65f }, { "hardness", 0.4f }, { "unison", 0.28f }, { "condition", 0.2f }, { "lid", 0.6f }, { "board", 0.6f }, { "hammerNoise", 0.75f }, { "keyNoise", 0.9f }, { "view", closeBy }, { "dynamics", 0.45f }, { "volume", 5 } } },
-        { "Honky-Tonk", "Modelled uprights", { { "length", 1.25f }, { "unison", 0.8f }, { "hardness", 0.72f }, { "condition", 0.4f }, { "ring", 0.65f }, { "board", 0.6f }, { "width", 0.4f }, { "volume", -2 } } },
-        { "Tack Piano", "Modelled uprights", { { "length", 1.25f }, { "hardness", 1 }, { "unison", 0.45f }, { "condition", 0.25f }, { "dynamics", 0.25f }, { "ring", 0.6f }, { "hammerNoise", 0.6f }, { "volume", 1 } } },
-        { "Left in the Barn", "Modelled uprights", { { "length", 1.2f }, { "condition", 1 }, { "unison", 0.6f }, { "hardness", 0.55f }, { "lid", 0.35f }, { "ring", 0.6f }, { "keyNoise", 0.8f }, { "hammerNoise", 0.6f } } },
-        { "Practice Pedal", "Modelled uprights", { { "length", 1.3f }, { "felt", 0.4f }, { "lid", 0.4f }, { "board", 0.7f }, { "keyNoise", 0.6f }, { "volume", -2 } } },
+        { "Upright", "Modelled uprights", { { "kind", upright }, { "length", 1.3f }, { "unison", 0.22f }, { "lid", 0.8f }, { "board", 0.6f }, { "width", 0.5f }, { "keyNoise", 0.45f } } },
+        { "Felt Piano", "Modelled uprights", { { "kind", upright }, { "length", 1.3f }, { "felt", 0.6f }, { "hardness", 0.42f }, { "unison", 0.24f }, { "condition", 0.12f }, { "lid", 0.7f }, { "board", 0.6f }, { "hammerNoise", 0.7f }, { "keyNoise", 0.85f }, { "view", closeBy }, { "dynamics", 0.35f }, { "volume", 2 } } },
+        { "Honky-Tonk", "Modelled uprights", { { "kind", upright }, { "length", 1.3f }, { "unison", 0.62f }, { "hardness", 0.66f }, { "condition", 0.25f }, { "lid", 0.9f }, { "width", 0.4f }, { "volume", -1.5f } } },
+        { "Tack Piano", "Modelled uprights", { { "kind", upright }, { "length", 1.3f }, { "hardness", 0.95f }, { "unison", 0.42f }, { "condition", 0.15f }, { "dynamics", 0.25f }, { "ring", 0.8f }, { "hammerNoise", 0.6f }, { "lid", 1 } } },
+        { "Left in the Barn", "Modelled uprights", { { "kind", upright }, { "length", 1.2f }, { "condition", 1 }, { "unison", 0.6f }, { "hardness", 0.55f }, { "lid", 0.4f }, { "ring", 0.8f }, { "keyNoise", 0.8f }, { "hammerNoise", 0.6f }, { "volume", -1 } } },
+        { "Practice Pedal", "Modelled uprights", { { "kind", upright }, { "length", 1.3f }, { "felt", 0.4f }, { "lid", 0.45f }, { "board", 0.65f }, { "keyNoise", 0.6f } } },
 
-        { "Fortepiano", "Modelled oddities", { { "length", 2.2f }, { "hardness", 0.7f }, { "ring", 0.4f }, { "growl", 0.1f }, { "sympathy", 0.25f }, { "board", 0.55f }, { "lid", 0.8f }, { "stretch", 40 }, { "volume", 3 } } },
-        { "Endless Strings", "Modelled oddities", { { "ring", 5 }, { "length", 3 }, { "sympathy", 0.9f }, { "hardness", 0.35f }, { "volume", 0 } } },
-        { "Struck in the Middle", "Modelled oddities", { { "place", 50 }, { "hardness", 0.5f }, { "ring", 1.6f }, { "sympathy", 0.6f } } },
-        { "Glass Hammers", "Modelled oddities", { { "hardness", 1 }, { "place", 4 }, { "ring", 1.5f }, { "growl", 0 }, { "board", 0.2f }, { "dynamics", 0.5f }, { "volume", 3 } } },
-        { "Music Room Ghost", "Modelled oddities", { { "felt", 0.9f }, { "ring", 3 }, { "sympathy", 1 }, { "lid", 0.3f }, { "board", 0.4f }, { "volume", 4 } } },
-        { "Short Wires", "Modelled oddities", { { "length", 1 }, { "stretch", 200 }, { "place", 25 }, { "hardness", 0.7f }, { "ring", 0.5f }, { "unison", 0.35f }, { "volume", 1 } } },
-        { "Wooden Marimba", "Modelled oddities", { { "ring", 0.2f }, { "hardness", 0.35f }, { "place", 40 }, { "sympathy", 0 }, { "board", 0.9f }, { "hammerNoise", 0.6f }, { "growl", 0 }, { "volume", 0 } } },
+        { "Fortepiano", "Modelled oddities", { { "kind", upright }, { "length", 1.9f }, { "hardness", 0.66f }, { "ring", 0.45f }, { "growl", 0.1f }, { "sympathy", 0.25f }, { "lid", 0.9f }, { "stretch", 40 }, { "width", 0.6f }, { "volume", 2 } } },
+        { "Endless Strings", "Modelled oddities", { { "kind", stage }, { "length", 2.6f }, { "ring", 5 }, { "sympathy", 0.9f }, { "hardness", 0.38f }, { "volume", -1.5f } } },
+        { "Struck in the Middle", "Modelled oddities", { { "place", 50 }, { "ring", 1.6f }, { "sympathy", 0.6f } } },
+        { "Glass Hammers", "Modelled oddities", { { "hardness", 0.95f }, { "place", 5 }, { "ring", 1.5f }, { "growl", 0 }, { "board", 0.3f }, { "dynamics", 0.45f } } },
+        { "Music Room Ghost", "Modelled oddities", { { "kind", upright }, { "length", 1.3f }, { "felt", 0.8f }, { "ring", 3 }, { "sympathy", 1 }, { "lid", 0.35f }, { "board", 0.4f } } },
+        { "Short Wires", "Modelled oddities", { { "kind", upright }, { "length", 1 }, { "stretch", 200 }, { "place", 25 }, { "hardness", 0.7f }, { "ring", 0.6f }, { "unison", 0.35f } } },
+        { "Wooden Marimba", "Modelled oddities", { { "ring", 0.2f }, { "hardness", 0.38f }, { "place", 40 }, { "sympathy", 0 }, { "board", 1 }, { "hammerNoise", 1 }, { "growl", 0 }, { "volume", 6 } } },
     };
     return sounds;
 }
