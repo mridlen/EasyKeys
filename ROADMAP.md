@@ -12,6 +12,22 @@ How work goes in:
 
 ## Next
 
+### Tests in pieces, so that a run that stops can be resumed
+Asked for 2026-12-23. All tests are in one file of over 10,000 lines, most of them in one long `main()`, and ctest sees them as one
+test. When a run crashes, hangs or is stopped for want of memory, as thread (TSAN) runs have been near their end, everything
+starts over. `--section=<name>` runs one part already, but nothing lists the parts or remembers which have passed.
+- **A test of its own in ctest for each section**, each in its own process, so that one crash or lack of memory costs one section,
+  each has its own time limit, and `ctest --rerun-failed` or `-R <name>` runs only what is needed. A `--list-sections` gives
+  the names, so that no list is kept by hand, and an unknown name is an error rather than a pass with nothing run.
+- **Resuming**: a runner that notes each section passed, for that very build and kind of check, and with `--resume` goes on from the
+  first that hasn't. A new build starts from nothing, so that an old pass is never taken for a new one.
+- **Sections that stand alone**: none may lean on what an earlier one left behind. Each has its own temporary folder and
+  home, so that they can run in any order. Then see whether two at once fit in memory; one at a time stays the default.
+- **The file split up** by subject (instruments, imports, effects, songs, plugins, screens), with the helpers in a header. It also
+  builds faster after a small change, and does away with Windows' special stack size for the long `main()`.
+- **Nothing is trimmed**: the same checks run as before, and the full ASAN and TSAN runs stay. Count the checks before and after to
+  show it. CI keeps running everything on all three systems, and names the section that failed.
+
 ### Modelled Guitar and Bass measured on real ones
 As PR #28 did for the piano: measure how loud each partial is and how it dies on recordings, then set the model by it,
 with a table of numbers in the app and no recording. The scripts in `tools/piano` are the starting point. Besides the
@@ -47,7 +63,8 @@ sound, not by mono and poly, which would be lopsided, as several play both ways.
 | Synths: voices | Talking Synth, Vocoder |
 
 The common start of the names keeps them together in the alphabetical menu; *Chiptune synthesizers* becomes *Synths:
-chiptune*. The electric piano goes under *Organs and keys*, and the mallets need a group (*Mallets and bells*). *Import Presets...* is in the synthesizers' group today and needs a place of its own, at the menu's end.
+chiptune*. The electric piano goes under *Organs and keys*, and the mallets need a group (*Mallets and bells*).
+*Import Presets...* is in the synthesizers' group today and needs a place of its own, at the menu's end.
 
 ### A hybrid poly in the style of the Novation Summit
 Sixteen voices in two parts, layered, split or dual. In each voice: three oscillators of plain waves or wavetables (rows of five
