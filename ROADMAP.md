@@ -35,20 +35,19 @@ licence file in its own repository (checked 2026-12-23); credit those that are u
   no licence, so it can't be used.
 
 ### The synthesizers menu, split up
-Nineteen instruments are in *Synthesizers*, and the three below make twenty-two. Mono against poly was the first
-thought, but it is about six against sixteen, and several play both ways. Proposed instead, by how they make their sound
-(to be agreed with the user before it is built):
+Nineteen instruments are in *Synthesizers*, and more are coming. Agreed with the user 2026-12-23: by how they make their
+sound, not by mono and poly, which would be lopsided, as several play both ways. To be built before the new synthesizers:
 
 | Group | Instruments |
 |---|---|
 | Synths: analog monos | 3-Osc Analog, Bass Line, Duophonic Synth, Mono Synth, Patch Synth, Pin Synth |
-| Synths: analog polys | Binaural Poly, Grand Poly, OB Analog, Vintage Poly, and the Summit-style synth |
-| Synths: digital | FM Digital, FM Matrix, Wavetable Synth, and the additive synth |
-| Synths: virtual analog | Atomic Galaxy, Hyper Synth, Morph Lead, Supersaw, and the VAST-style synth |
+| Synths: analog polys | Binaural Poly, Grand Poly, OB Analog, Vintage Poly; to come: the Summit-style synth, the String Machine |
+| Synths: digital | FM Digital, FM Matrix, Wavetable Synth; to come: the spectral, phase distortion and granular synths |
+| Synths: virtual analog | Atomic Galaxy, Hyper Synth, Morph Lead, Supersaw; to come: the VAST-style synth |
 | Synths: voices | Talking Synth, Vocoder |
 
 The common start of the names keeps them together in the alphabetical menu; *Chiptune synthesizers* becomes *Synths:
-chiptune*. *Import Presets...* is in the synthesizers' group today and needs a place of its own, at the menu's end.
+chiptune*. The electric piano goes under *Organs and keys*, and the mallets need a group (*Mallets and bells*). *Import Presets...* is in the synthesizers' group today and needs a place of its own, at the menu's end.
 
 ### A hybrid poly in the style of the Novation Summit
 Sixteen voices in two parts, layered, split or dual. In each voice: three oscillators of plain waves or wavetables (rows of five
@@ -69,15 +68,53 @@ can go through one another's blocks (cascade). Envelopes, LFOs and small sums of
 - What sets it apart from the Patch and Pin Synths is the algorithms: pick a shape, then fill it, with nothing to patch.
 - Ours needs far fewer layers than the original's 32: a few, with the cost in processor and memory measured.
 
-### An additive synth, with the evolving side of Absynth
-Only the Tonewheel Organ and the Pipe Organ are additive so far. Absynth itself is mostly not: it is semi-modular, with
-subtractive, FM, wavetable and granular channels, though its waves can be drawn as harmonics. So this one is meant to be both:
+### A spectral synth, in the ballpark of Absynth
+Asked for as additive synthesis with something of Absynth; the user wants the ballpark, not a copy, and **no preset import**.
+Only the Tonewheel Organ and the Pipe Organ are additive so far. One instrument:
 - **Additive at heart**: each voice a sum of partials, drawn as bars, with loudness, decay, stretch and detune over the
   whole row; a filter that works on the partials themselves; and a slow morph between several spectra. Perhaps later, a
   spectrum taken from a recording.
 - **From Absynth**: three channels, each with an oscillator, a filter or shaper and a ring modulator or frequency shifter;
   long envelopes of many points that can loop and follow the tempo, drawn by hand; and strange, moving effects at the end.
 - Partials cost processor time: measure early, and drop those too high or too quiet to hear.
+
+### Modelled Mallets (the user: "big yes")
+Struck and plucked bars, tines and pans, worked out as you play, as the Modelled Piano is: a mallet from soft yarn to hard
+plastic, where it strikes, the bar's own overtones, a resonator tube below it, the vibraphone's motor and pedal, dampening, and
+rolls. Vibraphone, marimba, xylophone, glockenspiel, tubular bells, kalimba and steel pan, and ones nobody could build.
+Recordings to measure:
+- [VCSL](https://github.com/sgossner/VCSL) (CC0): vibraphone, marimba, xylophone, glockenspiel, tubular bells, balafon, two
+  kalimbas and three mbiras.
+- [jSteelDrum](https://github.com/sfzinstruments/jlearman.SteelDrum) (public domain, Unlicense): a steel pan at five strengths.
+- Not Terkelsen's Marimba or Kastendieck's Steel Drum at sfzinstruments: neither has a licence file.
+
+### Modelled Electric Piano
+Hammers on tines or reeds, with the pickup that makes the bark when played hard: where it stands, dampers, their noise,
+and a suitcase's stereo tremolo. Tines, reeds and, if it fits, the plucked pads of the Pianet. Recordings to measure:
+- [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) (CC BY 4.0), the Rhodes our Sampler plays: from the harp
+  directly, at five strengths, but with some EQ.
+- [Greg Sullivan's E-Pianos](https://github.com/sfzinstruments/GregSullivan.E-Pianos) (CC BY 3.0): a Wurlitzer EP200 and a
+  Pianet T, and a CP80 electric grand, which could become a fourth piano for the Modelled Piano.
+
+### String Machine
+In the style of the Solina: every key at once from divided-down saws, in a few registers, with one slow envelope and the
+three-phase ensemble that makes it. Small, and cheap to run.
+
+### A phase distortion synth in the style of the Casio CZ
+The user loves the CZ. Two lines, each with one or two of eight waves, bent from a sine by the phase; three envelopes of
+eight steps for each line, for pitch, wave and loudness; ring and noise modulation, detune and vibrato. With **import of CZ
+presets** (`.syx`): enorrmann's [casio-cz-sysex-editor](https://github.com/enorrmann/casio-cz-sysex-editor) (MIT) has a
+description of them, to be credited if used, and checked against real banks.
+
+### Granular synth
+Clouds of grains from the player's own recordings, or from ones made by EasyKeys: place, size, density, pitch, spread and
+direction, each with some chance in it; a freeze; and an envelope or the wheel to move through the recording. It keeps its own
+copies, as the Sample Player does. The Hyper Synth's grains are of its wavetables only.
+
+### More effects
+A flanger; a bit crusher; a frequency shifter and ring modulator; a pitch shifter and harmonizer; a shimmer reverb, with
+freeze; a granular delay (it can share its grains with the synth above, and its pitch shifting with the shimmer); and a
+looper, which needs thought first: footswitch control, following the tempo, and memory for long loops. Presets for each.
 
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
@@ -126,18 +163,10 @@ and added again. Most likely the NaN fixed in PR #15; not seen since. If it happ
 sound file before touching it.
 
 ## Ideas mentioned, not scheduled
+- **Not wanted**: a drum machine. EasyKeys is not a DAW (the user, 2026-12-23).
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
   doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its
   filter and bit-crushing distortions other than as a little drive, and routes past the twelfth.
-- **Suggested 2026-12-23, for the user to pick from.** Instruments:
-  - Modelled Electric Piano, with tines or reeds, measured on recordings as the piano was. The Sampler has one Rhodes only.
-  - Modelled mallets and percussion: vibraphone, marimba, kalimba, bells, steel pan.
-  - Drum Machine, in the style of the 808 and 909, with its patterns in the arpeggiator's grid.
-  - String Machine, in the style of the Solina: every key at once through its ensemble. Small and cheap to run.
-  - Phase distortion, in the style of the Casio CZ, with import if its file format is documented well enough.
-  - Granular synth that plays clouds from the player's own recordings.
-- Effects suggested the same day: a looper; a flanger; a frequency shifter and ring modulator; a pitch shifter and
-  harmonizer; a shimmer reverb, with freeze; a bit crusher; and a granular delay.
 - The VST3 plugin: AU and CLAP too. JUCE makes an AU by itself, but it needs a Mac to try it on; CLAP needs another
   library. And a hand test of the VST3 in Reaper or Bitwig.
 - More impulse responses: OpenAIR has many more (CC BY 4.0: check each); Voxengo's forbid redistribution.
