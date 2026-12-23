@@ -65,7 +65,7 @@ sound file before touching it.
 
 ## Done
 
-- **@PR@**: the Modelled Piano measured on real ones: a grand, a stage grand and an upright to choose from, each partial as
+- **PR #28**: the Modelled Piano measured on real ones: a grand, a stage grand and an upright to choose from, each partial as
   loud and as long as on the recordings; a soundboard and a pedal that no longer drown the strings; and a third of the
   work with the pedal down.
 - **PR #27**: the Modelled Piano, the Modelled Guitar and the Modelled Bass, made without recordings, with 21, 27
