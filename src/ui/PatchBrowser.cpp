@@ -150,7 +150,6 @@ void PatchBrowser::refresh()
         for (int k = 0; k < names.size(); ++k)
             if (library.groupOf (names[k]) == group && (! library.isPlugin (names[k]) || names[k] == shownPlugin)) sub.addItem (k + 2, names[k]);
         if (sub.getNumItems() > 0) sub.addSeparator();
-        if (group == "Synthesizers") sub.addItem (importId, "Import Presets...");
         if (group == "Samplers")
         {
             auto packs = SamplePack::all();
@@ -162,6 +161,8 @@ void PatchBrowser::refresh()
         if (group == PatchLibrary::pluginCategory) sub.addItem (pluginsId, "Plugins...");
         instruments.getRootMenu()->addSubMenu (group, sub);
     }
+    instruments.getRootMenu()->addSeparator();
+    instruments.getRootMenu()->addItem (importId, "Import Presets..."); // for synths of several groups
     download.setVisible (anyMissing);
     resized();
     chosenId = i >= 0 ? i + 2 : 1;

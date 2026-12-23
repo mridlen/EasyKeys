@@ -63,7 +63,7 @@ public:
     Part* addPart (PartTabs::NewPart);
     void dividePart (int pieces);
     void linkPart();
-    void chooseImpulse (ConvolutionReverb&); // a linked copy of the part on its right
+    void chooseRecording (Module&, const juce::String& title, int mostMegabytes, std::function<void (const juce::String& file)> give); // a linked copy of the part on its right
     void setTrack (const juce::File&); // none to remove it
     void selectLayout (int index);
     Layout* addLayout (bool copyCurrent);

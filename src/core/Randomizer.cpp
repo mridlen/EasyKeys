@@ -1,4 +1,5 @@
 #include "Randomizer.h"
+#include "../instruments/Later.h"
 #include "Chain.h"
 #include <mutex>
 #include <regex>
@@ -70,7 +71,11 @@ float uniformBetween (juce::Random& r, float a, float b) { return a + (b - a) * 
 bool isPin (const Module& m, const Param& p) { return m.info.id == "pin" && p.spec.id.containsIgnoreCase ("To"); }
 } // namespace
 
-bool canChange (const Module& m) { return synths.contains (m.info.id); }
+bool canChange (const Module& m)
+{
+    const auto* later = laterInstrument (m.info.id);
+    return later != nullptr ? later->randomizes : synths.contains (m.info.id);
+}
 
 bool isSafe (const Module& m, const Param& p, float& lowest, float& highest)
 {

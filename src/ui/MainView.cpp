@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "../instruments/Recordings.h"
 #include "../core/Randomizer.h"
 #include "PerformanceView.h"
 #include "KeyboardNumbers.h"
@@ -237,7 +238,8 @@ void MainView::show (Module& m, int page)
         auto p = std::make_unique<ModulePanel> (m);
         p->onRemedy = [this, module = &m] (Module::Remedy r)
         {
-            if (auto* c = dynamic_cast<ConvolutionReverb*> (module); c != nullptr && r == Module::Remedy::chooseImpulse) chooseImpulse (*c);
+            if (auto* c = dynamic_cast<ConvolutionReverb*> (module); c != nullptr && r == Module::Remedy::chooseImpulse) chooseRecording (*module, "Choose a recording of a space (an impulse response)", 64, [c] (const juce::String& f) { c->setOwn (f); });
+            else if (auto* t = dynamic_cast<TakesRecording*> (module); t != nullptr && r == Module::Remedy::chooseRecording) chooseRecording (*module, "Choose a recording to make grains of", 256, [t] (const juce::String& f) { t->setOwn (f); });
             else putRight (r);
         };
         if (input == nullptr) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });
@@ -1524,25 +1526,25 @@ void MainView::importPresets (preset::Kind kind)
     });
 }
 
-void MainView::chooseImpulse (ConvolutionReverb& reverb)
+void MainView::chooseRecording (Module& takes, const juce::String& title, int mostMegabytes, std::function<void (const juce::String&)> give)
 {
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
-    chooser = std::make_unique<juce::FileChooser> ("Choose a recording of a space (an impulse response)",
+    chooser = std::make_unique<juce::FileChooser> (title,
                                                    juce::File::getSpecialLocation (juce::File::userMusicDirectory), formats.getWildcardForAllFormats());
     juce::Component::SafePointer<MainView> self (this);
     using B = juce::FileBrowserComponent;
-    chooser->launchAsync (B::openMode | B::canSelectFiles, [self, &reverb] (const juce::FileChooser& c)
+    chooser->launchAsync (B::openMode | B::canSelectFiles, [self, &takes, mostMegabytes, give = std::move (give)] (const juce::FileChooser& c)
     {
         if (self == nullptr || c.getResult() == juce::File()) return;
         // Only while it is still on show: by now it may have been taken out
         auto* shown = dynamic_cast<ModulePanel*> (self->panel.get());
-        if (shown == nullptr || &shown->shows() != &reverb) return;
-        if ((double) c.getResult().getSize() > 64.0 * 1024 * 1024) { self->topBar.setProblem ("That file is too big for a space"); return; }
+        if (shown == nullptr || &shown->shows() != &takes) return;
+        if ((double) c.getResult().getSize() > (double) mostMegabytes * 1024 * 1024) { self->topBar.setProblem ("That file is too big"); return; }
         juce::String name;
         const auto done = SampleStore::import (c.getResult(), name, [] { return false; }); // a few seconds of sound, copied at once
         if (done.failed()) { self->topBar.setProblem (done.getErrorMessage()); return; }
-        reverb.setOwn (name);
+        give (name);
         self->keyboard.takeFocus();
     });
 }

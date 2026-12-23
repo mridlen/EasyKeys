@@ -26,6 +26,7 @@ void SongPack::Uses::add (const juce::XmlElement& song)
                 for (auto* k : e.getChildWithTagNameIterator ("Key")) recordings.addIfNotAlreadyThere (k->getStringAttribute ("file"));
             if (e.getStringAttribute ("id") == "convolution")
                 if (auto* i = e.getChildByName ("Impulse")) recordings.addIfNotAlreadyThere (i->getStringAttribute ("file"));
+            if (auto* r = e.getChildByName ("Recording")) recordings.addIfNotAlreadyThere (r->getStringAttribute ("file")); // the Granular Synth's
             if (const auto bank = e.getStringAttribute ("bank"); bank.isNotEmpty()) packs.addIfNotAlreadyThere (bank);
             if (const auto plugin = e.getStringAttribute ("plugin"); plugin.isNotEmpty()) plugins.addIfNotAlreadyThere (plugin);
         }

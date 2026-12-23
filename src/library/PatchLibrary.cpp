@@ -1,4 +1,5 @@
 #include "PatchLibrary.h"
+#include "Levels.h"
 #include <set>
 #include "Resources.h"
 #include "../core/Keysplit.h"
@@ -33,6 +34,7 @@
 #include "../instruments/PipeOrganModule.h"
 #include "../effects/Arpeggiator.h"
 #include "../instruments/PianoModule.h"
+#include "../instruments/Later.h"
 #include "../instruments/PluckedModule.h"
 #include "../instruments/VoiceModule.h"
 
@@ -138,6 +140,7 @@ juce::String PatchLibrary::instrumentOf (const juce::XmlElement& module)
         if (m->getStringAttribute ("id") == "guitar") return PatchLibrary::guitarName;
         if (m->getStringAttribute ("id") == "bass") return PatchLibrary::bassName;
         if (m->getStringAttribute ("id") == "voice") return PatchLibrary::voiceName;
+        if (const auto* later = laterInstrument (m->getStringAttribute ("id"))) return later->name;
         if (m->getStringAttribute ("id") == "plugin")  return m->getStringAttribute ("plugin");
         if (m->getStringAttribute ("id") == "player")  return PatchLibrary::playerName;
         if (m->getStringAttribute ("id") == "vocoder") return PatchLibrary::vocoderName;
@@ -341,6 +344,7 @@ void PatchLibrary::rescan()
     addModelled (guitarSounds(), guitarName);
     addModelled (bassSounds(), bassName);
     addModelled (voiceSounds(), voiceName);
+    for (const auto& later : laterInstruments()) addModelled (later.sounds(), later.name);
     for (size_t i = 0; i < atomicSounds().size(); ++i)
     {
         Entry e { atomicSounds()[i].name, atomicSounds()[i].category };
@@ -435,6 +439,7 @@ void PatchLibrary::rescan()
     instrumentNames.add (pipeName);
     instrumentNames.add (clavName);
     for (auto* name : { pianoName, guitarName, bassName, voiceName }) instrumentNames.add (name);
+    for (const auto& later : laterInstruments()) instrumentNames.add (later.name);
     for (const auto& d : juce::SharedResourcePointer<PluginList>()->instruments())
     {
         Entry e { d.name, pluginCategory };
@@ -496,12 +501,17 @@ int PatchLibrary::defaultSound (const juce::String& instrument) const
 juce::String PatchLibrary::groupOf (const juce::String& instrument) const
 {
     if (pluginNames.contains (instrument)) return pluginCategory;
-    if (instrument == organName || instrument == pipeName || instrument == clavName || instrument == pianoName) return "Organs and keys";
-    if (instrument == guitarName || instrument == bassName) return "Guitars and basses";
-    if (instrument == computerChipName || instrument == console8Name || instrument == console16Name) return "Chiptune synthesizers";
-    if (instrument == playerName || std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.sampled >= 0 && e.instrument == instrument; }))
-        return "Samplers";
-    return "Synthesizers";
+    const auto isIn = [&] (std::initializer_list<const char*> names) { return std::any_of (names.begin(), names.end(), [&] (const char* n) { return instrument == n; }); };
+    if (const auto* later = laterInstrument (instrument)) return later->group;
+    if (isIn ({ organName, pipeName, clavName, pianoName })) return "Organs and keys";
+    if (isIn ({ guitarName, bassName })) return "Guitars and basses";
+    if (isIn ({ computerChipName, console8Name, console16Name })) return "Synths: chiptune";
+    if (isIn ({ ladderName, bassLineName, duoName, monoName, patchName, pinName })) return "Synths: analog monos";
+    if (isIn ({ synthName, binauralName, grandName, polyName })) return "Synths: analog polys";
+    if (isIn ({ fmName, fmMatrixName, waveName })) return "Synths: digital";
+    if (isIn ({ atomicName, hyperName, morphName, supersawName })) return "Synths: virtual analog";
+    if (isIn ({ voiceName, vocoderName })) return "Synths: voices";
+    return "Samplers"; // the player's own recordings, and the sets of recordings, which have names of their own
 }
 
 int PatchLibrary::indexOfPlugin (const juce::PluginDescription& d) const
@@ -512,6 +522,15 @@ int PatchLibrary::indexOfPlugin (const juce::PluginDescription& d) const
 }
 
 bool PatchLibrary::load (int index, Chain& chain) const
+{
+    if (! open (index, chain)) return false;
+    if (const auto& e = list[(size_t) index]; ! e.isUser() && ! e.isPreset && e.imported < 0)
+        if (const auto dB = levelOf (chain.instrument().info.id, e.name); dB != 0.0f)
+            if (auto* v = chain.instrument().findParam ("volume")) v->set (Module::positionOf (*v, v->natural() + dB));
+    return true;
+}
+
+bool PatchLibrary::open (int index, Chain& chain) const
 {
     if (! juce::isPositiveAndBelow (index, (int) list.size())) return false;
     const auto& e = list[(size_t) index];
@@ -543,7 +562,8 @@ bool PatchLibrary::load (int index, Chain& chain) const
     {
         const auto i = (size_t) e.modelled;
         Module* m = nullptr;
-        if (e.instrument == pianoName) { m = &chain.piano(); m->apply (pianoSounds()[i].settings); }
+        if (const auto* later = laterInstrument (e.instrument)) { m = chain.instrumentWithId (later->id); m->apply (later->sounds()[i].settings); }
+        else if (e.instrument == pianoName) { m = &chain.piano(); m->apply (pianoSounds()[i].settings); }
         else if (e.instrument == voiceName) { m = &chain.voice(); m->apply (voiceSounds()[i].settings); chain.voice().setWords (voiceSounds()[i].words); }
         else
         {
@@ -579,6 +599,7 @@ bool PatchLibrary::load (int index, Chain& chain) const
             case preset::Kind::fm8:      m = &chain.fmMatrix(); break;
             case preset::Kind::micron:   m = &chain.atomic(); break;
             case preset::Kind::prophet5: m = &chain.vintagePoly(); break;
+            case preset::Kind::cz:       m = chain.instrumentWithId ("phase"); break;
             case preset::Kind::obxf:
                 if (! chain.synth().loadFxp (sound.data.getData(), sound.data.getSize())) return false;
                 m = &chain.synth();

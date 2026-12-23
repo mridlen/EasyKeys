@@ -32,6 +32,7 @@
 #include "../instruments/Console16Module.h"
 #include "../instruments/PipeOrganModule.h"
 #include "../instruments/PianoModule.h"
+#include "../instruments/Later.h"
 #include "../instruments/PluckedModule.h"
 #include "../instruments/VoiceModule.h"
 #include "../effects/Arpeggiator.h"
@@ -78,6 +79,7 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<GuitarModule>());
         instruments.push_back (std::make_unique<BassModule>());
         instruments.push_back (std::make_unique<VoiceModule>());
+        for (const auto& later : laterInstruments()) instruments.push_back (later.make());
         arp = std::make_unique<Arpeggiator>();
     }
 
@@ -94,12 +96,14 @@ Chain::Chain (Source source)
 
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createAmplifier, createEq, createVocoder, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
-                                                         createConvolution, createTape, createLimiter };
+                                                         createConvolution, createTape, createLimiter,
+                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper };
 
 Chain::~Chain() = default;
 
 std::unique_ptr<Module> Chain::makeSynth (const juce::String& id)
 {
+    if (const auto* later = laterInstrument (id)) return later->make();
     if (id == "obxf")     return std::make_unique<ObxfModule>();
     if (id == "fm")       return std::make_unique<FmModule>();
     if (id == "ladder")   return std::make_unique<LadderModule>();
@@ -323,7 +327,10 @@ void Chain::prepare (double sampleRate, int maxBlock)
 
 bool Chain::isBusy() const noexcept
 {
-    return instruments[(size_t) playingInstrument]->isBusy() || (arp != nullptr && arp->isBusy());
+    if (instruments[(size_t) playingInstrument]->isBusy() || (arp != nullptr && arp->isBusy())) return true;
+    for (int i = 0; i < count (playingOrder); ++i) // a loop goes round without a key, and a frozen sound stays
+        if (const auto& e = *effects[(size_t) slot (playingOrder, i)]; e.enabled.load (std::memory_order_relaxed) && e.isBusy()) return true;
+    return false;
 }
 
 bool Chain::isSettled() const noexcept
