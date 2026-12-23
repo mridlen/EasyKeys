@@ -20,6 +20,18 @@ float distortionShape (int model, float x, float gain, float bias);
 std::unique_ptr<Module> createTape();
 std::unique_ptr<Module> createAmplifier();
 
+// In Modulators.cpp
+std::unique_ptr<Module> createFlanger();
+std::unique_ptr<Module> createCrusher();
+std::unique_ptr<Module> createShifter();
+
+// In Grains.cpp
+std::unique_ptr<Module> createHarmonizer();
+std::unique_ptr<Module> createShimmer();
+std::unique_ptr<Module> createGrainDelay();
+
+std::unique_ptr<Module> createLooper(); // in Looper.cpp
+
 // In Pedals.cpp
 std::unique_ptr<Module> createCompressor();
 std::unique_ptr<Module> createLimiter();
