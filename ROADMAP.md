@@ -24,6 +24,23 @@ all of `tests/` (about 12,000 lines) and, for every section, ask:
 First a list for the user, with the time each section takes and a verdict: keep, simplify, merge or remove, and why. Nothing
 is removed until the user has agreed to the list. Note gaps found on the way as well. The full ASAN and TSAN checks stay as they are.
 
+### Modelled Brass and Modelled Woodwinds
+Asked 2026-12-23: two instruments, made the way the Modelled Piano, Guitar, Bass, Mallets and Electric Piano were:
+- Worked out as you play, with no recordings in the app. Real ones are measured (how loud each partial is, soft and loud,
+  how a note starts and stops, breath and noise), and the model is set by those numbers. The scripts in `tools/piano`,
+  `tools/pluck` and `tools/mallets` are the starting point; new ones go beside them.
+- Only recordings whose licence allows it are measured, and each is credited in `CREDITS.md` and in the app. First to
+  look at, licences and contents to be checked: VCSL (the piano's source too) and VSCO 2 Community Edition.
+- Processor time and memory are measured early, and each instrument gets its own ready-made sounds and tests.
+
+What is new here is that these notes are held by breath, not struck and left to ring. Loudness and brightness must follow
+the breath all through the note (from pressure, the wheel, a breath controller or an envelope), and overlapping notes
+should slur.
+- **Modelled Brass**: lips on a tube with a bell. Trumpet, flugelhorn, trombone (with its slide), French horn and tuba;
+  the brassy edge when played loud, mutes, falls and growls; one player or a section.
+- **Modelled Woodwinds**: an air jet (flute, piccolo, recorder, pan pipes), a single reed (clarinet, saxophones) and a
+  double reed (oboe, English horn, bassoon); breath and key noise, vibrato, overblowing and growl.
+
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
 - **Andromeda import** (messages that start `F0 00 00 0E 1D`, 2350 bytes for each program). Alesis's "A6 MIDI Sysex
