@@ -309,6 +309,7 @@ void PlayerPanel::fileDragMove (const juce::StringArray&, int x, int y)
 void PlayerPanel::filesDropped (const juce::StringArray& names, int x, int y)
 {
     aim (-1);
+    module.takeLastPlayed(); // a key played just before must not take the place of this one afterwards
     const auto n = map->keyAt (map->getLocalPoint (this, juce::Point<int> (x, y)).toFloat());
     if (n >= 0) choose (n);
     juce::Array<juce::File> all;

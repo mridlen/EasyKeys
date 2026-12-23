@@ -18,6 +18,7 @@ public:
     ~PianoModule() override;
 
     std::vector<Page> panel() override;
+    juce::String madeBy() const override { return "measured on pianos recorded by Alexander Holm (CC BY 3.0) and VCSL (CC0)"; }
 
     void prepareToPlay (double sampleRate, int maxBlock) override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -35,11 +36,12 @@ private:
     void handle (Strings&, const juce::MidiMessage&);
     void strike (Strings&, int key, float velocity);
     void tune (Strings&, int key);
+    void ringAlong (Strings&, float along);
     float inharmonicity (int key) const;
     float random();
 
     Param *hardness, *felt, *place, *dynamics, *length, *unison, *stretch, *ring, *condition, *growl,
-          *sympathy, *board, *lid, *hammerNoise, *keyNoise, *view, *width, *volume;
+          *sympathy, *board, *lid, *hammerNoise, *keyNoise, *view, *width, *volume, *kind;
 
     juce::CriticalSection making; // the message thread makes them, as the device thread may prepare them
     std::unique_ptr<Strings> strings;

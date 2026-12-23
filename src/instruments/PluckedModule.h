@@ -70,7 +70,7 @@ private:
         int quiet = 0;
         float squeak = 0, squeakTone = 0, squeakLow = 0;
     };
-    struct Waiting { int string, fret, key; float velocity; int way; juce::int64 at; };
+    struct Waiting { int string = 0, fret = 0, key = 0; float velocity = 0; int way = 0; juce::int64 at = 0; };
     static constexpr int chordKey = -2; // a string that all the keys of a chord hold together
 
     void handle (const juce::MidiMessage&);
@@ -96,7 +96,7 @@ private:
 
     float rate = 48000;
     std::array<String, numStrings> strings;
-    std::array<Waiting, 64> queue;
+    std::array<Waiting, 64> queue {};
     int numWaiting = 0, used = 6, tuned = -1;
     int wayNow = normal, latched = normal;
     int hand = 0;                              // the fret where the first finger is

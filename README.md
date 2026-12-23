@@ -141,7 +141,8 @@ Grouped as in the menu above the list of sounds.
   Eighteen sounds, made for the wah and the phaser
 - **Modelled Piano**, worked out as you play instead of recorded: felt hammers that harden the harder they strike, one
   to three strings for each key with the stiffness and the slow second decay of real ones, a soundboard and a case,
-  dampers, and strings that ring along with each other. Change the hammers, the strings' length, tuning and stretch,
+  dampers, and strings that ring along with each other. Choose a grand, a stage grand or an upright: how their partials
+  sound and die was measured on real ones. Change the hammers, the strings' length, tuning and stretch,
   how far each key's strings are from one another, the lid, the place you hear it from and the noises it makes; age it,
   or make a piano that nobody could build. Half-pedalling, the sostenuto and the soft pedal work where your keyboard
   sends them. Twenty-one sounds, from concert grands to felted uprights and honky-tonk. The recorded grand is in the Sampler
