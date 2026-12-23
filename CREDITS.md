@@ -39,7 +39,7 @@ and the Sega Genesis or Mega Drive (Yamaha YM2612 and Texas Instruments SN76489)
 known of how the chips work. No code from an emulator, and no sound or tune from a game, is here.
 
 **Modelled Piano** and its sounds were made for EasyKeys. It computes stiff strings, felt hammers and a soundboard from
-what is published about how pianos work; no recording, and no code or data of another piano program, is in it.
+what is published about how pianos work; no recording, and no code or data of another piano program, is in it. How loud each partial is and how fast it dies was measured on the Salamander Grand Piano by Alexander Holm, a Yamaha C5 (CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, https://github.com/sfzinstruments/SalamanderGrandPiano), with the scripts in `tools/piano`. No recording is in it.
 
 **Modelled Guitar**, **Modelled Bass** and their sounds were made for EasyKeys. Their strings are waveguides, in the manner
 of Kevin Karplus and Alex Strong's plucked string (1983) and its extensions by David Jaffe and Julius Smith. No recording is in them.

@@ -1,4 +1,5 @@
 #include "PianoModule.h"
+#include "PianoTable.h"
 #include "../effects/EffectTools.h"
 
 namespace ek
@@ -95,6 +96,24 @@ float betweenLog (std::initializer_list<std::pair<float, float>> points, float k
     return p->second;
 }
 
+/** What was measured of a partial, between the two nearest of the keys that were measured. */
+struct Measured { float gain, fast, slow, share; }; // the rates in decibels in a second
+Measured measured (int key, int n)
+{
+    namespace t = pianoTable;
+    const auto place = juce::jlimit (0.0f, (float) (t::numKeys - 1), (float) (key - t::firstKey) / (float) t::keyStep);
+    const auto low = juce::jmin (t::numKeys - 2, (int) place);
+    const auto part = place - (float) low;
+    const auto of = [n] (int k) -> const t::Partial& { return t::partials[juce::jmin (t::first[k] + n - 1, t::first[k + 1] - 1)]; };
+    const auto count = [] (int k) { return t::first[k + 1] - t::first[k]; };
+    auto mix = part;
+    if (n > count (low + 1)) mix = part < 0.99f && n <= count (low) ? 0.0f : part; // only the lower key has one so high
+    const auto &a = of (low), &b = of (low + 1);
+    const auto blend = [mix] (float x, float y) { return x + (y - x) * mix; };
+    return { juce::Decibels::decibelsToGain (0.5f * blend (a.gain, b.gain), -100.0f), std::pow (10.0f, blend (a.fast, b.fast) / 90.0f),
+             std::pow (10.0f, blend (a.slow, b.slow) / 90.0f), blend (a.share, b.share) / 255.0f };
+}
+
 /** Always the same for the same number, from -1 to 1. */
 float luck (int n)
 {
@@ -173,7 +192,7 @@ PianoModule::PianoModule() : Module ({ "piano", "Modelled Piano", "Hammers, stri
     hardness = &add (Param::percent ("hardness", "Hammer hardness", 0.5f));
     felt = &add (Param::percent ("felt", "Felt between", 0.0f));
     place = &add (Param::linear ("place", "Where it strikes", 3.0f, 50.0f, 12.0f, "%", 1));
-    dynamics = &add (Param::percent ("dynamics", "Dynamics", 0.6f));
+    dynamics = &add (Param::percent ("dynamics", "Dynamics", 0.42f));
     length = &add (Param::linear ("length", "Length", 1.0f, 3.0f, 2.7f, "m", 2));
     unison = &add (Param::percent ("unison", "Unison", 0.2f));
     stretch = &add (Param::linear ("stretch", "Stretch", 0.0f, 200.0f, 100.0f, "%"));
@@ -226,7 +245,10 @@ float PianoModule::random() { seed = seed * 1664525u + 1013904223u; return (floa
 /** How much a string's stiffness raises its higher partials: least in the middle of the bass, most at the top. */
 float PianoModule::inharmonicity (int key) const
 {
-    const auto big = betweenLog ({ { 21, 2.8e-4f }, { 36, 1.0e-4f }, { 48, 1.4e-4f }, { 60, 3.6e-4f }, { 84, 3.4e-3f }, { 108, 1.7e-2f } }, (float) key);
+    namespace t = pianoTable;
+    const auto place = juce::jlimit (0.0f, (float) (t::numKeys - 1), (float) (key - t::firstKey) / (float) t::keyStep);
+    const auto low = juce::jmin (t::numKeys - 2, (int) place);
+    const auto big = t::inharmonicity[low] * std::pow (t::inharmonicity[low + 1] / t::inharmonicity[low], place - (float) low);
     // A short piano has thicker strings in the bass; the top is about the same in all
     const auto more = std::pow (2.7f / length->natural(), between ({ { 21, 2.8f }, { 48, 2.2f }, { 72, 0.8f }, { 108, 0.3f } }, (float) key));
     return juce::jmin (0.03f, big * more);
@@ -277,19 +299,20 @@ void PianoModule::prepareToPlay (double sr, int)
     ++s.version;
     for (int i = 0; i < numKeys; ++i) tune (s, i);
 
-    // The soundboard: resonances close together, which die away sooner the higher they are
-    auto hz = 52.0f;
+    // The soundboard: resonances close together, which die away sooner the higher they are. What it does to a string that
+    // rings is in what was measured of the partials already, so what is heard of it is mostly how it answers the blow.
+    auto hz = 40.0f;
     for (size_t b = 0; b < s.board.size(); ++b)
         for (int j = 0; j < lanes; ++j)
         {
             const auto n = (int) b * lanes + j;
-            const auto seconds = 0.42f * std::pow (hz / 60.0f, -0.42f) * (1.0f + 0.3f * luck (n + 900));
+            const auto seconds = (n % 3 == 0 ? 0.65f : 0.14f) * (1.0f + 0.3f * luck (n + 900)); // most of it is over at once, and some rings on
             const auto r = std::exp (-6.9f / (seconds * (float) sr)), w = twoPi * juce::jmin (hz, 0.45f * (float) sr) / (float) sr;
             auto& to = s.board[b];
             to.c[j] = r * std::cos (w);
             to.s[j] = r * std::sin (w);
             to.hit[j] = (1.0f - r) * 2.0f;
-            const auto size = (0.7f + 0.3f * luck (n + 300)) * (n % 2 == 0 ? 1.0f : -1.0f), apart = 0.7f * luck (n + 500);
+            const auto size = betweenLog ({ { 60, 0.7f }, { 125, 0.6f }, { 250, 0.6f }, { 500, 0.7f }, { 1000, 1.1f }, { 2000, 1.2f }, { 4000, 2.8f }, { 8000, 2.5f } }, hz) * (n % 3 == 0 ? betweenLog ({ { 50, 5.0f }, { 120, 2.5f }, { 300, 1.4f } }, hz) : 1.0f) * (0.7f + 0.3f * luck (n + 300)) * (n % 4 < 2 ? 1.0f : -1.0f), apart = 0.7f * luck (n + 500);
             to.out[j] = size * (1.0f + apart);
             s.boardRight[b][(size_t) j] = size * (1.0f - apart);
             hz += (15.0f + hz * 0.022f) * (1.0f + 0.5f * luck (n + 100));
@@ -345,10 +368,9 @@ void PianoModule::tune (Strings& s, int i)
     const auto where = juce::jlimit (0.02f, 0.5f, place->natural() / 100.0f * between ({ { 21, 1.0f }, { 72, 1.0f }, { 96, 0.6f }, { 108, 0.5f } }, key));
 
     const auto longer = ring->natural() * (1.0f - 0.35f * worn);
-    const auto shortTail = longer * 13.0f * std::pow (2.0f, -(key - 21.0f) / 25.0f), longTail = shortTail * 3.6f;
     const auto apart = unison->get();
     const auto spread = 0.35f + 26.0f * apart * apart * apart + 3.5f * apart; // cents, from one string of a key to the next
-    const auto more = 0.16f + 0.75f * apart;                                    // how much of it is in what stays
+    const auto more = 0.9f + 2.0f * apart;                                      // how much of it is in what stays, beside what was measured
 
     k.mass = betweenLog ({ { 21, 0.0056f }, { 36, 0.0049f }, { 60, 0.003f }, { 96, 0.0022f }, { 108, 0.0019f } }, key);
     k.power = between ({ { 21, 2.3f }, { 36, 2.3f }, { 60, 2.5f }, { 96, 3.0f }, { 108, 3.1f } }, key);
@@ -369,15 +391,14 @@ void PianoModule::tune (Strings& s, int i)
                 const auto offset = set == Key::prompt ? 0.0f : set == Key::after ? spread * (0.75f + 0.25f * luck (i * 7 + 3)) : set == Key::after2 ? -spread * (0.7f + 0.3f * luck (i * 7 + 4)) : 0.0f;
                 const auto f = (float) n * hz * std::sqrt (1.0f + stiffness * (float) (n * n)) / first * std::pow (2.0f, offset / 1200.0f);
                 if (f > top) { to.c[j] = to.s[j] = to.hit[j] = to.seen[j] = to.out[j] = 0.0f; continue; }
-                const auto own = std::pow (1.7f, luck (i * 97 + n)); // the bridge takes more of some partials than of others
-                const auto tail = (set == Key::prompt ? shortTail : longTail) * own;
-                const auto loss = 6.9f / tail + (0.9f * f / 1000.0f + 0.55f * f * f * 1.0e-6f) / longer * (1.0f + worn) * (set == Key::prompt ? 1.0f : 0.6f);
+                const auto was = measured (i + lowest, n);
+                const auto loss = (set == Key::prompt ? was.fast : was.slow) * 0.11513f / longer * (1.0f + worn * f / 2000.0f);
                 const auto w = twoPi * f, r = std::exp (-loss * dt);
                 to.c[j] = r * std::cos (w * dt);
                 to.s[j] = r * std::sin (w * dt);
                 const auto at = std::sin (juce::MathConstants<float>::pi * (float) n * where);
                 const auto push = dt * at * 2.0f / (mass * w);
-                const auto heard = tension * juce::MathConstants<float>::pi * (float) n / metres * k.level * (luck (i + 1300) > 0.0f ? 1.0f : -1.0f); // which way is up doesn't matter, but not every string should push at once
+                const auto heard = tension * juce::MathConstants<float>::pi * (float) n / metres * k.level * was.gain * (luck (i + 1300) > 0.0f ? 1.0f : -1.0f); // which way is up doesn't matter, but not every string should push at once
                 if (set == Key::along)
                 {
                     to.hit[j] = 1.6f * dt * std::sqrt (440.0f / (440.0f + f)); // how much of what the bridge does it takes up in a second
@@ -386,7 +407,7 @@ void PianoModule::tune (Strings& s, int i)
                 }
                 else
                 {
-                    to.hit[j] = push * (set == Key::prompt ? 1.0f : more * (set == Key::after ? 1.0f : -0.7f));
+                    to.hit[j] = push * (set == Key::prompt ? 1.0f - was.share : more * was.share * (k.from[Key::after2] == k.from[Key::along] ? 1.0f : set == Key::after ? 0.85f : 0.25f + 0.4f * apart));
                     to.seen[j] = set == Key::prompt ? at : 0.0f;
                     to.out[j] = heard;
                     k.giveAll += to.seen[j] * to.hit[j] * to.s[j];
@@ -480,7 +501,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         s.body.set (tools::Biquad::peak, 260.0f, 0.7f, 3.0f * (1.0f - s.lidAt), rate);
     }
     const auto knocking = hammerNoise->get();
-    const auto along = sympathy->get() * sympathy->get() * 4.0f;
+    const auto along = sympathy->get() * sympathy->get() * 0.45f;
 
     auto event = midi.begin();
     for (int done = 0; done < total;)
@@ -523,6 +544,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                 const auto keep = std::exp (-pull * dt);
                 const auto give = dt * dt / k.mass + k.giveAll;
                 const auto stiff = k.stiff * (s.soft ? 0.4f : 1.0f);
+                const auto blow = 0.0011f * knocking * betweenLog ({ { 48, 0.6f }, { 60, 0.6f }, { 90, 0.6f }, { 96, 1.6f }, { 102, 3.0f }, { 108, 12.0f } }, (float) (i + lowest));
                 for (; done2 < n && k.touching; ++done2)
                 {
                     float at[lanes] {};
@@ -568,7 +590,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                         }
                     }
                     for (int j = 0; j < lanes; ++j) sum[done2 * lanes + j] += heard[j];
-                    thud[done2] += force * 0.0011f * knocking;
+                    thud[done2] += force * blow;
                     if (++k.contact > (int) (0.02f * sr) || (free <= 0.0f && k.speed < 0.0f)) k.touching = false;
                 }
             }
@@ -579,7 +601,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                     for (int b = 0; b < last; ++b)
                         k.bundles[(size_t) (k.from[set] + b)].run (nullptr, std::exp (-pull * (1.0f + 0.25f * (float) b) * dt), sum + done2 * lanes, n - done2);
                     // The highest die first, and then take no more work
-                    if (! k.touching && last > 0 && k.bundles[(size_t) (k.from[set] + last - 1)].energy() < 1.0e-13f)
+                    if (! k.touching && last > 0 && k.bundles[(size_t) (k.from[set] + last - 1)].energy() < 1.0e-11f)
                     {
                         k.bundles[(size_t) (k.from[set] + last - 1)].clear();
                         --last;
@@ -617,7 +639,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                     k.bundles[(size_t) b].run (in, std::exp (-pull * dt), with, n);
                     energy = juce::jmax (energy, k.bundles[(size_t) b].energy());
                 }
-                k.active[Key::along] = energy > 1.0e-13f || ringsAlong ? 1 : 0;
+                k.active[Key::along] = energy > 1.0e-11f || ringsAlong ? 1 : 0;
                 if (k.active[Key::along] == 0) for (int b = k.from[Key::along]; b < k.from[Key::along + 1]; ++b) k.bundles[(size_t) b].clear();
                 for (int t = 0; t < n; ++t)
                 {
@@ -641,7 +663,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
                 s.knock *= s.knockFall;
             }
             s.lastBridge[t] = bridge[t];
-            bridge[t] = bridge[t] * 1.0f + thud[t] * 5.0f;
+            bridge[t] = bridge[t] * 0.06f + thud[t] * 5.0f;
         }
         for (int t = n; t < chunk; ++t) s.lastBridge[t] = 0.0f;
 
@@ -652,7 +674,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
             auto wl = 0.0f, wr = 0.0f;
             for (int j = 0; j < lanes; ++j) { wl += woodLeft[t * lanes + j]; wr += woodRight[t * lanes + j]; }
             const auto wood = s.boardLevel.getNextValue() * 3.0f, g = s.loud.getNextValue();
-            const auto l = s.spread[0].next (left[t] + thud[t] * 0.5f) + wl * wood, r = s.spread[1].next (right[t] + thud[t] * 0.5f) + wr * wood;
+            const auto l = s.spread[0].next (left[t]) + wl * wood, r = s.spread[1].next (right[t]) + wr * wood;
             buffer.setSample (0, done + t, g * s.body.tick (0, s.lidTone.tick (0, s.low.tick (0, l))));
             buffer.setSample (1, done + t, g * s.body.tick (1, s.lidTone.tick (1, s.low.tick (1, r))));
         }

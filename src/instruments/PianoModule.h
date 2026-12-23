@@ -18,6 +18,11 @@ public:
     ~PianoModule() override;
 
     std::vector<Page> panel() override;
+    juce::String madeBy() const override
+    {
+        return "Made for EasyKeys. How loud each partial is and how fast it dies was measured on the Salamander Grand Piano by Alexander Holm, a Yamaha C5 "
+               "(CC BY 3.0, https://creativecommons.org/licenses/by/3.0/, https://github.com/sfzinstruments/SalamanderGrandPiano). It holds no recording.";
+    }
 
     void prepareToPlay (double sampleRate, int maxBlock) override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
