@@ -192,7 +192,6 @@ void PluckedModule::prepareToPlay (double sr, int)
     {
         for (int c = 0; c < courses; ++c)
         {
-            if (c > 0 && kind == Kind::bass) continue;
             s.wire[c].wave.assign (length, 0.0f);
             s.wire[c].mask = (int) length - 1;
         }
@@ -225,7 +224,7 @@ void PluckedModule::reset()
     }
     for (auto& m : body) m.x = m.y = 0.0f;
     for (auto& c : coil) c = 0.0f;
-    lowCut[0] = lowCut[1] = airLow = 0.0f;
+    lowCut[0] = lowCut[1] = airLow = chest = 0.0f;
     heldKeys.fill (0.0f);
     numHeld = numWaiting = 0;
     chordAt = -1;
@@ -236,39 +235,78 @@ void PluckedModule::reset()
     busy = 0;
 }
 
-/** Works out what a round trip loses, and how long the wire has to be for the note to be in tune after that. */
+/** The coefficient of the filters that let high partials round sooner than low ones, as in a stiff wire: partial n is
+    then at n f (1 + B n^2)^0.5. B is about what it was in recordings with the knob where it starts. Found by halving,
+    at a partial in the middle of those that matter. */
+float PluckedModule::stiffFor (float hz) const
+{
+    const auto type = instrument->choiceIndex();
+    const auto isBass = kind == Kind::bass;
+    const auto much = stiffness->get() / 0.35f;
+    const auto b = (isBass ? (type == upright ? 5.0e-5f : 1.1e-4f) : type == nylon ? 7.0e-5f : 1.8e-4f) * much * much * std::exp2 (juce::jmax (0.0f, hz / 330.0f - 1.0f));
+    const auto period = rate / hz;
+    const auto n = juce::jlimit (3.0f, 20.0f, 3500.0f / hz);
+    const auto at = twoPi * juce::jmin (0.35f, n / period), first = twoPi / period;
+    const auto wanted = period * 0.5f * b * (n * n - 1.0f); // samples by which the higher one is early
+    const auto takes = [] (float a, float w) { const auto z = std::polar (1.0f, -w); return -std::arg ((a + z) / (1.0f + a * z)) / w; };
+    auto low = 0.0f, high = juce::jmin (0.94f, 1.0f - 2.0f / (1.0f + 0.35f * period / (float) bends)); // the wire has to stay long enough
+    if (high <= 0.0f) return 0.0f;
+    for (int i = 0; i < 12; ++i)
+    {
+        const auto a = 0.5f * (low + high);
+        ((float) bends * (takes (-a, first) - takes (-a, at)) < wanted ? low : high) = a;
+    }
+    return -low;
+}
+
+/** Works out what a round trip loses, and how long the wire has to be for the note to be in tune after that.
+    The times are those of recordings (tools/pluck/strings.py): the lowest partials last the longest, and from a corner
+    up all of them die away about as fast. A string also swings across the way it was plucked: a tenth as much and
+    less, but it is that which is heard at the end, as the body takes less from it. That is the second wire, unless
+    there are twelve strings. */
 void PluckedModule::tuneWire (String& s, int course, bool jump)
 {
     auto& w = s.wire[course];
     const auto which = (int) (&s - strings.data());
     const auto type = instrument->choiceIndex();
-    const auto isBass = kind == Kind::bass, isNylon = ! isBass && type == nylon, isUpright = isBass && type == upright;
-    const auto octave = course == 1 && which < 4 ? 12.0f : 0.0f, off = course == 1 ? 6.0f + 2.0f * luck (which) : 0.0f; // cents
+    const auto isBass = kind == Kind::bass, isNylon = ! isBass && type == nylon, isUpright = isBass && type == upright, isAcoustic = isBass ? isUpright : type <= nylon;
+    const auto isPair = twelve != nullptr && twelve->isOn(), isAcross = course == 1 && ! isPair;
+    const auto octave = isPair && course == 1 && which < 4 ? 12.0f : 0.0f, off = isAcross ? 0.4f : course == 1 ? 6.0f + 2.0f * luck (which) : 0.0f; // cents
     const auto note = s.noteWas + octave + off / 100.0f;
     const auto hz = 440.0f * std::pow (2.0f, (note - 69.0f) / 12.0f);
     const auto period = juce::jlimit (4.0f, (float) w.mask - 6.0f, rate / hz);
 
-    // Seconds to die away by 60 dB: the whole, and what is around 3 kHz
+    // Seconds to die away by 60 dB: the lowest partials, and those above the corner
+    struct Dies { float whole, from, octaves, high, corner; };
+    const auto isWound = note < (type == nylon ? 55.0f : 58.0f);
+    const auto dies = isBass ? (isUpright ? Dies { 2.6f, 33.0f, 40.0f / 12.0f, 0.6f, 500.0f } : type == fretless ? Dies { 7.0f, 50.0f, 1.5f, 0.9f, 500.0f } : Dies { 11.0f, 55.0f, 1.2f, 1.3f, 600.0f })
+                    : isNylon ? Dies { 6.0f, 40.0f, 2.0f, 0.45f, 3000.0f }
+                    : type == steel ? Dies { 7.5f, 50.0f, 2.2f, 0.8f, 1200.0f }
+                    : type == semi ? Dies { 7.5f, 60.0f, 14.0f / 12.0f, 0.62f, isWound ? 700.0f : 1500.0f }
+                                   : Dies { 9.0f, 62.0f, 14.0f / 12.0f, 0.7f, isWound ? 700.0f : 1500.0f };
     const auto blend = [] (float from, float to, float amount) { return from * std::pow (to / from, amount); };
-    const auto longer = ring->natural();
-    const auto up = std::pow (2.0f, -(note - (isBass ? 28.0f : 40.0f)) / 30.0f);
-    auto whole = (isBass ? (isUpright ? 3.0f : 11.0f) : isNylon ? 4.0f : type == steel ? 6.5f : 10.0f) * up * longer;
-    auto high = (isBass ? (isUpright ? 0.18f : 0.75f) : isNylon ? 0.4f : type == steel ? 1.3f : 1.7f) * std::sqrt (up) * longer * std::pow (6.0f, bright->get() - 0.6f);
+    const auto rises = (note - dies.from) / 12.0f / dies.octaves; // electric strings and basses last as long up to there
+    const auto isEven = isBass ? ! isUpright : type >= electric;
+    const auto longer = ring->natural() * (isAcross ? (isAcoustic ? 2.2f : 3.5f) : 1.0f);
+    auto whole = dies.whole * std::exp2 (-(isEven ? juce::jmax (0.0f, rises) : rises)) * longer;
+    auto high = dies.high * std::exp2 (-0.25f * juce::jmax (0.0f, rises)) * ring->natural() * (isAcross ? 2.5f : 1.0f) * std::pow (6.0f, bright->get() - 0.6f);
+    high = 1.0f / juce::jmax (1.0f / 60.0f, 1.0f / high - 1.0f / whole); // both take their part
+    auto corner = dies.corner * std::pow (3.0f, bright->get() - 0.6f);
     const auto damp = std::sqrt (juce::jlimit (0.0f, 1.0f, s.dampWas));
     whole = blend (whole, juce::jmin (whole, isBass ? 0.09f : 0.05f), damp);
     high = blend (high, juce::jmin (high, 0.01f), damp);
 
     const auto turn = twoPi / period;
-    const auto q = juce::jmax (1.0e-4f, 6.9f / high * period / rate / (1.0f - std::cos (twoPi * 3000.0f / rate)));
-    w.dull = juce::jmin (1.0f + 0.5f / q - std::sqrt (1.0f / q + 0.25f / (q * q)), 0.12f * period / (1.0f + 0.12f * period));
-    w.stiff = -0.6f * stiffness->get() * (isNylon ? 0.4f : 1.0f);
+    w.loses = 1.0f - std::exp (-6.9f * period / rate / high);
+    w.dull = std::exp (-twoPi * juce::jlimit (0.7f * hz, 0.4f * rate, corner) / rate);
+    if (jump) w.stiff = stiffFor (hz); // not while it sounds, or it would click
 
     using C = std::complex<float>;
     const auto z = std::polar (1.0f, -turn);
-    const auto filter = (1.0f - w.dull) / (C (1.0f) - w.dull * z);
+    const auto filter = 1.0f - w.loses * (1.0f - (1.0f - w.dull) / (C (1.0f) - w.dull * z));
     const auto pass = (w.stiff + z) / (C (1.0f) + w.stiff * z);
     w.keep = juce::jmin (0.99995f, std::exp (-6.9f * period / rate / whole) / std::abs (filter));
-    w.goal = juce::jmax (3.0f, period + (std::arg (filter) + 2.0f * std::arg (pass)) / turn);
+    w.goal = juce::jmax (3.0f, period + (std::arg (filter) + (float) bends * std::arg (pass)) / turn);
     if (jump) w.delay = w.goal;
 }
 
@@ -284,8 +322,7 @@ void PluckedModule::retune (String& s)
     {
         s.noteWas = want;
         s.dampWas = s.damp;
-        const auto many = twelve != nullptr && twelve->isOn() ? 2 : 1;
-        for (int c = 0; c < many; ++c) tuneWire (s, c, false);
+        for (int c = 0; c < courses; ++c) tuneWire (s, c, false);
     }
 }
 
@@ -360,20 +397,25 @@ void PluckedModule::play (int i, int fret, int key, float velocity, int way)
     const auto muted = juce::jmax (mute->get(), wheelTo->choiceIndex() == 1 ? wheel : 0.0f);
     s.damp = s.dampGoal = way == dead || way == mutedStroke ? 0.94f : juce::jmax (muted, way == palmMute ? 0.55f : 0.0f) * 0.8f;
     s.noteWas = s.note + s.tight; s.dampWas = s.damp;
-    const auto many = twelve != nullptr && twelve->isOn() ? 2 : 1;
     if (! wasSounding) { for (auto& w : s.wire) w.clear(); std::fill (s.plucked.begin(), s.plucked.end(), 0.0f); s.pluckLow = 0.0f; }
-    for (int c = 0; c < courses && ! s.wire[c].wave.empty(); ++c) if (c < many) tuneWire (s, c, true);
+    for (int c = 0; c < courses; ++c) tuneWire (s, c, true);
 
     // What plucks it: how long it touches, how sharp it is, and how much noise it makes
     const auto hard = hardness->get();
     const auto feel = 0.35f + 0.65f * velocity;
     auto seconds = with == plectrum ? 0.0004f : with == thumb && ! isBass ? 0.0018f : 0.0011f;
-    auto cutoff = (with == plectrum ? 3200.0f : with == thumb && ! isBass ? 700.0f : 1300.0f) * std::pow (6.0f, hard - 0.5f) * std::pow (feel, 0.9f);
+    auto cutoff = (with == plectrum ? 3200.0f : with == thumb && ! isBass ? 700.0f : 1300.0f) * std::pow (6.0f, hard - 0.5f) * std::pow (feel, 1.3f) * 1.05f;
     s.noise = with == plectrum ? 0.35f : 0.12f;
     auto size = 1.0f;
     const auto slaps = isBass && with == thumb && ! pops;
     if (slaps) { seconds = 0.0009f; cutoff *= 2.6f; size = 1.25f; }
     if (pops) { seconds = 0.00035f; cutoff *= 4.0f; size = 1.2f; }
+    // From recordings: nails and strings of gut are quicker than they feel, a finger on an upright is slower
+    const auto isNylon = ! isBass && type == nylon;
+    if (with == fingers && isNylon) { seconds *= 0.5f; cutoff *= 2.0f; }
+    else if (isBass && type == upright) { seconds *= 1.5f; cutoff *= 0.55f; }
+    else if (isBass) { seconds *= 0.3f; cutoff *= with == fingers ? 3.2f : with == plectrum ? 2.6f : 3.0f; }
+    else if (! isBass && with == plectrum && type >= electric) cutoff *= 0.75f;
     seconds *= std::pow (0.4f, hard - 0.5f);
     s.pluck = 1.0f;
     s.pluckStep = 1.0f / juce::jmax (4.0f, seconds * rate);
@@ -384,7 +426,7 @@ void PluckedModule::play (int i, int fret, int key, float velocity, int way)
     s.bite = slaps ? 0.75f : pops ? 0.95f : 0.0f;
 
     const auto spot = slaps ? 0.42f : pops ? 0.12f : juce::jlimit (0.02f, 0.5f, place->natural() * 0.01f * std::pow (2.0f, (float) juce::jmax (0, fret) / 24.0f));
-    for (int c = 0; c < many; ++c) s.wire[c].comb = juce::jlimit (1, (int) s.plucked.size() - 2, (int) (spot * s.wire[c].delay));
+    for (int c = 0; c < courses; ++c) s.wire[c].comb = juce::jlimit (1, (int) s.plucked.size() - 2, (int) (spot * s.wire[c].delay));
 
     s.pulses = 1; s.pulseGap = 0;
     if (way == harmonic || way == pinch)
@@ -393,7 +435,7 @@ void PluckedModule::play (int i, int fret, int key, float velocity, int way)
         s.pulses = way == harmonic ? 2 : 4;
         s.pulseGap = (int) (s.wire[0].delay / (float) s.pulses);
         s.pluckSize *= way == harmonic ? 0.75f : 0.6f;
-        if (way == harmonic) for (int c = 0; c < many; ++c) s.wire[c].comb = juce::jmax (1, (int) (0.13f * s.wire[c].delay));
+        if (way == harmonic) for (int c = 0; c < courses; ++c) s.wire[c].comb = juce::jmax (1, (int) (0.13f * s.wire[c].delay));
         s.noise = way == pinch ? 0.6f : 0.05f;
     }
     // Touched before it is plucked again
@@ -652,12 +694,12 @@ void PluckedModule::run (String& s, float* out, int n)
         else        { if (p <= 1) add (0.25f, p == 1 ? 0.65f : 0.9f); if (p >= 1 && p <= 3) add (0.155f, p == 2 ? 1.05f : 0.7f); if (p >= 3) add (0.065f, p == 3 ? 1.0f : 1.7f); }
     }
 
-    const auto many = twelve != nullptr && twelve->isOn() ? 2 : 1;
+    const auto across = twelve != nullptr && twelve->isOn() ? 1.0f : 0.07f; // how much the second wire gets
     const auto rattles = juce::jmax (s.bite, buzz->get() * 0.8f + (isSmooth ? 0.25f : 0.0f));
     const auto ringMask = (int) s.plucked.size() - 1;
     const auto squeakFall = std::exp (-1.0f / (0.06f * rate));
     float slope[courses];
-    for (int c = 0; c < many; ++c) slope[c] = (s.wire[c].goal - s.wire[c].delay) / (float) n * (s.pace < 1.0f && ! isSmooth ? 0.35f : 1.0f);
+    for (int c = 0; c < courses; ++c) slope[c] = (s.wire[c].goal - s.wire[c].delay) / (float) n * (s.pace < 1.0f && ! isSmooth ? 0.35f : 1.0f);
     auto most = 0.0f;
     for (int i = 0; i < n; ++i)
     {
@@ -682,7 +724,7 @@ void PluckedModule::run (String& s, float* out, int n)
         s.plucked[(size_t) s.pluckedAt] = in;
 
         auto sum = 0.0f;
-        for (int c = 0; c < many; ++c)
+        for (int c = 0; c < courses; ++c)
         {
             auto& w = s.wire[c];
             auto* wave = w.wave.data();
@@ -694,16 +736,16 @@ void PluckedModule::run (String& s, float* out, int n)
             auto x = -f * (f - 1.0f) * (f - 2.0f) / 6.0f * y0 + (f + 1.0f) * (f - 1.0f) * (f - 2.0f) * 0.5f * y1
                      - (f + 1.0f) * f * (f - 2.0f) * 0.5f * y2 + (f + 1.0f) * f * (f - 1.0f) / 6.0f * y3;
             w.low = x + w.dull * (w.low - x);
-            x = w.low * w.keep;
-            for (int k = 0; k < 4; k += 2)
+            x = (x - w.loses * (x - w.low)) * w.keep;
+            for (int k = 0; k < 2 * bends; k += 2)
             {
                 const auto y = w.stiff * (x - w.ap[k + 1]) + w.ap[k];
                 w.ap[k] = x; w.ap[k + 1] = y;
                 x = y;
             }
             if (s.choking) x *= 0.3f;
-            x += in - s.plucked[(size_t) ((s.pluckedAt - w.comb) & ringMask)];
-            if (rattles > 0.0f)
+            x += (c == 0 ? 1.0f : across) * (in - s.plucked[(size_t) ((s.pluckedAt - w.comb) & ringMask)]);
+            if (rattles > 0.0f && (c == 0 || across == 1.0f))
             {
                 // It comes down on the frets, or on the wood where there are none
                 s.peak = juce::jmax (std::abs (x), s.peak * 0.99997f);
@@ -724,7 +766,7 @@ void PluckedModule::run (String& s, float* out, int n)
         out[i] += sum;
         most = juce::jmax (most, std::abs (sum));
     }
-    if (s.pace >= 1.0f || isSmooth) for (int c = 0; c < many; ++c) s.wire[c].delay = s.wire[c].goal;
+    if (s.pace >= 1.0f || isSmooth) for (int c = 0; c < courses; ++c) s.wire[c].delay = s.wire[c].goal;
     const auto which = (size_t) (&s - strings.data());
     shownLoud[which].store (juce::jmax (most, shownLoud[which].load (std::memory_order_relaxed) * 0.995f), std::memory_order_relaxed);
 
@@ -767,7 +809,7 @@ void PluckedModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             const auto seconds = (i < 6 ? 0.24f : 0.13f) * std::pow (hz / 150.0f, -0.35f);
             const auto turns = std::exp (-6.9f / (seconds * rate)), w = twoPi * juce::jmin (hz, 0.45f * rate) / rate;
             m.c = turns * std::cos (w); m.s = turns * std::sin (w);
-            const auto size = (1.0f - turns) * 2.2f * (i < 3 ? 1.5f : 0.9f + 0.5f * luck (n + 50)) * (i % 2 == 0 ? 1.0f : -1.0f);
+            const auto size = (1.0f - turns) * 2.2f * (i < 3 ? 1.5f : 0.9f + 0.5f * luck (n + 50)) * (i % 2 == 0 ? 1.0f : -1.0f) * (hz > 600.0f && isAcoustic && type != steel ? 0.4f : 1.0f);
             const auto apart = i < 2 ? 0.0f : 0.75f * luck (n + 77);
             m.left = size * (1.0f + apart); m.right = size * (1.0f - apart);
         }
@@ -776,7 +818,7 @@ void PluckedModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     if (toneWas != toneAt)
     {
         toneWas = toneAt;
-        const auto t = pickupTone->get(), top = (isBass ? 3600.0f : 4600.0f) * (humbucker->isOn() ? 0.68f : 1.0f);
+        const auto t = pickupTone->get(), top = (isBass ? 3600.0f * 2.5f : 4600.0f) * (humbucker->isOn() ? 0.68f : 1.0f);
         coilG = std::tan (juce::MathConstants<float>::pi * juce::jmin (0.45f * rate, 450.0f * std::pow (top / 450.0f, t)) / rate);
         coilK = 1.3f - 0.8f * t;
     }
@@ -787,6 +829,10 @@ void PluckedModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     woody.setTargetValue (wood->get());
     const auto cut = twoPi * (isBass ? 22.0f : 55.0f) / rate;
     const auto airy = 1.0f - std::exp (-twoPi * 1800.0f / rate);
+    // How much of the string's lows, of all of it and of its highs is heard as it is, next to the body's own notes
+    static constexpr float bodySends[][3] { { 1.0f, 0.3f, 0.9f }, { 2.5f, 0.07f, 0.75f }, { 2.0f, 0.035f, 0.0f } };
+    const auto* sends = bodySends[isBass ? 2 : type == nylon ? 1 : 0];
+    const auto chesty = 1.0f - std::exp (-twoPi * (isBass ? 90.0f : 220.0f) / rate);
     const auto level = isAcoustic ? (isBass ? 0.30f : 0.26f) : isBass ? 0.30f : 0.30f;
 
     auto event = midi.begin();
@@ -838,8 +884,9 @@ void PluckedModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
             }
             // Wood sends out highs more easily than lows; pickups hardly hear the wood
             airLow += (x - airLow) * airy;
+            chest += (x - chest) * chesty;
             const auto w = woody.getNextValue(), g = loud.getNextValue() * evenly;
-            const auto direct = isAcoustic ? (0.45f * x + 0.9f * (x - airLow)) * (1.25f - 0.5f * w) : x;
+            const auto direct = isAcoustic ? (sends[0] * chest + sends[1] * x + sends[2] * (x - airLow)) * (1.25f - 0.5f * w) : x;
             const auto share = isAcoustic ? 1.7f * w : (! isBass && type == semi ? 0.6f : 0.12f) * w;
             l[done + i] = g * (direct + a * share);
             r[done + i] = g * (direct + b * share);

@@ -18,6 +18,7 @@ public:
     static constexpr int numStrings = 6;
 
     std::vector<Page> panel() override;
+    juce::String madeBy() const override { return "measured on recordings by Karoryfer Samples and FreePats (CC0)"; }
 
     void prepareToPlay (double sampleRate, int maxBlock) override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
@@ -36,14 +37,15 @@ public:
 private:
     static constexpr int chunk = 16, courses = 2, bodyModes = 40;
 
+    static constexpr int bends = 4;        // filters that make high partials come back sooner
     /** One length of wire: a wave that goes to the bridge and back. */
     struct Wire
     {
         std::vector<float> wave;
         int mask = 0, at = 0;
         float delay = 100, goal = 100;         // samples for a round trip, less what the filters take
-        float dull = 0.1f, keep = 0.99f, stiff = 0.0f; // what a round trip loses, and how stiff it is
-        float low = 0, ap[4] {};
+        float dull = 0.1f, loses = 0.1f, keep = 0.99f, stiff = 0.0f; // what a round trip loses, above a corner and everywhere, and how stiff it is
+        float low = 0, ap[2 * bends] {};
         int comb = 10;                         // from the finger to the bridge and back
         void clear();
     };
@@ -84,6 +86,7 @@ private:
     int stringFor (int key) const;
     void retune (String&);
     void tuneWire (String&, int course, bool jump);
+    float stiffFor (float hz) const;
     void run (String&, float* out, int n);
     void setUp();
     int switchFor (int key) const; // which key switch it is, or -1
@@ -111,7 +114,7 @@ private:
     // The body, and the pickups' own resonance
     struct Mode { float c = 0, s = 0, left = 0, right = 0, x = 0, y = 0; };
     std::array<Mode, bodyModes> body;
-    float bodyFor = -1, airLow = 0, coil[4] {}, coilG = 0, coilK = 1, toneWas = -1, lowCut[2] {};
+    float bodyFor = -1, airLow = 0, chest = 0, coil[4] {}, coilG = 0, coilK = 1, toneWas = -1, lowCut[2] {};
     juce::SmoothedValue<float> loud, woody;
     std::array<std::atomic<int>, numStrings> shownFret;
     std::array<std::atomic<float>, numStrings> shownLoud;
