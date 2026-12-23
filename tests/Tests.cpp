@@ -1543,6 +1543,19 @@ static void testLaterInstruments (const PatchLibrary& library)
         const auto strummed = play (c, { { 0.0, on (48) }, { 0.0, on (55) }, { 0.0, on (64) } }, 1.2)[0];
         check (partOf (strummed, hz (48), 0.7) > 0.0015 && partOf (strummed, hz (64), 0.7) > 0.0015 && rmsOf (strummed, 0.0, 0.06) < rmsOf (strummed, 0.35, 0.5), "a strum down, slowly: " + juce::String (partOf (strummed, hz (48), 0.7), 4) + ", " + juce::String (partOf (strummed, hz (64), 0.7), 4) + "; " + juce::String (rmsOf (strummed, 0.0, 0.06), 4) + ", " + juce::String (rmsOf (strummed, 0.35, 0.5), 4) + told());
         check (numPlayed() >= 4, "uses the strings there are:" + told());
+        // One key or two are strummed as they are, on any string and below the lowest
+        for (auto keys : std::vector<std::vector<int>> { { 39 }, { 45 }, { 57 }, { 72 }, { 50, 64 }, { 55, 74 } })
+        {
+            m.apply ({ { "strum", 1 }, { "strumMs", 10 }, { "noises", 0 }, { "buzz", 0 } });
+            std::vector<std::pair<double, M>> events;
+            for (auto k : keys) events.push_back ({ 0.0, on (k, 0.5f) });
+            const auto x = play (c, events, 1.2)[0];
+            for (auto k : keys)
+            {
+                const auto right = partOf (x, hz (k), 0.3), wrong = juce::jmax (partOf (x, hz (k - 5), 0.3), partOf (x, hz (k - 4), 0.3));
+                check (right > 0.0008 && right > 4.0 * wrong, "strummed, key " + juce::String (k) + " is that note: " + juce::String (right, 4) + ", a string off " + juce::String (wrong, 4));
+            }
+        }
         // Bent, and plucked in the middle, where there is no second harmonic
         m.apply ({ { "bendRange", 2 }, { "noises", 0 } });
         const auto bent = play (c, { { 0.0, M::pitchWheel (1, 16383) }, { 0.0, on (57) } }, 1.0)[0];
@@ -6767,7 +6780,7 @@ int main (int argc, char** argv)
         SampleStore::onlyIn = place.getChildFile ("samples");
         const auto wait = [] (PlayerModule& m)
         {
-            for (int i = 0; i < 800 && m.isImporting(); ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            waitFor ([&] { return ! m.isImporting(); }, 8000);
             juce::MessageManager::getInstance()->runDispatchLoopUntil (40);
         };
         const auto low = makeTone (mine.getChildFile ("low-tone.wav"), 1.5, 220.0, 44100.0), high = makeTone (mine.getChildFile ("high.wav"), 1.5, 440.0, 48000.0),
