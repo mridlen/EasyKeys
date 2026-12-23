@@ -12,26 +12,6 @@ How work goes in:
 
 ## Next
 
-### At least 100 ready-made sounds for each synthesizer
-Asked for 2026-12-23: 100 or more each, and fewer are fine for the simpler ones, like the Bass Line. Counted that day:
-
-| Goal | Sounds now |
-|---|---|
-| 100 | 3-Osc Analog 50, Hyper Synth 49, FM Digital 45, Vintage Poly 44, Wavetable Synth 43, Morph Lead 40, FM Matrix 39, Grand Poly 37, Supersaw 37, Patch Synth 31, Atomic Galaxy 30, Binaural Poly 25, Duophonic Synth 25, Pin Synth 24 |
-| 50 to 60 (proposed) | Mono Synth 37, Bass Line 30, 8-Bit Console 25, 8-Bit Computer 23, 16-Bit Console 23 |
-| 30 to 40 (proposed) | Talking Synth 21, Vocoder 15 |
-| Reached | OB Analog 621 |
-
-That is about 880 new sounds for the first row and 140 to 200 for the others. New synthesizers come with their full number.
-- **All our own**: none is copied or converted from somebody's bank, the user's imported ones included.
-- **Different from each other**: a hundred that a player would tell apart, not ten with a knob moved. Spread them over basses, leads,
-  pads, keys, plucks, brass, strings, bells, movement and effects, as suits each synth, and use what only that synth has. Have the
-  wheel, touch and pressure do something. A test compares the settings and the spectra, and names any two too alike.
-- **Checked as now**: each plays, isn't too quiet or too loud, stays finite and stops when let go; and all are near the
-  same loudness, so that going through them is no surprise.
-- **Heard**: one synth or two at a time, so that the user can listen and say which to change before the next.
-- The sounds there are now keep their names and settings, as songs and layouts use them. Bring the counts in the README up to date.
-
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
 - **Andromeda import** (messages that start `F0 00 00 0E 1D`, 2350 bytes for each program). Alesis's "A6 MIDI Sysex
@@ -97,6 +77,8 @@ sound file before touching it.
   Summit (101); and the Block Synth, in the style of Kurzweil's VAST (100). Seven effects: Flanger, Bit Crusher, Frequency
   Shifter, Harmonizer, Shimmer Reverb, Granular Delay and Looper. The Modelled Guitar and Bass measured on real ones. The synthesizers menu
   split by type. New sounds all near the same loudness. The tests in pieces, each a test of its own, that can be resumed.
+  At least 100 ready-made sounds for each synthesizer, and 50 for the simpler ones: a thousand new ones, all written here, and a
+  test that names any two that are too alike.
 - **PR #28**: the Modelled Piano measured on real ones: a grand, a stage grand and an upright to choose from, each partial as
   loud and as long as on the recordings; a soundboard and a pedal that no longer drown the strings; and a third of the
   work with the pedal down.

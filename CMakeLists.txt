@@ -186,7 +186,7 @@ endif()
 # ---- Tests: renders real audio offline, no sound card needed ----------------
 enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
-set(TEST_FILES tests/Tests.cpp tests/TestInstruments.cpp tests/TestLaterInstruments.cpp tests/TestModels.cpp tests/TestImports.cpp tests/TestSounds.cpp
+set(TEST_FILES tests/Tests.cpp tests/TestInstruments.cpp tests/TestLaterInstruments.cpp tests/TestModels.cpp tests/TestImports.cpp tests/TestSounds.cpp tests/TestAlike.cpp
     tests/TestEffects.cpp tests/TestSongs.cpp tests/TestPlugins.cpp tests/TestScreens.cpp)
 target_sources(easykeys_tests PRIVATE ${TEST_FILES})
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)

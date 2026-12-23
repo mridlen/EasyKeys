@@ -1467,9 +1467,12 @@ EK_TEST ("MIDI clock")
     beat = run (0.0, 0.3, true);
     heard = takenWith ([] (const M& m) { return m.isMidiStart(); });
     {
-        auto start = std::find_if (heard.begin(), heard.end(), [] (const auto& e) { return e.second.isMidiStart(); });
-        const auto after = start == heard.end() ? 0 : std::count_if (start, heard.end(), [] (const auto& e) { return e.second.isMidiClock(); });
-        check (start != heard.end() && after >= 1, "Start, from the first beat, and ticks after it: " + juce::String ((int) after));
+        const auto start = [&] { return std::find_if (heard.begin(), heard.end(), [] (const auto& e) { return e.second.isMidiStart(); }); };
+        const auto ticksAfter = [&] { return start() == heard.end() ? 0 : std::count_if (start(), heard.end(), [] (const auto& e) { return e.second.isMidiClock(); }); };
+        // The song plays on until a tick has followed: a busy machine's clock may only just have seen the start
+        for (int k = 0; k < 60 && ticksAfter() == 0; ++k) { beat = run (beat, 0.05, true); for (auto& e : taken()) heard.push_back (e); }
+        const auto after = ticksAfter();
+        check (start() != heard.end() && after >= 1, "Start, from the first beat, and ticks after it: " + juce::String ((int) after));
     }
     beat = run (beat, 0.1, false);
     check (count (takenWith ([] (const M& m) { return m.isMidiStop(); }), [] (const M& m) { return m.isMidiStop(); }) == 1, "and Stop");

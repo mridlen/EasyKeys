@@ -275,7 +275,7 @@ int main (int argc, char** argv)
     // What each instrument costs when it is ready to play, as every part of every loaded layout holds one of each
     if (args.containsOption ("--levels")) // [--names=<file with a name in each line>] [--of=<instrument's name>]: what Levels.cpp should say; without names, for the later instruments
     {
-        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-levels", ""); PatchLibrary lib (folder);
+        const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("easykeys-levels-" + juce::Uuid().toString()); PatchLibrary lib (folder);
         juce::StringArray names; if (args.containsOption ("--names")) args.getFileForOption ("--names").readLines (names);
         const auto only = args.getValueForOption ("--of");
         Chain c; effectsOff (c);
@@ -344,7 +344,8 @@ int main (int argc, char** argv)
     });
    #endif
 
-    auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("easykeys-test", "");
+    // Not getNonexistentChildFile: two test processes started at once can choose the same one
+    auto temp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("easykeys-test-" + juce::Uuid().toString());
     deletedGoToTrash = false; // the tests leave the player's Trash alone
     makeTestBank (temp.getChildFile ("samples/test"));
    #if JUCE_WINDOWS

@@ -794,14 +794,14 @@ EK_TEST ("reverb controls")
 EK_TEST ("the dry sound gets through the effects")
 {
     // With the last effect's mix at 0%, or that effect off, a sound is as loud as with no effects at all
-    const auto place = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("easykeys-dry-sounds");
+    const auto place = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("easykeys-dry-sounds" + juce::Uuid().toString());
     place.deleteRecursively();
     PatchLibrary lib (place);
     int tried = 0;
     for (int i = 0; i < (int) lib.entries().size() && tried < 12; i += 37)
     {
         Chain c;
-        if (lib.entries()[(size_t) i].instrument == PatchLibrary::vocoderName) continue; // silent until someone speaks
+        if (lib.entries()[(size_t) i].instrument == PatchLibrary::vocoderName || lib.groupOf (lib.entries()[(size_t) i].instrument) == "Samplers") continue; // silent until someone speaks, and without its recordings
         if (! lib.load (i, c) || c.numEffects() == 0) continue;
         ++tried;
         const auto name = lib.entries()[(size_t) i].name;
@@ -828,12 +828,13 @@ EK_TEST ("the dry sound gets through the effects")
     check (tried > 3, "sounds with effects were tried: " + juce::String (tried));
 
     // And through a whole song, as it is played, with the last effect switched and turned as the screen does
+    int songs = 0;
     for (int i = 0; i < (int) lib.entries().size(); i += 97)
     {
         Song song;
         song.prepare (48000, 256);
         auto& part = *song.current().keysplit.parts()[0];
-        if (lib.entries()[(size_t) i].instrument == PatchLibrary::vocoderName) continue; // silent until someone speaks
+        if (lib.entries()[(size_t) i].instrument == PatchLibrary::vocoderName || lib.groupOf (lib.entries()[(size_t) i].instrument) == "Samplers") continue; // silent until someone speaks, and without its recordings
         if (! lib.load (i, part.chain) || part.chain.numEffects() == 0) continue;
         const auto name = lib.entries()[(size_t) i].name;
         juce::AudioBuffer<float> out (2, 256);
@@ -858,6 +859,7 @@ EK_TEST ("the dry sound gets through the effects")
         const auto on = level();
         last.enabled = false;
         const auto off = level();
+        ++songs;
         check (off > 0.1f * on, name + " in a song: the last effect (" + last.info.id + ") off: " + juce::String (off) + " against " + juce::String (on));
         if (auto* mix = last.findParam ("mix"))
         {
@@ -867,6 +869,7 @@ EK_TEST ("the dry sound gets through the effects")
             check (dry > 0.1f * on, name + " in a song: the last effect (" + last.info.id + ") at mix 0%: " + juce::String (dry) + " against " + juce::String (on));
         }
     }
+    check (songs > 3, "songs with effects were tried: " + juce::String (songs));
     place.deleteRecursively();
 }
 
@@ -1010,7 +1013,7 @@ EK_TEST ("convolution reverb")
     }
 
     // One's own
-    const auto place = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("easykeys-test-spaces");
+    const auto place = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("easykeys-test-spaces" + juce::Uuid().toString());
     place.deleteRecursively();
     SampleStore::onlyIn = place;
     cr.apply ({ { "space", (float) CR::ownSpace() }, { "mix", 1.0f } });
@@ -1236,7 +1239,8 @@ EK_TEST ("flanger, bit crusher and frequency shifter")
         const auto c = createCrusher();
         c->apply ({ { "bits", 3 }, { "speed", 48000 } });
         std::set<int> steps;
-        for (auto v : passThrough (*c, sine (110, 0.99f, 0.5))[0]) steps.insert ((int) std::lround (v * 1000));
+        const auto crushed = passThrough (*c, sine (110, 0.99f, 0.5));
+        for (auto v : crushed[0]) steps.insert ((int) std::lround (v * 1000));
         check (steps.size() >= 7 && steps.size() <= 9, "three bits are at most nine steps: " + juce::String ((int) steps.size()));
         c->apply ({ { "bits", 16 }, { "speed", 4000 } });
         const auto x = passThrough (*c, sine (300, 0.5f, 1.2))[0];
