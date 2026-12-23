@@ -894,7 +894,7 @@ const std::vector<FmMatrixSound>& fmMatrixSounds()
             { "op2sustain", 0 }, { "op2touch", 0.8f }, { "mod12", 0.7f }, { "op3coarse", r2 }, { "op3fine", 0.005f }, { "op3decay", 700 }, { "op3sustain", 0 },
             { "op3release", 400 }, { "op4coarse", r3 }, { "op4decay", 90 }, { "op4sustain", 0 }, { "mod34", 0.5f }, { "out3", 0.5f }, { "route1from", modEnv },
             { "route1to", pitch }, { "route1amount", 0.5f }, { "modDecay", 60 } } },
-        { "Plastic Comb", "FM Matrix plucks", { { "op1wave", narrowPulse }, { "op1decay", 240 }, { "op1sustain", 0 }, { "op1release", 150 }, { "op2coarse", r5 },
+        { "Plastic Comb", "FM Matrix plucks", { { "op1wave", narrowPulse }, { "op1decay", 320 }, { "op1sustain", 0 }, { "op1release", 150 }, { "op2coarse", r5 },
             { "op2decay", 90 }, { "op2sustain", 0 }, { "mod12", 0.25f }, { "filterType", bandPass }, { "cutoff", 1500 }, { "resonance", 0.25f }, { "route1from", modEnv },
             { "route1to", filter }, { "route1amount", 40 }, { "modDecay", 90 } } },
         { "Bamboo", "FM Matrix plucks", { { "op1decay", 250 }, { "op1sustain", 0 }, { "op1release", 180 }, { "op1touch", 0.6f }, { "op2coarse", r1 }, { "op2fine", 0.7f },
