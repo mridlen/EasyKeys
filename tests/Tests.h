@@ -154,7 +154,7 @@ inline Render render (Chain& chain, double held, double total, double sr = 48000
     juce::AudioBuffer<float> buffer (2, block);
     const auto blocks = (int) (total * sr / block), off = (int) (held * sr / block);
     Render r;
-    double sum = 0, tailSum = 0;
+    double sum = 0, tailSum = 0, right = 0, rightTail = 0; // of the two sides the louder counts
     float previous = 0;
     for (int b = 0; b < blocks; ++b)
     {
@@ -170,14 +170,24 @@ inline Render render (Chain& chain, double held, double total, double sr = 48000
             r.peak = juce::jmax (r.peak, std::abs (l), std::abs (q));
             r.maxStep = juce::jmax (r.maxStep, std::abs (l - previous));
             previous = l;
-            sum += l * l;
-            if (b >= blocks * 9 / 10) tailSum += l * l;
+            sum += l * l; right += q * q;
+            if (b >= blocks * 9 / 10) { tailSum += l * l; rightTail += q * q; }
             r.left.push_back (l);
         }
     }
-    r.rms = (float) std::sqrt (sum / (double) (blocks * block));
-    r.tail = (float) std::sqrt (tailSum / (double) (blocks * block / 10));
+    r.rms = (float) std::sqrt (juce::jmax (sum, right) / (double) (blocks * block));
+    r.tail = (float) std::sqrt (juce::jmax (tailSum, rightTail) / (double) (blocks * block / 10));
     return r;
+}
+
+/** Loud enough: over the whole time, or as a short sound is, by its start. */
+inline bool isHeard (const Render& r) { return r.rms > 0.02f || (r.rms > 0.008f && r.peak > 0.1f); }
+
+/** What was measured, to go with what failed. */
+inline juce::String said (const Render& one, const Render& chord)
+{
+    return ": rms " + juce::String (one.rms, 4) + ", peak " + juce::String (one.peak, 3) + ", left " + juce::String (one.tail, 5)
+         + "; a chord's " + juce::String (chord.rms, 4) + ", " + juce::String (chord.peak, 3) + ", " + juce::String (chord.tail, 5);
 }
 
 /** How loud it is at its loudest, for 0.4 s, as ears hear it (roughly as ITU-R BS.1770 weighs it), and its peak. */

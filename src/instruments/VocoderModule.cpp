@@ -301,7 +301,7 @@ const std::vector<VocoderSound>& vocoderSounds()
         { "Velvet Robot", { { "bands", 0.5f }, { "thick", 0.45f }, { "smooth", 0.4f }, { "low", 0.35f }, { "bright", 0.3f }, { "consonants", 0.4f }, { "release", 0.35f } } },
         { "Sharp Tongue", { { "bands", 1.0f }, { "smooth", 0.0f }, { "consonants", 1.0f }, { "bright", 0.8f }, { "thick", 0.0f }, { "attack", 0.0f }, { "release", 0.1f } } },
         { "Slow Ghost", { { "bands", 0.5f }, { "smooth", 1.0f }, { "attack", 0.8f }, { "release", 1.0f }, { "breath", 0.35f }, { "thick", 0.6f }, { "consonants", 0.1f } } },
-        { "Hollow Tube", { { "bands", 0.0f }, { "shape", 1.0f }, { "formant", 0.42f }, { "smooth", 0.3f }, { "thick", 0.0f }, { "consonants", 0.2f }, { "bright", 0.25f } } },
+        { "Hollow Tube", { { "bands", 0.0f }, { "shape", 1.0f }, { "formant", 0.42f }, { "smooth", 0.3f }, { "thick", 0.0f }, { "consonants", 0.2f }, { "bright", 0.25f }, { "volume", 0.58f } } },
         { "Cartoon Friend", { { "bands", 1.0f }, { "formant", 0.68f }, { "smooth", 0.1f }, { "thick", 0.35f }, { "consonants", 0.55f }, { "bright", 0.55f } } },
         { "Stadium Speech", { { "bands", 1.0f }, { "thick", 1.0f }, { "low", 0.5f }, { "bright", 0.75f }, { "smooth", 0.3f }, { "release", 0.6f }, { "consonants", 0.6f } } },
         { "Cassette Announcer", { { "bands", 0.0f }, { "low", 0.0f }, { "bright", 0.2f }, { "smooth", 0.2f }, { "shape", 0.5f }, { "breath", 0.1f }, { "consonants", 0.45f } } },

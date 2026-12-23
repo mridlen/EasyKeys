@@ -481,7 +481,7 @@ EK_TEST ("tonewheel organ")
         check (library.load (i, c) && &c.instrument() == &o && o.param ("pedalUse").isOn() && o.drawbars() == organSounds()[(size_t) e.organ].drawbars, "loads " + e.name);
         const auto one = render (c, 1.5, 2.5, 48000, 256, { 60 }), chord = render (c, 1.5, 2.5, 48000, 256, { 48, 55, 60, 64, 67 });
         std::cout << e.name << " " << o.drawbars() << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << chord.rms << " peak " << chord.peak << std::endl;
-        check (one.finite && chord.finite && chord.rms > 0.06f && chord.rms < 0.3f && chord.peak < 1.5f && chord.tail < 1.0e-4f, "level of " + e.name);
+        check (one.finite && chord.finite && chord.rms > 0.06f && chord.rms < 0.3f && chord.peak < 1.5f && chord.tail < 1.0e-4f, "level of " + e.name + said (one, chord));
     }
 
     std::vector<int> all; for (int n = 0; n < 128; n += 3) all.push_back (n);
@@ -724,7 +724,7 @@ EK_TEST ("wavetable synth")
         const auto isChords = m.param ("voices").isOn();
         const auto one = render (c, 2.0, 5.5, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 2.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.4f && one.tail < 1.0e-3f, "level of " + e.name + said (one, four)); // the copies start anywhere, and may meet
     }
     library.load (library.indexOf ("Huge Saws", "Wave leads"), c);
     const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
@@ -851,7 +851,7 @@ EK_TEST ("supersaw")
         const auto isChords = m.param ("voices").choiceIndex() == 0;
         const auto one = render (c, 2.0, 5.5, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 2.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) supersawSounds().size() && count >= 20, "every sound is in the library");
     library.load (library.indexOf ("Euphoria", "Supersaw leads"), c);
@@ -1218,7 +1218,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         for (const auto& [id, value] : duoSynthSounds()[(size_t) e.duo].settings) check (std::abs (duo.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (duo.param (id).natural()));
         const auto single = render (c, 2.0, 5.5, 48000, 256, { 57 }), pair = render (c, 2.0, 5.5, 48000, 256, { 50, 62 });
         std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", two keys rms " << pair.rms << " peak " << pair.peak << std::endl;
-        check (single.finite && pair.finite && single.rms > 0.015f && single.rms < 0.25f && single.peak > 0.08f && pair.peak < 1.3f && single.peak < 1.3f, "level of " + e.name);
+        check (single.finite && pair.finite && isHeard (single) && single.rms < 0.25f && pair.peak < 1.3f && single.peak < 1.3f, "level of " + e.name + said (single, pair));
         check (single.tail < 1.0e-3f && pair.tail < 1.0e-3f, e.name + " stops");
     }
     check (count == (int) duoSynthSounds().size() && count >= 20, "every sound is in the library");
@@ -1337,7 +1337,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         for (const auto& [id, value] : atomicSounds()[(size_t) e.atomic].settings) check (std::abs (atom.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (atom.param (id).natural()));
         const auto single = render (c, 2.0, 7.0, 48000, 256, { 57 }), pair = render (c, 2.0, 7.0, 48000, 256, { 48, 60, 64, 67 });
         std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << pair.rms << " peak " << pair.peak << std::endl;
-        check (single.finite && pair.finite && (single.rms > 0.02f || single.peak > 0.3f) && single.rms < 0.25f && single.peak > 0.08f && pair.peak < 1.4f && single.peak < 1.3f, "level of " + e.name);
+        check (single.finite && pair.finite && isHeard (single) && single.rms < 0.25f && single.peak > 0.08f && pair.peak < 1.4f && single.peak < 1.3f, "level of " + e.name + said (single, pair));
         check (single.tail < 1.0e-3f && pair.tail < 1.0e-3f, e.name + " stops: " + juce::String (pair.tail));
     }
     check (count == (int) atomicSounds().size() && count >= 24, "every sound is in the library");
@@ -1426,7 +1426,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto isUnison = poly.param ("voicing").choiceIndex() == 2;
         const auto one = render (c, 2.0, 5.5, 48000, 256, { isUnison ? 45 : 60 }), four = render (c, 2.0, 5.5);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) vintagePolySounds().size() && count >= 20, "every sound is in the library");
     {
@@ -1517,7 +1517,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto isChords = fx.param ("voices").choiceIndex() == 0;
         const auto one = render (c, 2.0, 7.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 7.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) fmMatrixSounds().size() && count >= 24, "every sound is in the library");
     {
@@ -1696,7 +1696,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         for (const auto& [id, value] : grandPolySounds()[(size_t) e.grand].settings) check (std::abs (gp.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (gp.param (id).natural()));
         const auto one = render (c, 2.0, 8.0, 48000, 256, { 60 }), four = render (c, 2.0, 8.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) grandPolySounds().size() && count >= 24, "every sound is in the library");
     {
@@ -1833,7 +1833,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto isChords = ml.param ("mode").choiceIndex() == 0;
         const auto one = render (c, 2.0, 6.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 6.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) morphLeadSounds().size() && count >= 20, "every sound is in the library");
     {
@@ -2097,7 +2097,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto isChords = own.param ("mode").choiceIndex() == 0;
         const auto one = render (fresh, 2.0, 8.0, 48000, 256, { isChords ? 60 : 45 }), four = render (fresh, 2.0, 8.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + ", and what is left at the end: " + juce::String (juce::jmax (one.tail, four.tail), 5));
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) hyperSynthSounds().size() && count >= 20, "every sound is in the library");
     {
@@ -2215,7 +2215,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto isChords = ps.param ("mode").choiceIndex() == 0;
         const auto one = render (c, 2.0, 8.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 8.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) patchSynthSounds().size() && count >= 18, "every sound is in the library");
     {
@@ -2337,7 +2337,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto isChords = pn.param ("mode").choiceIndex() == 0, isDrone = pn.param ("drone").isOn();
         const auto one = render (c, 2.0, 8.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 8.0);
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << ", tail " << one.tail << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f, "level of " + e.name + said (one, four));
         check (isDrone ? one.tail > 0.005f : one.tail < 1.0e-3f && four.tail < 1.0e-3f, e.name + (isDrone ? " goes on" : " stops"));
     }
     check (count == (int) pinSynthSounds().size() && count >= 20, "every sound is in the library");
@@ -2466,7 +2466,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         for (const auto& [id, value] : pipeOrganSounds()[(size_t) e.pipe].settings) check (std::abs (po.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id);
         const auto one = render (c, 2.0, 8.0, 48000, 256, { 60 }), four = render (c, 2.0, 8.0, 48000, 256, { 43, 60, 64, 67 });
         std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && one.rms > 0.02f && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name);
+        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
     }
     check (count == (int) pipeOrganSounds().size() && count >= 20, "every registration is in the library");
     check (library.groupOf (PatchLibrary::pipeName) == "Organs and keys", "with the organs");

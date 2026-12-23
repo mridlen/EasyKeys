@@ -638,9 +638,9 @@ const std::vector<VintagePolySound>& vintagePolySounds()
         { "Suspended Fifths", "Vintage Poly pads", { { "bTune", 7 }, { "bLevel", 0.55f }, { "cutoff", 1000 }, { "envAmount", 0.2f }, { "filterAttack", 1200 },
             { "filterDecay", 3000 }, { "loudAttack", 500 }, { "loudRelease", 1700 }, { "voicing", ten }, { "width", 0.7f } } },
         { "Whale Watching", "Vintage Poly pads", { { "aOctave", oneDown }, { "bOctave", twoDown }, { "cutoff", 300 }, { "resonance", 0.45f }, { "envAmount", 0.35f },
-            { "filterAttack", 2500 }, { "filterDecay", 4000 }, { "filterSustain", 0.2f }, { "loudAttack", 1500 }, { "loudRelease", 3500 } } },
+            { "filterAttack", 2500 }, { "filterDecay", 4000 }, { "filterSustain", 0.2f }, { "loudAttack", 1500 }, { "loudRelease", 2600 } } },
         { "High Clouds", "Vintage Poly pads", { { "aOctave", oneUp }, { "bOctave", oneUp }, { "bTune", 0.14f }, { "cutoff", 3000 }, { "keyTrack", trackHalf },
-            { "envAmount", 0 }, { "loudAttack", 900 }, { "loudRelease", 3000 }, { "vintage", 0.7f }, { "width", 1 }, { "voicing", ten } } },
+            { "envAmount", 0 }, { "loudAttack", 900 }, { "loudRelease", 2600 }, { "vintage", 0.7f }, { "width", 1 }, { "voicing", ten } } },
 
         { "Prophet Of Doom", "Vintage Poly leads", { { "aSync", 1 }, { "aPulse", 0.5f }, { "bLevel", 0.2f }, { "pmEnv", 0.7f }, { "pmFreqA", 1 }, { "filterDecay", 1500 },
             { "filterSustain", 0.2f }, { "cutoff", 2500 }, { "resonance", 0.3f }, { "envAmount", 0.25f }, { "voicing", unison }, { "glide", 60 } } },

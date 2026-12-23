@@ -626,7 +626,7 @@ const std::vector<SupersawSound>& supersawSounds()
             { "envelope", 60 }, { "filterDecay", 150 }, { "filterSustain", 0.25f }, { "resonance", 0.3f }, { "voices", oneNoteMode } } },
 
         { "Morning Mist", "Supersaw pads", { { "saws", nine }, { "detune", 0.3f }, { "mix", 0.8f }, { "width", 1 }, { "noise", 0.2f }, { "filterType", gentle },
-            { "cutoff", 1500 }, { "loudAttack", 1200 }, { "loudRelease", 3500 }, { "envelope", 20 }, { "filterAttack", 2500 }, { "filterDecay", 6000 } } },
+            { "cutoff", 1500 }, { "loudAttack", 1200 }, { "loudRelease", 2700 }, { "envelope", 20 }, { "filterAttack", 2500 }, { "filterDecay", 6000 } } },
         { "Cinema Floor", "Supersaw pads", { { "octave2", 0 }, { "wave2", 3 }, { "level2", 0.7f }, { "sub", 0.4f }, { "detune", 0.35f }, { "mix", 0.6f },
             { "cutoff", 600 }, { "envelope", 30 }, { "filterAttack", 3000 }, { "filterDecay", 8000 }, { "loudAttack", 900 }, { "loudRelease", 3000 } } },
         { "Highpass Heaven", "Supersaw pads", { { "filterType", highPass }, { "cutoff", 1200 }, { "resonance", 0.15f }, { "track", 0.8f }, { "saws", nine },

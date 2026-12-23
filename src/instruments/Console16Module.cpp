@@ -415,8 +415,7 @@ const std::vector<Console16Sound>& console16Sounds()
             { "mode", singleJoined }, { "glide", 35 }, { "grit", 0.6f } } },
         { "Glass Racer", "16-Bit Console leads", { { "algorithm", sideBySide }, { "feedback", 4 }, { "ratio1", 1 }, { "level1", 1 }, { "sustain1", 0.7f },
             { "ratio2", 3 }, { "level2", 0.8f }, { "decay2", 500 }, { "sustain2", 0.2f }, { "ratio3", 2 }, { "detune3", 2 }, { "level3", 0.95f }, { "sustain3", 0.5f },
-            { "ratio4", 6 }, { "level4", 0.6f }, { "decay4", 300 }, { "sustain4", 0 }, { "vibrato", 0.4f }, { "vibratoDelay", 300 }, { "mode", single },
-            { "place", leftRight } } },
+            { "ratio4", 6 }, { "level4", 0.6f }, { "decay4", 300 }, { "sustain4", 0 }, { "vibrato", 0.4f }, { "vibratoDelay", 300 }, { "mode", single } } },
     };
     return sounds;
 }

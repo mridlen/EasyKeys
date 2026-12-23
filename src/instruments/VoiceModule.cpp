@@ -534,11 +534,11 @@ const std::vector<VoiceSound>& voiceSounds()
         { "Old Wizard", "Computer voices", "Beware. The night is long, and the road is dark.", { { "size", 55 }, { "natural", 0.85f }, { "breath", 0.5f }, { "tension", 0.7f }, { "speed", 0.75f }, { "vibrato", 0.2f }, { "vibratoRate", 7 }, { "glide", 90 } } },
         { "Radio Alphabet", "Computer voices", "alpha bravo charlie delta echo foxtrot golf hotel", { { "mode", word }, { "natural", 0.35f }, { "vibrato", 0 }, { "crisp", 0.7f }, { "speed", 1.1f } } },
         { "Weather Report", "Computer voices", "Rain in the morning. Sun in the afternoon. Wind from the west.", { { "mode", phrase }, { "natural", 0.75f }, { "vibrato", 0 }, { "size", 15 }, { "speed", 1.15f } } },
-        { "Malfunction", "Computer voices", "error, error, does not compute", { { "mode", word }, { "natural", 0 }, { "vibrato", 0.8f }, { "vibratoRate", 14 }, { "vibratoDelay", 0 }, { "tension", 1 }, { "crisp", 0.9f }, { "glide", 1 } } },
+        { "Malfunction", "Computer voices", "error, error, does not compute", { { "mode", word }, { "natural", 0 }, { "vibrato", 0.8f }, { "vibratoRate", 10 }, { "vibratoDelay", 1 }, { "tension", 1 }, { "crisp", 0.9f }, { "glide", 1 } } },
 
         { "Mixed Choir", "Computer choirs", "[AA] [EH] [IY] [OW] [UW]", { { "choir", 4 }, { "spread", 0.9f }, { "attack", 90 }, { "release", 350 }, { "breath", 0.15f }, { "natural", 0.4f }, { "vibrato", 0.25f }, { "tension", 0.6f } } },
-        { "Humming Room", "Computer choirs", "[M]", { { "choir", 4 }, { "spread", 0.8f }, { "attack", 160 }, { "release", 550 }, { "size", 20 }, { "vibrato", 0.2f }, { "tension", 0.5f }, { "volume", 5 } } },
-        { "Air Choir", "Computer choirs", "[HH AA] [HH OW]", { { "choir", 4 }, { "spread", 1 }, { "attack", 350 }, { "release", 1200 }, { "breath", 0.75f }, { "tension", 0.25f }, { "size", -20 }, { "volume", 6 } } },
+        { "Humming Room", "Computer choirs", "[M]", { { "choir", 4 }, { "spread", 0.8f }, { "attack", 160 }, { "release", 550 }, { "size", 20 }, { "vibrato", 0.2f }, { "tension", 0.5f } } },
+        { "Air Choir", "Computer choirs", "[HH AA] [HH OW]", { { "choir", 4 }, { "spread", 1 }, { "attack", 350 }, { "release", 1200 }, { "breath", 0.75f }, { "tension", 0.25f }, { "size", -20 } } },
         { "Round Of Three", "Computer choirs", "Day is done, gone the sun, sing it again", { { "choir", 3 }, { "spread", 0.6f }, { "natural", 0.6f }, { "attack", 30 }, { "release", 140 }, { "breath", 0.2f } } },
 
         { "Crooner", "Computer singers", "oh my love, my own, my only one", { { "play", 1 }, { "size", 25 }, { "natural", 0.7f }, { "vibrato", 0.5f }, { "vibratoDelay", 350 }, { "vibratoRate", 5 }, { "glide", 110 }, { "breath", 0.3f }, { "tension", 0.4f } } },

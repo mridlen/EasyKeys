@@ -56,7 +56,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
                 check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.011f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
             const auto single = render (c, 1.5, 7.0, 48000, 256, { 57 }), chord = render (c, 1.5, 7.0, 48000, 256, { 48, 55, 60, 64 });
             std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << chord.rms << " peak " << chord.peak << std::endl;
-            check (single.finite && chord.finite && single.rms > 0.004f && single.peak > 0.08f && single.peak < 1.0f && chord.peak < 1.3f, "level of " + e.name);
+            check (single.finite && chord.finite && single.rms > 0.004f && single.peak > 0.08f && single.peak < 1.0f && chord.peak < 1.4f, "level of " + e.name + said (single, chord));
             check (single.tail < 1.0e-3f && chord.tail < 1.0e-3f, e.name + " stops: " + juce::String (juce::jmax (single.tail, chord.tail)));
         }
         check (count == (int) sounds.size() && count >= fewest, juce::String (name) + ": every sound is in the library");

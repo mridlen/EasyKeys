@@ -568,7 +568,7 @@ const std::vector<DuoSynthSound>& duoSynthSounds()
         { "Eighth Echoes", "Duophonic Synth sequences", { { "arStarts", 1 }, { "lfoFollow", eighth }, { "adsrStarts", withLfo }, { "octave2", oneUp }, { "level2", 0.4f },
             { "cutoff", 900 }, { "resonance", 0.35f }, { "envelope", 0.4f }, { "decay", 160 }, { "sustain", 0.05f }, { "arRelease", 220 } } },
         { "Chattering Teeth", "Duophonic Synth sequences", { { "arStarts", 1 }, { "lfoFollow", sixteenthT }, { "adsrStarts", withLfo }, { "noise", 0.8f },
-            { "level1", 0.7f }, { "level2", 0 }, { "cutoff", 1800 }, { "resonance", 0.6f }, { "envelope", 0.3f }, { "decay", 40 }, { "sustain", 0 }, { "arRelease", 35 }, { "arRelease", 60 } } },
+            { "level1", 0.7f }, { "level2", 0 }, { "cutoff", 1800 }, { "resonance", 0.6f }, { "envelope", 0.3f }, { "decay", 40 }, { "sustain", 0 }, { "arRelease", 60 } } },
         { "Random Doors", "Duophonic Synth sequences", { { "filterMod", 0.8f }, { "filterModBy", modSample }, { "lfoFollow", sixteenth }, { "cutoff", 600 },
             { "resonance", 0.7f }, { "envelope", 0 }, { "tune2", 0.08f }, { "arRelease", 160 }, { "octave2", oneDown } } },
         { "Slow March", "Duophonic Synth sequences", { { "arStarts", 1 }, { "lfoFollow", quarter }, { "adsrStarts", withLfo }, { "octave1", oneDown },
@@ -675,7 +675,7 @@ const std::vector<DuoSynthSound>& duoSynthSounds()
             { "pitchA1", 0.12f }, { "pitchA2", 0.1f }, { "lfoRate", 17 }, { "filterMod", 0.3f }, { "envelope", 0 }, { "arAttack", 100 }, { "arRelease", 250 } } },
 
         { "Long Shadows", "Duophonic Synth pads", { { "octave1", oneDown }, { "tune2", 0.12f }, { "highPass", 80 }, { "cutoff", 350 }, { "resonance", 0.25f },
-            { "envelope", 0.5f }, { "attack", 5000 }, { "decay", 5000 }, { "sustain", 0.6f }, { "arAttack", 1200 }, { "arRelease", 3500 }, { "filterType", late } } },
+            { "envelope", 0.5f }, { "attack", 5000 }, { "decay", 5000 }, { "sustain", 0.6f }, { "arAttack", 1200 }, { "arRelease", 2000 }, { "filterType", late } } },
         { "Glass Harbor", "Duophonic Synth pads", { { "wave1", pulse }, { "wave2", pulse }, { "octave1", oneUp }, { "octave2", oneUp }, { "tune2", 0.09f },
             { "widthMod1", 0.5f }, { "widthMod2", 0.6f }, { "lfoRate", 0.5f }, { "highPass", 600 }, { "cutoff", 3000 }, { "envelope", 0 }, { "arAttack", 700 },
             { "arRelease", 2400 } } },

@@ -62,7 +62,7 @@ void common (Chain& c, Module& m, const LaterInstrument& what, const PatchLibrar
             check (std::abs (m.param (id).natural() - (juce::String (id) == "volume" ? juce::jmin (m.param (id).spec.toNatural (1.0f), value + levelOf (what.id, e.name)) : value)) <= 0.01f * std::abs (value) + 0.011f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
         const auto single = render (c, 1.5, 7.0, 48000, 256, { 57 }), chord = render (c, 1.5, 7.0, 48000, 256, { 48, 55, 60, 64 });
         std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << chord.rms << " peak " << chord.peak << ", tail " << chord.tail << std::endl;
-        check (single.finite && chord.finite && single.rms > 0.004f && single.peak > 0.08f && single.peak < 1.0f && chord.peak < 1.3f, "level of " + e.name);
+        check (single.finite && chord.finite && single.rms > 0.004f && single.peak > 0.08f && single.peak < 1.0f && chord.peak < 1.3f, "level of " + e.name + said (single, chord));
         if (chord.tail >= 1.0e-3f || single.tail >= 1.0e-3f)
         {
             // Bells ring on; but they do die away
