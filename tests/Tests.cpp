@@ -8411,6 +8411,7 @@ int main (int argc, char** argv)
         for (int i = 0; i < (int) lib.entries().size() && tried < 12; i += 37)
         {
             Chain c;
+            if (lib.entries()[(size_t) i].instrument == PatchLibrary::vocoderName) continue; // silent until someone speaks
             if (! lib.load (i, c) || c.numEffects() == 0) continue;
             ++tried;
             const auto name = lib.entries()[(size_t) i].name;
@@ -8441,6 +8442,7 @@ int main (int argc, char** argv)
             Song song;
             song.prepare (48000, 256);
             auto& part = *song.current().keysplit.parts()[0];
+            if (lib.entries()[(size_t) i].instrument == PatchLibrary::vocoderName) continue; // silent until someone speaks
             if (! lib.load (i, part.chain) || part.chain.numEffects() == 0) continue;
             const auto name = lib.entries()[(size_t) i].name;
             juce::AudioBuffer<float> out (2, 256);
