@@ -12,6 +12,18 @@ How work goes in:
 
 ## Next
 
+### A full review of the tests: is there bloat, and is each one useful and practical?
+Asked 2026-12-23. PR #14 went through the tests for flakiness only; this one asks whether each test earns its place. Read
+all of `tests/` (about 12,000 lines) and, for every section, ask:
+- **Useful**: which real fault would it catch? Is it one that a player would notice, or that has happened before?
+- **Bloat**: is the same thing checked elsewhere, does it only repeat what the code says, or is it far longer than what it
+  proves? Can sections that differ only in the instrument share one?
+- **Practical**: how long does it take (in the release, ASAN and TSAN runs), does it break when a sound is changed on
+  purpose, and does its message say what went wrong?
+
+First a list for the user, with the time each section takes and a verdict: keep, simplify, merge or remove, and why. Nothing
+is removed until the user has agreed to the list. Note gaps found on the way as well. The full ASAN and TSAN checks stay as they are.
+
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
 - **Andromeda import** (messages that start `F0 00 00 0E 1D`, 2350 bytes for each program). Alesis's "A6 MIDI Sysex
