@@ -1,5 +1,7 @@
 #include "HeldModule.h"
 #include "HeldTable.h"
+#include "HeldLife.h"
+#include <complex>
 #include "PolyModule.h"
 #include "../effects/EffectTools.h"
 #include <bit>
@@ -65,6 +67,43 @@ inline float power2 (float x)
     return std::bit_cast<float> ((whole + 127) << 23) * (1.0f + f * (0.69606564f + f * (0.22449434f + f * 0.07944024f)));
 }
 
+/** What a wooden body and the room around it do to a tone, besides the curve of the table: hundreds of narrow resonances that
+    add up at random, so that each partial moves by itself as the pitch does. Such a sum is a wandering complex number, as loud
+    as it is far from nothing. In dB for each step of 10 cents, on average nothing; it starts again where it ends. */
+struct Resonances
+{
+    static constexpr int size = 4096, perOctave = 120;
+    float db[size];
+    Resonances()
+    {
+        juce::Random dice (1713);
+        std::vector<std::complex<float>> white (size), z (size);
+        const auto normal = [&] { return std::sqrt (-2.0f * std::log (1.0f - dice.nextFloat())) * std::cos (juce::MathConstants<float>::twoPi * dice.nextFloat()); };
+        for (auto& w : white) { const auto a = normal(), b = normal(); w = { a, b }; }
+        auto mean = 0.0f;
+        for (int i = 0; i < size; ++i)
+        {
+            for (int k = -12; k <= 12; ++k) z[(size_t) i] += white[(size_t) ((i + k + size) % size)] * std::exp (-(float) (k * k) / 3.5f);
+            db[i] = 10.0f * std::log10 (std::norm (z[(size_t) i]) + 1.0e-6f);
+            mean += db[i] / (float) size;
+        }
+        for (auto& x : db) x = juce::jlimit (-16.0f, 8.0f, x - mean);
+    }
+    float at (float step) const
+    {
+        const auto i = (int) step;
+        const auto a = db[i & (size - 1)];
+        return a + (step - (float) i) * (db[(i + 1) & (size - 1)] - a);
+    }
+};
+const Resonances& resonances() { static const Resonances r; return r; }
+
+const Life& lifeOf (const char* name)
+{
+    for (const auto& l : lives) if (std::string_view (l.name) == name) return l;
+    return lives[0];
+}
+
 /** What an instrument does, in dB, made from the table for what is set on the panel. */
 struct Tone
 {
@@ -98,6 +137,7 @@ public:
 
     explicit Held (HeldFamily f) : PolyModule (infoOf (f)), family (f)
     {
+        resonances(); // made here, not while it plays
         const auto isBow = f == HeldFamily::strings, isBrass = f == HeldFamily::brass;
         instrument = &add (Param::choice ("instrument", "Instrument", namesOf (f), 0));
         other = &add (Param::choice ("other", "Turning into", namesOf (f), 0));
@@ -204,6 +244,7 @@ protected:
     void ready() override
     {
         hop = juce::jmax (chunk, chunk * juce::roundToInt (4.0f * rate / 48000.0f));
+        goesOn = std::exp2 (-(float) hop / rate / 0.045f); // a partial's trembling is half forgotten after that
         for (int b = 0; b < numNoise; ++b)
         {
             const auto w = twoPi * juce::jmin (0.4f * rate, noiseFrom * std::exp2 ((float) b)) / rate, alpha = std::sin (w) / 2.8f; // an octave wide
@@ -270,6 +311,13 @@ protected:
             q.pan = many > 1 ? 2.0f * (float) p / (float) (many - 1) - 1.0f : 0.0f;
             q.bow = 0.5f + 0.5f * luck (id + 11);
             q.age = 0.0f;
+            const auto differs = many > 1 ? 1.0f : 0.0f;
+            q.slower = std::exp2 (0.35f * luck (id + 41 * v->number) + 0.3f * differs * luck (id + 13));
+            q.tilt = 0.11f * differs * luck (id + 19);
+            q.body = p == 0 ? 0.0f : 0.055f * luck (id + 23);
+            q.deeper = 1.0f + 0.3f * differs * luck (id + 29);
+            q.sharp = luck (id + 53 * v->number);
+            q.from = 1024 + p * 467;
         }
     }
 
@@ -310,7 +358,9 @@ private:
         bool isIn = false;
         float phase = 0, turnPerSample = 0, tune = 0, wait = 0, turn = 0, pace = 1, pan = 0, bow = 0, wander = 0, wanderTo = 0, level = 0, levelTo = 0, age = 0, sway = 0;
         int partials = 0;
-        float a[mostPartials] {}, step[mostPartials] {};
+        float slower = 1, tilt = 0, body = 0, deeper = 1, sharp = 0; // no two instruments or players are alike
+        int from = 0;                                                // where in the resonances its own begin
+        float a[mostPartials] {}, step[mostPartials] {}, trembles[mostPartials] {};
     };
     struct Voice
     {
@@ -375,6 +425,18 @@ private:
             for (int i = 0; i < numBody; ++i) mix (tone.body[i], t.body[i]);
             for (int i = 0; i < numNoise; ++i) { mix (tone.soft[i], t.soft[i]); mix (tone.strong[i], t.strong[i]); }
             mix (tone.odd, t.odd); mix (kind.attack, b.attack); mix (kind.vibratoRate, b.vibratoRate); mix (kind.swings, b.swings); mix (kind.plucked, b.plucked);
+        }
+        const auto& alive = lifeOf (a.from);
+        const auto& others = lifeOf (b.from);
+        for (int n = 0; n < mostPartials; ++n)
+        {
+            int k = 0;
+            while (k < numLife - 2 && lifeNodes[k + 1] <= (float) (n + 1)) ++k;
+            const auto at = (float) k + juce::jlimit (0.0f, 1.0f, (octaveOf[n] - std::log2 (lifeNodes[k])) / (std::log2 (lifeNodes[k + 1]) - std::log2 (lifeNodes[k])));
+            const auto both = [&] (const float (Life::* list)[numLife]) { return along (alive.*list, numLife, at) * (1.0f - far) + along (others.*list, numLife, at) * far; };
+            // Lower, longer instruments take their time; the numbers are in seconds, and in octaves as all levels are when it is played
+            lateOf[n] = 0.001f * both (&Life::late); slowOf[n] = 0.001f * both (&Life::slow);
+            overOf[n] = both (&Life::over) / 6.0206f; ownOf[n] = both (&Life::own) / 6.0206f;
         }
         const auto hzOf = [] (int i) { return bodyFrom * std::exp2 ((float) i / bodyPerOctave); };
         const auto bump = [] (float hz, float centre, float octaves) { const auto d = std::log2 (hz / centre) / octaves; return std::exp (-d * d); };
@@ -447,7 +509,9 @@ private:
 
         // It takes a moment to speak; hard blown, less
         const auto isStruck = how == plucked || how == shortBow;
-        const auto start = isStruck ? (how == plucked ? 1.0f : 12.0f) : 0.45f * kind.attack * attack->natural() * (1.45f - 0.9f * b);
+        const auto faster = attack->natural() * (1.45f - 0.9f * b);
+        // The partials come one after another, see below: what they share is quicker than that
+        const auto start = isStruck ? (how == plucked ? 1.0f : 12.0f) : 0.25f * kind.attack * faster;
         const auto isEnding = ! v.held;
         if (! isEnding) v.env += (1.02f - v.env) * towards (start);
         else
@@ -526,7 +590,12 @@ private:
         const auto lgScale = std::log2 (juce::jmax (1.0e-12f, scale));
 
         auto anyone = false;
-        const auto depthOf = depth, unsteady = human->get();
+        const auto unsteady = human->get();
+        const auto& narrow = resonances();
+        // A body of wood has far more of them than a bell or a tube, for which it is mostly the room
+        const auto ringing = (isBow ? 0.95f : 0.32f) / 6.0206f * (0.4f + 1.5f * juce::jmin (0.5f, unsteady));
+        const auto restless = juce::jmin (2.2f, 2.5f * unsteady) * std::sqrt (1.0f - goesOn * goesOn) * 1.7320508f;
+        const auto comes = how == plucked ? 0.0f : (how == shortBow ? 0.2f : how == tremolo ? 0.5f : 1.0f) * juce::jmin (6.0f, faster);
         for (int p = 0; p < mostPlayers; ++p)
         {
             auto& q = v.players[(size_t) p];
@@ -539,8 +608,9 @@ private:
             if (random() > 1.0f - 2.0f * 7.0f * seconds) { q.wanderTo = random(); q.levelTo = random(); }
             q.wander += (q.wanderTo - q.wander) * towards (110.0f); q.level += (q.levelTo - q.level) * towards (110.0f);
             q.turn += seconds * kind.vibratoRate * 0.01f * vibratoRate->natural() * q.pace * (1.0f + 0.1f * unsteady * q.wander); q.turn -= std::floor (q.turn);
-            const auto swing = std::sin (twoPi * q.turn);
-            const auto c = cents + depthOf * (1.0f - 0.6f * kind.swings) * swing + apart->natural() * q.tune + 7.0f * unsteady * q.wander;
+            const auto swing = std::sin (twoPi * q.turn), depthOf = depth * q.deeper * (1.0f + 0.5f * unsteady * q.level);
+            const auto c = cents + depthOf * (1.0f - 0.6f * kind.swings) * swing + apart->natural() * q.tune + 7.0f * unsteady * q.wander
+                         + 30.0f * unsteady * q.sharp * std::exp (-juce::jmax (0.0f, q.age - late) / 0.035f) * (how == plucked ? 0.2f : 1.0f); // nobody hits it at once
             q.turnPerSample = f0 * std::exp2 (c / 1200.0f) / rate;
             auto extra = lgScale + (unsteady * 1.1f * q.level + 0.055f * depthOf * kind.swings * swing) / 6.02f;
             auto tilt = 0.012f * depthOf * kind.swings * swing; // more breath is brighter too
@@ -553,9 +623,25 @@ private:
             }
             else if (how == shortBow) { const auto x = q.age - late; extra -= 9.966f * juce::jmax (0.0f, x - 0.035f) / (0.45f * std::pow (kind.plucked, 0.7f)); }
             else if (how == plucked) dies = 9.966f * juce::jmax (0.0f, q.age - late) / juce::jmax (0.15f, kind.plucked * std::exp2 ((tone.heights[1] - pitch) / 20.0f));
-            const auto lg = lgF + c / 1200.0f;
+            const auto lg = lgF + c / 1200.0f + q.body, steps = (lgF + 3.0f + c / 1200.0f) * (float) Resonances::perOctave + (float) q.from;
+            tilt = tilt * 0.4982892f + q.tilt;
+            const auto sounding = q.age - late, settles = std::exp (-juce::jmax (0.0f, sounding) / 0.09f);
             float level[mostPartials];
-            for (int n = 0; n < count_; ++n) level[n] = (source[n] + bodyAt (lg + octaveOf[n])) * 0.16609640f + extra + tilt * 0.16609640f * octaveOf[n] * 3.0f - dies * (1.0f + 0.32f * (float) juce::jmin (n, 12));
+            for (int n = 0; n < count_; ++n)
+            {
+                q.trembles[n] = goesOn * q.trembles[n] + restless * random();
+                level[n] = (source[n] + bodyAt (lg + octaveOf[n])) * 0.16609640f + extra + tilt * octaveOf[n] - dies * (1.0f + 0.32f * (float) juce::jmin (n, 12))
+                         + ringing * (n < 3 ? 0.5f + 0.17f * (float) n : 1.0f) * narrow.at (steps + octaveOf[n] * (float) Resonances::perOctave)
+                         + juce::jlimit (-3.0f, 0.8f, ownOf[n] * q.trembles[n] * (1.0f + 1.5f * settles));
+            }
+            if (comes > 0.0f && sounding < 1.5f * juce::jmax (1.0f, comes * q.slower))
+                for (int n = 0; n < count_; ++n)
+                {
+                    // Each comes in when it does, goes past its level and settles there; how late is a little different each time
+                    const auto when = comes * q.slower * (1.0f + 0.5f * luck (n + 97 * v.number + 13 * p));
+                    const auto x = juce::jlimit (0.0f, 1.0f, 0.5f + (sounding - 0.012f * juce::jmin (1.0f, when) - lateOf[n] * when) / (1.6f * slowOf[n] * when));
+                    level[n] += std::log2 (juce::jmax (1.0e-4f, x * x * (3.0f - 2.0f * x))) + overOf[n] * settles;
+                }
             const auto most = juce::jmax (count_, q.partials);
             const auto per = 1.0f / (float) hop;
             for (int n = 0; n < most; ++n)
@@ -688,6 +774,7 @@ private:
     Band band[numNoise];
     float octaveOf[mostPartials] {}, nodeTo[mostPartials] {};
     int nodeOf[mostPartials] {};
+    float lateOf[mostPartials] {}, slowOf[mostPartials] {}, overOf[mostPartials] {}, ownOf[mostPartials] {}, goesOn = 0;
     int hop = 128, left = 0, count = 0;
     float breath = -1.0f, express = 1.0f, smoothBreath = 0.0f, smoothPress = 0.0f;
     juce::int64 clock = 0;
