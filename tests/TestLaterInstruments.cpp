@@ -64,8 +64,9 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
         {
             for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
             const double rates[] { 44100, 48000, 192000 };
-            const auto q = render (c, 0.25, 0.5, rates[k % 3], 64, { 20 + k, 50 + k, 90 }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
-            check (q.finite && q.peak < 6.0f, juce::String (name) + ": stable however it is set: " + juce::String (q.peak));
+            m.param ("volume").reset(); // all but the volume, or the limit would say little
+            const auto q = render (c, 0.25, 0.5, rates[k % 3], 64, { 20 + k, 50 + k, 90 }, [&] (int) { if (rnd.nextInt (6) == 0) if (auto* p = m.params()[(size_t) rnd.nextInt ((int) m.params().size())]; p->spec.id != "volume") p->set (rnd.nextFloat()); });
+            check (q.finite && q.peak < 3.0f, juce::String (name) + ": stable however it is set: " + juce::String (q.peak));
         }
         m.apply ({});
         {
@@ -146,6 +147,19 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
         m.apply ({ { "mode", 2 }, { "ornament", called ("From above") }, { "ornamentSpeed", 5 }, { "sustain", 1 } });
         x = play (c, { { 0.0, on (69) }, { 0.6, on (74) } }, 1.2)[0];
         check (heard (x, 0.65, 76) && heard (x, 0.9, 74), "joined notes have theirs too");
+        m.apply ({ { "ornament", (float) ChipModule::ornaments().size() }, { "ornamentLength", 11 }, { "ornament9", 12 }, { "ornament11", -12 }, { "ornamentSpeed", 10 }, { "sustain", 1 } });
+        x = play (c, { { 0.0, on (69) } }, 1.4)[0];
+        check (heard (x, 0.81, 81) && heard (x, 1.01, 57) && heard (x, 1.2, 69), "it can have more than eight steps");
+        {
+            auto old = m.saveState(); // as it was saved when there were eight at most
+            old->removeAttribute ("ornamentSteps");
+            old->getChildByAttribute ("id", "ornamentLength")->setAttribute ("value", 4.0 / 7.0);
+            m.loadState (*old);
+            const auto then = m.param ("ornamentLength").natural();
+            const auto now = m.saveState();
+            m.loadState (*now);
+            check (std::abs (then - 5.0f) < 0.01f && std::abs (m.param ("ornamentLength").natural() - 5.0f) < 0.01f, "one saved before keeps its length: " + juce::String (then));
+        }
         // As fast as the song says: at 120, an eighth is a quarter of a second
         m.apply ({ { "ornament", called ("Octave flick") }, { "ornamentFollow", 1 }, { "sustain", 1 } });
         m.clock.tempo = 120.0;
@@ -237,6 +251,32 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
         set ({ { "level1", 0 }, { "square", 1 }, { "squareSustain", 1 }, { "squareDetune", 0 } });
         x = play (c, { { 0.0, on (69) } }, 0.6)[0];
         check (partOf (x, 440) > 0.05 && partOf (x, 880) < 0.01 * partOf (x, 440) && partOf (x, 1320) > 0.2 * partOf (x, 440) && partOf (x, 603) < 0.01 * partOf (x, 440), "the squares are clean");
+        const auto wobbles = [&] (float moves) // by how much the note itself and its brightness go up and down
+        {
+            set ({ { "algorithm", 4 }, { "ratio1", 1 }, { "level1", 0.75f }, { "level2", 1 }, { "sustain1", 1 }, { "sustain2", 1 }, { "level3", 0 }, { "level4", 0 }, { "tremolo", 1 }, { "tremoloRate", 2 }, { "tremoloTo", moves } });
+            const auto y = play (c, { { 0.0, on (69) } }, 1.2)[0];
+            double low = 1.0e9, high = 0, dull = 1.0e9, bright = 0;
+            for (double t = 0.2; t < 0.7; t += 0.05)
+            {
+                const auto whole = rmsOf (y, t, t + 0.04), second = partOf (y, 880, t, 48000.0, 2048) / juce::jmax (1.0e-6, whole);
+                low = juce::jmin (low, whole); high = juce::jmax (high, whole); dull = juce::jmin (dull, second); bright = juce::jmax (bright, second);
+            }
+            return std::pair { high / juce::jmax (1.0e-6, low), bright / juce::jmax (1.0e-6, dull) };
+        };
+        const auto sound = wobbles (0), operator1 = wobbles (1);
+        check (sound.first > 3.0 && operator1.first < 1.6 && operator1.second > 2.0, "the tremolo can move the sound or one operator: " + juce::String (sound.first) + ", " + juce::String (operator1.first) + " and " + juce::String (operator1.second));
+        const auto dips = [&] (std::vector<int> keys) // in two seconds
+        {
+            set ({ { "tremolo", 1 }, { "tremoloRate", 4 } });
+            std::vector<Event> events; for (int k : keys) events.push_back ({ 0.0, on (k) });
+            const auto y = play (c, events, 2.4)[0];
+            int n = 0; auto low = false;
+            const auto usual = rmsOf (y, 0.2, 2.2);
+            for (double t = 0.2; t < 2.2; t += 0.01) { const auto now = rmsOf (y, t, t + 0.02); if (now < 0.35 * usual && ! low) { ++n; low = true; } else if (now > 0.7 * usual) low = false; }
+            return n;
+        };
+        const auto one = dips ({ 69 }), six = dips ({ 57, 60, 64, 69, 72, 76 });
+        check (std::abs (one - 8) <= 1 && std::abs (six - 8) <= 1, "it is as fast as it says, however many keys: " + juce::String (one) + ", " + juce::String (six));
         set ({ { "fade1", 300 } });
         x = play (c, { { 0.0, on (69) } }, 1.5)[0];
         check (rmsOf (x, 1.2, 1.4) < 0.1 * rmsOf (x, 0.05, 0.1), "an operator can fade while its key is held");
@@ -391,6 +431,9 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
         // Twelve strings, and lower tunings
         m.apply ({ { "twelve", 1 }, { "noises", 0 } });
         check (partOf (play (c, { { 0.0, on (45) } }, 0.8)[0], hz (57), 0.2) > 0.005, "twelve strings");
+        m.apply ({ { "capo", 3 }, { "noises", 0 }, { "strum", 1 } });
+        play (c, { { 0.0, on (43) }, { 0.0, on (59) }, { 0.0, on (62) } }, 0.4); // G, as an E shape above the capo
+        check (frets() == std::vector<int> { 0, 2, 2, 1, 0, 0 }, "with a capo at the third fret, an E shape is a G:" + told());
         m.apply ({ { "tuning", 1 } });
         play (c, { { 0.0, on (38) } }, 0.3);
         check (m.param ("tuning").text().containsIgnoreCase ("D") && m.fretOf (0) == 0, "tuned down, its lowest string is a D: " + m.param ("tuning").text() + told());
@@ -430,6 +473,20 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
             juce::StringArray names;
             for (auto x : speech::soundsOf (word)) names.add (speech::nameOf (x));
             check (names.joinIntoString (" ") == wanted, juce::String (word) + " is " + wanted + ": " + names.joinIntoString (" "));
+        }
+        // The same spelling, told apart by the words around it: the vowels of a phrase
+        const std::pair<const char*, const char*> phrases[] {
+            { "I read books", "AY IY UH" }, { "I have read it", "AY AE EH IH" }, { "we live here", "IY IH IH" }, { "a live band", "AX AY AE" }, { "the wind blows", "AX IH OW" },
+            { "wind it up", "AY IH AH" }, { "a tear", "AX IH" }, { "tear it down", "EH IH AW" }, { "close to you", "OW UW UW" }, { "all my lives", "AO AY AY" }, { "she lives", "IY IH" }, { "live.  Music", "IH UW IH" } };
+        for (const auto& [text, wanted] : phrases)
+        {
+            juce::StringArray names;
+            for (const auto& y : speech::syllablesOf (text)) names.add (speech::nameOf (y.vowel));
+            check (names.joinIntoString (" ") == wanted, juce::String (text) + " has the vowels " + wanted + ": " + names.joinIntoString (" "));
+        }
+        {
+            const auto differs = [] (const char* a, const char* b) { return speech::syllablesOf (a).front().after[0] != speech::syllablesOf (b)[1].after[0]; };
+            check (differs ("use it", "no use"), "to use, and of no use");
         }
         const auto count = [] (const juce::String& t) { return (int) speech::syllablesOf (t).size(); };
         check (count ("hello") == 2 && count ("computer") == 3 && count ("one two three") == 3 && count ("") == 0 && count ("...") == 0 && count ("[HH AH L OW]") == 2, "syllables are counted");
@@ -666,5 +723,43 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
         for (int k = 0; k < 16; ++k) many.push_back ({ 0.8, M::noteOff (1, 48 + k) });
         x = play (c, many, 3.0)[0];
         check (rmsOf (x, 0.5, 0.7) > 0.05 && rmsOf (x, 2.5, 2.9) < 1.0e-4, "more keys than voices");
+
+        // Waves of the player's own: a single one, a row of them, and turns of a recorded note
+        const auto kept = [&] (const char* title, int length, auto&& wave)
+        {
+            juce::AudioBuffer<float> b (1, length);
+            for (int i = 0; i < length; ++i) b.setSample (0, i, (float) wave (i));
+            const auto f = temp.getChildFile (juce::String (title) + ".wav");
+            if (auto out = f.createOutputStream()) { juce::WavAudioFormat wav; std::unique_ptr<juce::OutputStream> s (out.release()); if (auto w = wav.createWriterFor (s, juce::AudioFormatWriterOptions().withSampleRate (44100).withNumChannels (1).withBitsPerSample (24))) w->writeFromAudioSampleBuffer (b, 0, length); }
+            juce::String name;
+            check (SampleStore::import (f, name, [] { return false; }).wasOk(), juce::String ("keeps ") + title);
+            return name;
+        };
+        const auto turn = juce::MathConstants<double>::twoPi;
+        const auto lastWave = m.param ("waveA").spec.steps - 1;
+        const auto ownWave = [&] (int which) { set ({ { "wave1", 5 }, { "waveA", (float) (lastWave - 1 + which) } }); return play (c, { { 0.0, on (57) } }, 0.6)[0]; };
+        ownWave (0);
+        check (m.remedy() == Module::Remedy::chooseRecording && m.status().isNotEmpty(), "asks for a file");
+        m.setOwn (kept ("a wave", 600, [&] (int i) { return 0.4 * std::sin (turn * 3 * i / 600.0); }));
+        x = ownWave (0);
+        check (partOf (x, 660) > 0.05 && partOf (x, 220) < 0.01 * partOf (x, 660), "a single wave: " + m.status());
+        m.setOwn (kept ("a row of waves", 4 * 2048, [&] (int i) { return 0.4 * std::sin (turn * (1 + i / 2048) * i / 2048.0); }));
+        x = ownWave (0);
+        auto y = ownWave (1);
+        check (partOf (x, 220) > 20 * partOf (x, 880) && partOf (y, 880) > 20 * partOf (y, 220), "the first and the last of a row");
+        m.setOwn (kept ("a recording", 44100, [&] (int i) { const auto p = turn * 233.7 * i / 44100.0; return 0.3 * (std::sin (p) + (i < 22050 ? 0.0 : 0.8) * std::sin (3 * p)); }));
+        x = ownWave (0);
+        y = ownWave (1);
+        check (partOf (x, 220) > 20 * partOf (x, 660) && partOf (y, 660) > 0.4 * partOf (y, 220) && partOf (y, 330) < 0.02 * partOf (y, 220), "turns of a note, from early and late in it");
+        {
+            const auto saved = m.saveState();
+            Chain d; auto& again = *d.instrumentWithId ("binaural");
+            again.loadState (*saved);
+            check (again.status() == m.status() && again.param ("waveA").choiceIndex() == lastWave, "saved with the sound: " + again.status());
+            saved->removeAttribute ("waves"); // as before there were any
+            for (auto* e : saved->getChildWithTagNameIterator ("Param")) if (e->getStringAttribute ("id") == "waveA") e->setAttribute ("value", 7.0 / (lastWave - 2));
+            again.loadState (*saved);
+            check (again.param ("waveA").choiceIndex() == 7, "one saved before keeps its wave");
+        }
     }
 }

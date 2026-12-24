@@ -89,18 +89,19 @@ private:
     float stiffFor (float hz) const;
     void run (String&, float* out, int n);
     void setUp();
+    int capoFret() const { return capo != nullptr ? juce::roundToInt (capo->natural()) : 0; }
     int switchFor (int key) const; // which key switch it is, or -1
     float random();
     juce::String nameOf (int note) const;
 
-    Param *instrument, *tuning, *twelve, *plucker, *place, *hardness, *ring, *bright, *stiffness, *buzz, *noises,
+    Param *instrument, *tuning, *twelve, *capo, *plucker, *place, *hardness, *ring, *bright, *stiffness, *buzz, *noises,
           *pickup, *humbucker, *pickupTone, *wood, *mute,
           *hands, *strum, *strumMs, *joins, *slideMs, *softly, *strongly, *switches, *latches, *wheelTo, *vibratoRate, *bendRange, *release, *volume;
 
     float rate = 48000;
     std::array<String, numStrings> strings;
     std::array<Waiting, 64> queue {};
-    int numWaiting = 0, used = 6, tuned = -1;
+    int numWaiting = 0, used = 6, tuned = -1, clamped = 0;
     int wayNow = normal, latched = normal;
     int hand = 0;                              // the fret where the first finger is
     float bend = 0, wheel = 0, press = 0, lfo = 0;

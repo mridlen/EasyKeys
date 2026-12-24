@@ -59,7 +59,7 @@ void ChipModule::addPlaying (float vibratoHz)
     ornamentSpeed = &add (Param::logarithmic ("ornamentSpeed", "Ornament speed", 4.0f, 120.0f, 25.0f, "Hz"));
     ornamentFollow = &add (Param::choice ("ornamentFollow", "Ornament follows tempo", { "Off", "1/8", "1/8 triplet", "1/16", "1/16 triplet", "1/32", "1/32 triplet", "1/64" }, 0));
     ornamentLength = &add (Param::linear ("ornamentLength", "My ornament's length", 1.0f, (float) ownSteps, 3.0f, "steps"));
-    static constexpr float first[ownSteps] { 0, 4, 7, 12, 7, 4, 0, 0 };
+    static constexpr float first[ownSteps] { 0, 4, 7, 12, 7, 4, 0, 0 }; // and the rest on the note itself
     for (int i = 0; i < ownSteps; ++i)
         own[i] = &add (Param::linear ("ornament" + juce::String (i + 1), "My ornament, step " + juce::String (i + 1), -24.0f, 24.0f, first[i], "st"));
 
@@ -105,19 +105,39 @@ Page ChipModule::ornamentPage()
             to.fillRoundedRectangle (r.getX() + w * (float) i + 1.0f, y (st) - 3.0f, w - 2.0f, 6.0f, 2.0f);
         }
     };
-    std::vector<Control> steps;
-    for (int i = 0; i < ownSteps; ++i) steps.push_back ({ own[i]->spec.id, juce::String (i + 1) });
-    steps.insert (steps.begin(), Control { "ornamentLength", "Length" });
+    std::vector<Control> steps, more;
+    for (int i = 0; i < ownSteps; ++i) (i < 8 ? steps : more).push_back ({ own[i]->spec.id, juce::String (i + 1) });
     return { "Ornament", {
         { { "Ornament: the notes each key starts with, before its own", 1.0f,
-            { { { "ornament", "" }, { "ornamentLoops", "Goes round while held" }, { "ornamentFollow", "Tempo" }, { "ornamentSpeed", "Speed" } }, steps }, g } },
+            { { { "ornament", "" }, { "ornamentLoops", "Goes round while held" }, { "ornamentFollow", "Tempo" }, { "ornamentSpeed", "Speed" }, { "ornamentLength", "Length" } }, steps, more }, g } } } };
+}
+
+Page ChipModule::playingPage()
+{
+    return { "Playing", {
         { { "Pitch", 1.0f, { { { "vibrato", "Vibrato" }, { "vibratoRate", "Speed" }, { "vibratoDelay", "Comes in" }, { "wheelVibrato", "Wheel" }, { "pitchDrop", "Starts at" }, { "pitchDropTime", "Settles in" } } } },
-          playingSection() } } };
+          },
+        { playingSection() } } };
 }
 
 Section ChipModule::playingSection()
 {
     return { "Playing", 1.0f, { { { "mode", "" }, { "glide", "Glide" }, { "bendRange", "Bend" }, { "touch", "Touch" }, { "volume", "Volume" } } } };
+}
+
+void ChipModule::saveExtra (juce::XmlElement& xml) const
+{
+    xml.setAttribute ("ornamentSteps", ownSteps);
+}
+
+void ChipModule::loadExtra (const juce::XmlElement& xml)
+{
+    // Saved when there were eight steps at most: the same length is at another place on the longer knob
+    const auto most = juce::jlimit (2, ownSteps, xml.getIntAttribute ("ornamentSteps", 8));
+    if (most == ownSteps) return;
+    if (auto* e = xml.getChildByAttribute ("id", "ornamentLength"))
+        if (const auto value = (float) e->getDoubleAttribute ("value"); std::isfinite (value))
+            ornamentLength->set (juce::jlimit (0.0f, 1.0f, value) * (float) (most - 1) / (float) (ownSteps - 1));
 }
 
 int ChipModule::ornamentSteps (std::array<int, ownSteps>& to) const

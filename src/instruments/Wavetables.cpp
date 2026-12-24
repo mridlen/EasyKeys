@@ -170,20 +170,20 @@ const std::vector<Recipe>& recipes()
     return all;
 }
 
-Wavetable make (const Recipe& recipe)
+Wavetable make (const Recipe& recipe, int frames = Wavetable::frames)
 {
     Wavetable t;
     t.name = recipe.name;
-    for (int l = 0; l < Wavetable::levels; ++l) t.data[(size_t) l].assign ((size_t) (Wavetable::frames * (Wavetable::size (l) + 3)), 0.0f);
+    for (int l = 0; l < Wavetable::levels; ++l) t.data[(size_t) l].assign ((size_t) (frames * (Wavetable::size (l) + 3)), 0.0f);
 
     std::vector<std::unique_ptr<juce::dsp::FFT>> back;
     for (int l = 0; l < Wavetable::levels; ++l) back.push_back (std::make_unique<juce::dsp::FFT> (juce::roundToInt (std::log2 ((double) Wavetable::size (l)))));
     juce::dsp::FFT forward (order);
     std::vector<float> work ((size_t) points * 2);
 
-    for (int f = 0; f < Wavetable::frames; ++f)
+    for (int f = 0; f < frames; ++f)
     {
-        const auto m = (float) f / (float) (Wavetable::frames - 1);
+        const auto m = (float) f / (float) (frames - 1);
         Spectrum s ((size_t) Wavetable::mostHarmonics + 1);
         if (recipe.harmonics) recipe.harmonics (m, s);
         else
@@ -214,6 +214,66 @@ Wavetable make (const Recipe& recipe)
     }
     return t;
 }
+}
+
+/** How many samples the note takes to come round, near this place, or 0 where there is no note. */
+static double turnOf (const std::vector<float>& samples, double rate, int from, int length)
+{
+    const auto shortest = juce::jmax (8, (int) (rate / 2000.0)), longest = juce::jmin (length / 2, (int) (rate / 30.0));
+    const auto n = juce::jmin (length - longest, 2 * longest);
+    const auto alike = [&] (int lag)
+    {
+        double both = 0, a = 1.0e-9, b = 1.0e-9;
+        for (int i = from; i < from + n; ++i) { const auto x = (double) samples[(size_t) i], y = (double) samples[(size_t) (i + lag)]; both += x * y; a += x * x; b += y * y; }
+        return both / std::sqrt (a * b);
+    };
+    if (longest <= shortest + 2) return 0.0;
+    std::vector<double> at ((size_t) longest + 1);
+    double best = 0.0;
+    for (int lag = shortest; lag <= longest; ++lag) best = juce::jmax (best, at[(size_t) lag] = alike (lag));
+    auto fallen = false; // from being like itself
+    for (int lag = shortest; lag < longest; ++lag)
+    {
+        const auto y = at[(size_t) lag];
+        fallen = fallen || y < 0.5 * best;
+        if (! fallen || y < 0.93 * best || y < at[(size_t) lag - 1] || y < at[(size_t) lag + 1]) continue;
+        const auto l = at[(size_t) lag - 1], h = at[(size_t) lag + 1], bend = l - 2.0 * y + h;
+        return best > 0.3 ? lag + (bend < 0.0 ? 0.5 * (l - h) / bend : 0.0) : 0.0;
+    }
+    return 0.0;
+}
+
+Wavetable wavetableFrom (const std::vector<float>& samples, double rate)
+{
+    const auto n = (int) samples.size();
+    std::array<double, 2> from {}, takes {};
+    auto isRow = false;
+    if (n <= 4096 && n % 2048 != 0) takes = { (double) n, (double) n };        // one wave
+    else if (n % 2048 == 0) { isRow = true; takes = { 2048.0, 2048.0 }; from[1] = (double) n - 2048.0; }
+    else
+        for (size_t k = 0; k < 2; ++k)
+        {
+            const auto start = (int) ((k == 0 ? 0.15 : 0.7) * n), length = juce::jmin (n - start, (int) (0.2 * rate));
+            const auto turn = turnOf (samples, rate, start, length);
+            takes[k] = turn > 0.0 ? turn : juce::jmin (2048.0, 0.5 * length);
+            from[k] = start + takes[k]; // the turn before it is needed too
+        }
+    const auto isPart = ! isRow && ! juce::exactlyEqual (takes[0], (double) n);
+    const Recipe recipe { "Your own", {}, [&] (float m, float phase)
+    {
+        const auto k = m < 0.5f ? size_t { 0 } : size_t { 1 };
+        const auto whole = [&] (double at) { return (double) samples[(size_t) juce::jlimit (0, n - 1, (int) at)]; };
+        const auto read = [&] (double at) // round and round for a wave, onward for a recording
+        {
+            const auto f = at - std::floor (at);
+            const auto a = std::floor (at), b = a + 1.0;
+            return whole (a) + f * (whole (! isPart && b >= from[k] + takes[k] ? from[k] : b) - whole (a));
+        };
+        const auto at = from[k] + phase * takes[k];
+        // A turn of a recording ends a little differently from how it began, so it goes over into the end of the turn before
+        return (float) ((isPart ? (1.0 - phase) * read (at) + phase * read (at - takes[k]) : read (at)));
+    } };
+    return make (recipe, 2);
 }
 
 const std::vector<Wavetable>& wavetables()

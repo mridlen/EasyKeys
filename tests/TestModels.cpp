@@ -444,3 +444,114 @@ EK_TEST ("block synth")
             check (std::isfinite (r) && r > 0.005 && r < 1.0, "block " + juce::String (kind) + " in wiring " + juce::String (wiring) + ": " + juce::String (r, 3));
         }
 }
+
+EK_GROUP ("modelled brass", "modelled woodwinds", "modelled strings")
+{
+    const Module::Settings still { { "vibrato", 0 }, { "human", 0 }, { "scoop", 0 }, { "tongue", 0 }, { "noise", -24 } };
+    const auto with = [&] (Module::Settings more) { auto s = still; s.insert (s.end(), more.begin(), more.end()); return s; };
+    const auto dB = [] (double a, double b) { return juce::Decibels::gainToDecibels (a / (b + 1e-12), -200.0); };
+    const auto part = [&] (const std::vector<float>& x, int key, int n, double from = 0.6) { return partOf (x, hz (key) * n, from); };
+    const auto high = [&] (const std::vector<float>& x, int key, double from) { double s = 0; for (int n = 5; n < 14; ++n) s += part (x, key, n, from); return s / (part (x, key, 1, from) + part (x, key, 2, from)); };
+    // What is asked of all three: in tune, and the breath or bow goes on shaping a note that is held
+    const auto held = [&] (Ready& q, std::initializer_list<std::array<int, 3>> ranges)
+    {
+        for (int which = 0; const auto& range : ranges)
+        {
+            q.m.apply (with ({ { "instrument", (float) which } }));
+            for (int key : range)
+            {
+                const auto x = play (q.c, { { 0.0, on (key) } }, 1.3)[0];
+                // By its first four partials, as the lowest notes hardly have a first
+                double best = 0, at = 0;
+                for (double c = -30; c <= 30; c += 2) { double s = 0; for (int n = 1; n < 5; ++n) s += partOf (x, hz (key + c / 100) * n, 0.4, 48000, 32768); if (s > best) { best = s; at = c; } }
+                check (std::abs (at) <= 6 && best > 0.01, q.m.param ("instrument").text() + " is in tune at " + juce::String (key) + ": " + juce::String (at) + " cents");
+            }
+            ++which;
+        }
+        q.m.apply (with ({}));
+        auto x = play (q.c, { { 0.0, on (60, 0.25f) }, { 1.0, M::channelPressureChange (1, 127) } }, 2.2)[0];
+        check (rmsOf (x, 1.6, 2.0) > 3.0 * rmsOf (x, 0.6, 0.95) && high (x, 60, 1.6) > 1.2 * high (x, 60, 0.6), "pressing a held key makes it louder and brighter: " + juce::String (rmsOf (x, 1.6, 2.0) / rmsOf (x, 0.6, 0.95), 2) + ", " + juce::String (high (x, 60, 1.6) / high (x, 60, 0.6), 2));
+        q.m.apply (with ({ { "from", 3 }, { "solo", 1 } }));
+        x = play (q.c, { { 0.0, M::controllerEvent (1, 2, 0) }, { 0.01, on (60) }, { 0.7, M::controllerEvent (1, 2, 110) }, { 1.4, M::controllerEvent (1, 2, 0) } }, 2.2)[0];
+        check (rmsOf (x, 0.3, 0.6) < 1e-4 && rmsOf (x, 1.0, 1.3) > 0.02 && rmsOf (x, 1.8, 2.1) < 1e-3, "a breath controller starts and stops it");
+        x = play (q.c, { { 0.01, on (60) } }, 1.0)[0];
+        check (rmsOf (x, 0.5, 0.9) > 0.01, "and without one it plays by touch");
+        // One note into the next without a gap, and back again
+        q.m.apply (with ({ { "solo", 1 }, { "from", 0 } }));
+        x = play (q.c, { { 0.0, on (60) }, { 0.8, on (67) }, { 1.6, off (67) }, { 2.4, off (60) } }, 3.4)[0];
+        double least = 1; for (double t = 0.5; t < 2.3; t += 0.02) least = juce::jmin (least, rmsOf (x, t, t + 0.02));
+        check (least > 0.25 * rmsOf (x, 0.4, 0.7), "slurred notes have no gap: " + juce::String (least, 4));
+        check (part (x, 67, 1, 1.2) > 8 * part (x, 60, 1, 1.2) && part (x, 60, 1, 2.0) > 8 * part (x, 67, 1, 2.0), "to the second note, and back to the first");
+        check (rmsOf (x, 3.2, 3.4) < 2e-3, "then it stops");
+        q.m.apply (with ({ { "players", 8 }, { "spread", 1 } }));
+        const auto many = play (q.c, { { 0.0, on (60) } }, 2.0);
+        double apart = 0, all = 0; for (size_t i = 48000; i < 90000; ++i) { apart += std::pow (many[0][i] - many[1][i], 2); all += std::pow (many[0][i], 2); }
+        check (apart > 0.05 * all, "eight players are spread out");
+        const auto from = juce::Time::getMillisecondCounterHiRes();
+        render (q.c, 3.0, 3.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 });
+        std::cout << "ten keys of eight players: " << (juce::Time::getMillisecondCounterHiRes() - from) / 30.0 << "% of one core" << std::endl;
+    };
+
+    if (section ("modelled brass"))
+    {
+        Ready q ("brass", library, 30);
+        held (q, { { 55, 67, 80 }, { 53, 65, 77 }, { 41, 55, 70 }, { 40, 52, 66 }, { 34, 46, 60 }, { 38, 50, 63 }, { 30, 42, 55 } });
+        // Measured on a real trumpet at the F below middle C's octave: softly its sixth is 22 dB below the first, loudly level with it
+        q.m.apply (with ({ { "from", 0 }, { "touch", 1 } }));
+        const auto soft = play (q.c, { { 0.0, on (57, 0.05f) } }, 1.2)[0], hard = play (q.c, { { 0.0, on (57, 1.0f) } }, 1.2)[0];
+        check (dB (part (hard, 57, 6), part (hard, 57, 1)) > dB (part (soft, 57, 6), part (soft, 57, 1)) + 12, "blown hard, its edge comes out: " + juce::String (dB (part (soft, 57, 6), part (soft, 57, 1)), 1) + ", " + juce::String (dB (part (hard, 57, 6), part (hard, 57, 1)), 1));
+        const auto bell = play (q.c, { { 0.0, on (63, 0.7f) } }, 1.2)[0];
+        q.m.apply (with ({ { "from", 0 }, { "touch", 1 }, { "mute", 2 } }));
+        const auto muted = play (q.c, { { 0.0, on (63, 0.7f) } }, 1.2)[0];
+        const auto nasal = [&] (const std::vector<float>& x) { return dB (part (x, 63, 8) + part (x, 63, 9), part (x, 63, 2) + part (x, 63, 3)); };
+        check (nasal (muted) > nasal (bell) + 8, "a harmon mute takes the middle and leaves the top: " + juce::String (nasal (bell), 1) + ", " + juce::String (nasal (muted), 1));
+        q.m.apply (with ({ { "end", 1 }, { "fallTime", 800 } }));
+        const auto x = play (q.c, { { 0.0, on (72) }, { 1.0, off (72) } }, 2.2)[0];
+        check (part (x, 72, 1, 0.6) > 0.02 && finePitchOf (std::vector<float> (x.begin() + (long) (1.45 * 48000), x.begin() + (long) (1.62 * 48000)), hz (69), 48000) < hz (71) && rmsOf (x, 2.0, 2.2) < 1e-3, "it falls off when let go");
+    }
+    if (section ("modelled woodwinds"))
+    {
+        Ready q ("winds", library, 30);
+        held (q, { { 60, 74, 90 }, { 74, 86, 98 }, { 55, 67, 82 }, { 67, 79, 91 }, { 55, 69, 81 }, { 50, 67, 86 }, { 38, 55, 72 }, { 58, 70, 86 }, { 52, 64, 78 }, { 34, 50, 67 }, { 56, 70, 84 }, { 49, 63, 80 }, { 44, 58, 75 }, { 36, 52, 68 } });
+        // A clarinet is shut at one end: low down its even partials are nearly missing, and it overblows to the twelfth
+        q.m.apply (with ({ { "instrument", 5 } }));
+        auto x = play (q.c, { { 0.0, on (53) } }, 1.2)[0];
+        check (dB (part (x, 53, 2), part (x, 53, 3)) < -15, "a low clarinet has hardly any second: " + juce::String (dB (part (x, 53, 2), part (x, 53, 3)), 1));
+        q.m.apply (with ({ { "instrument", 5 }, { "over", 1 } }));
+        x = play (q.c, { { 0.0, on (53, 1.0f) } }, 1.2)[0];
+        check (part (x, 53, 3) > 5 * part (x, 53, 1), "and jumps to its third when overblown");
+        q.m.apply (with ({ { "over", 1 } }));
+        x = play (q.c, { { 0.0, on (64, 1.0f) } }, 1.2)[0];
+        check (part (x, 64, 2) > 5 * part (x, 64, 1), "a flute to its second");
+        q.m.apply (with ({ { "noise", 18 } }));
+        const auto airy = play (q.c, { { 0.0, on (72) } }, 1.2)[0];
+        q.m.apply (with ({}));
+        const auto clean = play (q.c, { { 0.0, on (72) } }, 1.2)[0];
+        const auto between = [&] (const std::vector<float>& y) { double s = 0; for (double k : { 1.5, 2.5, 3.5, 4.5 }) s += partOf (y, hz (72) * k, 0.6); return s; };
+        check (between (airy) > 10 * between (clean), "air is heard between its partials");
+    }
+    if (section ("modelled strings"))
+    {
+        Ready q ("bowed", library, 30);
+        held (q, { { 55, 72, 91 }, { 48, 65, 81 }, { 36, 55, 74 }, { 28, 43, 58 } });
+        // A violin's body is too small for its lowest string: measured, the second is far above the first
+        q.m.apply (with ({}));
+        const auto open = play (q.c, { { 0.0, on (55) } }, 1.2)[0];
+        check (part (open, 55, 2) > 1.5 * part (open, 55, 1), "a violin's lowest note hardly has a fundamental: " + juce::String (dB (part (open, 55, 1), part (open, 55, 2)), 1));
+        q.m.apply (with ({ { "mute", 1 } }));
+        const auto muted = play (q.c, { { 0.0, on (55) } }, 1.2)[0];
+        check (dB (part (muted, 55, 14), part (muted, 55, 2)) < dB (part (open, 55, 14), part (open, 55, 2)) - 6, "a mute takes the top");
+        q.m.apply (with ({ { "place", 1 } }));
+        const auto bridge = play (q.c, { { 0.0, on (55) } }, 1.2)[0];
+        q.m.apply (with ({ { "place", 0 } }));
+        const auto board = play (q.c, { { 0.0, on (55) } }, 1.2)[0];
+        check (high (bridge, 55, 0.6) > 1.5 * high (board, 55, 0.6), "near the bridge it is brighter than over the fingerboard");
+        q.m.apply (with ({ { "stroke", 3 } }));
+        auto x = play (q.c, { { 0.0, on (60) } }, 3.0)[0];
+        check (rmsOf (x, 0.02, 0.15) > 0.02 && rmsOf (x, 2.5, 3.0) < 0.02 * rmsOf (x, 0.02, 0.15), "a plucked string dies away with its key still down");
+        q.m.apply (with ({ { "stroke", 2 }, { "speed", 8 } }));
+        x = play (q.c, { { 0.0, on (60) } }, 2.0)[0];
+        double least = 1, most = 0; for (double t = 0.8; t < 1.8; t += 0.015) { const auto r = rmsOf (x, t, t + 0.015); least = juce::jmin (least, r); most = juce::jmax (most, r); }
+        check (least < 0.4 * most, "tremolo is heard as strokes");
+    }
+}

@@ -45,6 +45,7 @@ Console16Module::Console16Module()
     keyScale = &add (Param::percent ("keyScale", "High keys are shorter", 0.3f));
     tremolo = &add (Param::percent ("tremolo", "Tremolo", 0.0f));
     tremoloRate = &add (Param::logarithmic ("tremoloRate", "Tremolo speed", 0.5f, 72.0f, 5.6f, "Hz"));
+    tremoloTo = &add (Param::choice ("tremoloTo", "Tremolo moves", { "The sound", "Operator 1", "Operator 2", "Operator 3", "Operator 4" }, 0));
     grit = &add (Param::percent ("grit", "Grit of the converter", 0.4f));
     soften = &add (Param::toggle ("soften", "Softened, as the first model was", false));
     place = &add (Param::choice ("place", "Channels are heard", { "In the middle", "Left and right in turn", "Left, middle and right in turn" }, 0));
@@ -115,14 +116,14 @@ std::vector<Page> Console16Module::panel()
             g.drawText (juce::String (i + 1), box, juce::Justification::centred);
         }
     };
-    Section arrangement { "Arrangement", 1.0f, { { { "algorithm", "" } }, { { "feedback", "1 to itself" }, { "keyScale", "Keys" } }, { { "tremolo", "Tremolo" }, { "tremoloRate", "Speed" } } }, shape };
+    Section arrangement { "Arrangement", 1.0f, { { { "algorithm", "" } }, { { "feedback", "1 to itself" }, { "keyScale", "Keys" } }, { { "tremolo", "Tremolo" }, { "tremoloRate", "Speed" }, { "tremoloTo", "Moves" } } }, shape };
     return { { "FM", { { ops, arrangement } } },
              { "Squares", {
                  { { "Square waves: a pair of them, from the other chip", 2.0f,
                      { { { "square", "Level" }, { "squareTune", "Tune" }, { "squareDetune", "Apart" }, { "squareAttack", "Attack" }, { "squareDecay", "Decay" }, { "squareSustain", "Sustain" }, { "squareRelease", "Release" } } } } },
                  { { "Noise", 1.0f, { {}, { { "noise", "Level" }, { "noisePitch", "Pitch" }, { "noiseDecay", "Decay" } } } },
                    { "Output", 1.0f, { { { "place", "" }, { "soften", "Softened" } }, { { "grit", "Grit" } } } } } } },
-             ornamentPage() };
+             ornamentPage(), playingPage() };
 }
 
 //==============================================================================
@@ -154,7 +155,8 @@ void Console16Module::newBlock()
     all.feedback = fb < 0.05f ? 0.0f : 0.5f * std::exp2 (fb - 7.0f);
     all.keyScale = keyScale->get();
     all.tremolo = tremolo->get();
-    all.tremoloStep = tremoloRate->natural() / rate / (float) numChannels; // each channel moves it on
+    all.tremoloTo = tremoloTo->choiceIndex() - 1;
+    all.tremoloStep = tremoloRate->natural() / rate;
     all.grit = grit->get();
     all.soften = soften->isOn() ? 1.0f - std::exp (-juce::MathConstants<float>::twoPi * 2840.0f / rate) : 1.0f;
     all.place = place->choiceIndex();
@@ -197,7 +199,8 @@ ChipModule::Sides Console16Module::render (int n, float pitch, bool& finished)
     const auto hz = hzOf (pitch);
     // Higher keys run through their envelopes faster
     const auto faster = all.keyScale > 0.0f ? std::exp2 (all.keyScale * (key.goal - 60.0f) / 12.0f) : 1.0f;
-    tremoloTurn += all.tremoloStep;
+    if (n <= lastChannel) tremoloTurn += all.tremoloStep; // once a sample, by the first channel that sounds
+    lastChannel = n;
     tremoloTurn -= std::floor (tremoloTurn);
     const auto dip = 1.0f - all.tremolo * 2.0f * std::abs (tremoloTurn - 0.5f);
 
@@ -225,14 +228,14 @@ ChipModule::Sides Console16Module::render (int n, float pitch, bool& finished)
         for (size_t from = 0; from < i; ++from)
             if ((all.arrangement->bentBy[i] & (1 << from)) != 0) bent += 2.0f * out[from];
         if (i == 0) s.before = o.out;
-        out[i] = o.out = std::sin (juce::MathConstants<float>::twoPi * (o.phase + bent)) * level * q.level * (1.0f - q.touch * (1.0f - key.velocity));
+        out[i] = o.out = std::sin (juce::MathConstants<float>::twoPi * (o.phase + bent)) * level * q.level * (1.0f - q.touch * (1.0f - key.velocity)) * (all.tremoloTo == (int) i ? dip : 1.0f);
         if (isHeard)
         {
             sum += o.out;
             if (level > 1.0e-5f && q.level > 0.0f) finished = false;
         }
     }
-    sum *= all.heard * dip;
+    sum *= all.heard * (all.tremoloTo < 0 ? dip : 1.0f);
 
     if (all.grit > 0.0f)
     {

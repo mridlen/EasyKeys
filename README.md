@@ -22,11 +22,27 @@ your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 
 Grouped as in the menu above the list of sounds.
 
+### Brass, winds and strings
+
+- **Modelled Brass**: lips on a tube with a bell. Trumpet, flugelhorn, French horn, trombone, bass trombone, euphonium and
+  tuba, with the edge that comes when they are played loud; straight, harmon, cup and plunger mutes and the hand in a
+  horn's bell; falls, rises, scoops and growls. Thirty-six sounds
+- **Modelled Woodwinds**: an air jet (flutes, piccolo, recorder, pan pipes), a single reed (clarinets and four
+  saxophones) and a double reed (oboe, English horn, bassoon), with breath, key noise, overblowing and growl. Thirty-eight sounds
+- **Modelled Strings**: violin, viola, cello and double bass under a bow, whose place on the string and weight you choose.
+  Long and short bows, tremolo, plucked and harmonics, and a mute. Forty sounds
+
+  All three are worked out as you play, and were measured on real ones. Their notes are held, so loudness and brightness
+  follow you all through the note: *Follows* chooses touch, touch and pressure, the mod wheel or a breath controller (CC 2), and an
+  expression pedal (CC 11) works as well. With *One note, slurred*, a key pressed while another is held carries on
+  without a new start, or slides. *Players* makes a section of up to eight, each a little apart in pitch, time and vibrato.
+  Any instrument can be turned gradually into another of its family, or made larger or smaller than anybody builds them
+
 ### Guitars and basses
 
 - **Modelled Guitar**: steel and nylon strings, electric and semi-hollow guitars, worked out as you play rather than
   recorded. Strings with a stiffness, an age and a ring of their own, plucked with fingers, a plectrum or a thumb,
-  wherever along them you like; six tunings, and twelve strings; pickups at five places, single or humbucking; the
+  wherever along them you like; six tunings, a capo, and twelve strings; pickups at five places, single or humbucking; the
   resonances of a body. The panel shows the neck and where each string is held. Twenty-seven sounds, some of which bring an
   amplifier with them
 - **Modelled Bass**: the same strings, longer, as an electric, a fretless or an upright bass with four, five or six
@@ -120,7 +136,8 @@ Grouped as in the menu above the list of sounds.
 
 - **Binaural Poly**, in the style of the big binaural hybrids of the 2020s: every one of its ten voices is a pair, a
   synth for the left ear and one for the right, each with its own oscillators, filter and loudness. The first oscillator
-  is a stack of seven, spread over both ears, and can blend one wave into the next; the second follows it, rings with it
+  is a stack of seven, spread over both ears, and can blend one wave into the next, also waves of your own: a single one, the first and
+  last of a row of them, or taken from early and late in a recorded note. The second follows it, rings with it
   or syncs to it. LFO 1 can be somewhere else in its turn for each ear, which makes sounds circle around you in
   headphones. A drive, a high-pass and a filter that sings, two envelopes (one can go round and round), a matrix from
   eight sources to eight places, unison, a ribbon and a chorus. A hundred sounds
@@ -146,13 +163,13 @@ Grouped as in the menu above the list of sounds.
 
 - Three **chiptune synthesizers**, each after the sound chip of an old machine. All three play *ornaments*: a few quick
   notes that each key starts with before it stays on its own, or that go round while it is held, the way one voice
-  played whole chords in those games. Eighteen are ready made, one more is yours to draw, and they can follow the tempo:
+  played whole chords in those games. Eighteen are ready made, one more is yours to draw in up to sixteen steps, and they can follow the tempo:
   - **8-Bit Computer**: three oscillators with seven waves, ring modulation and sync, an envelope each, pulse widths
     that sweep, and the one gritty filter they share, as the early or the later chip had it. Fifty sounds
   - **8-Bit Console**: two pulses, a triangle made of steps, and noise that can turn metallic. The second pulse can be
     the first one's echo, and loudness can go in sixteen steps. Fifty sounds
   - **16-Bit Console**: six voices of four-operator FM in eight arrangements, with the roughness of the chip's
-    converter, and square waves and noise from its little helper. Fifty-one sounds
+    converter, a tremolo on the sound or on any one operator, and square waves and noise from its little helper. Fifty-one sounds
 
   They can play chords or one note, and the two 8-bit ones can share one chip's channels among the keys
 
@@ -208,7 +225,7 @@ Grouped as in the menu above the list of sounds.
 - **Talking Synth**, a computer that talks and sings in the manner of the 1980s: type words, and rules turn their
   spelling into the sounds of English, made by a pulse, noise and a row of resonances like those of a mouth. Each key
   sings the next syllable and holds its vowel for as long as it is held; or it says a word, a phrase or everything,
-  at its own pace. A key of your choice can start the words again (off until you choose one, beside *Start over*). A word the rules get wrong can be spelled as it sounds, or given as its sounds in brackets: `[HH AH L OW]`.
+  at its own pace. Words that are spelt alike go by the words around them: *I have read*, *a live band*, *wind it up*. A key of your choice can start the words again (off until you choose one, beside *Start over*). A word the rules get wrong can be spelled as it sounds, or given as its sounds in brackets: `[HH AH L OW]`.
   Mouths from a child's to a giant's, a robot's flat voice or a natural one, breath, whisper, vibrato and glide, one
   singer or a choir. The words are saved with the sound. English only. Thirty-four sounds
 - **Vocoder**: sing or talk into one of the song's audio inputs while you play, and the keys get your

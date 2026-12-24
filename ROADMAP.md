@@ -24,38 +24,6 @@ all of `tests/` (about 12,000 lines) and, for every section, ask:
 First a list for the user, with the time each section takes and a verdict: keep, simplify, merge or remove, and why. Nothing
 is removed until the user has agreed to the list. Note gaps found on the way as well. The full ASAN and TSAN checks stay as they are.
 
-### Modelled Brass and Modelled Woodwinds
-Asked 2026-12-23: two instruments, made the way the Modelled Piano, Guitar, Bass, Mallets and Electric Piano were:
-- Worked out as you play, with no recordings in the app. Real ones are measured (how loud each partial is, soft and loud,
-  how a note starts and stops, breath and noise), and the model is set by those numbers. The scripts in `tools/piano`,
-  `tools/pluck` and `tools/mallets` are the starting point; new ones go beside them.
-- Only recordings whose licence allows it are measured, and each is credited in `CREDITS.md` and in the app. First to
-  look at: VCSL (the piano's source too) and VSCO 2 Community Edition (CC0, the recorded Strings' source); which
-  brass and woodwinds they have is to be checked.
-- Processor time and memory are measured early, and each instrument gets its own ready-made sounds and tests.
-
-What is new here is that these notes are held by breath, not struck and left to ring. Loudness and brightness must follow
-the breath all through the note (from pressure, the wheel, a breath controller or an envelope), and overlapping notes
-should slur.
-- **Modelled Brass**: lips on a tube with a bell. Trumpet, flugelhorn, trombone (with its slide), French horn and tuba;
-  the brassy edge when played loud, mutes, falls and growls; one player or a section.
-- **Modelled Woodwinds**: an air jet (flute, piccolo, recorder, pan pipes), a single reed (clarinet, saxophones) and a
-  double reed (oboe, English horn, bassoon); breath and key noise, vibrato, overblowing and growl.
-
-### Modelled Strings
-Asked 2026-12-23: bowed strings as a serious stand-in for real ones, made the same way as Modelled Brass and Woodwinds
-(above): no recordings in the app, set by measurements of real ones. It is neither the String Machine, which is a Solina-style
-synthesizer, nor the recorded Strings, which stay.
-- Violin, viola, cello and double bass, each with the resonances of its own body; a solo player, or a section of
-  players who differ a little in pitch, timing and vibrato, as real ones do.
-- The bow is what makes it: its speed, its pressure and its place on the string, followed all through the note from the
-  same controls as the breath, with bow noise and a scratch when pressed too hard.
-- Ways of playing: long bows, slurs and slides, short and bounced bows, tremolo, plucked, harmonics, near the bridge or
-  over the fingerboard, and mutes. The Modelled Guitar and Bass's strings (`src/instruments/PluckedModule.cpp`) may serve for the plucking.
-- To measure first: VSCO 2 Community Edition, which the recorded Strings come from (CC0; violins, violas, cellos and a
-  double bass). Solo players and single strokes to be looked for.
-- A section costs a string for every player and note: measure the processor time early.
-
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
 - **Andromeda import** (messages that start `F0 00 00 0E 1D`, 2350 bytes for each program). Alesis's "A6 MIDI Sysex
@@ -68,8 +36,8 @@ PR #23 brought the synth and Ion and Micron import. Both of these need files tha
   oscillator at nothing). The eighteen that peak above full scale with four-note chords are caught by the part's limiter.
 
 ### Listening, by someone with ears
-The instruments of PR #25 and of PR #27 were set by measured levels, pitches and spectra, not by ear. Listen through the
-Binaural Poly, the chiptune synthesizers, the Modelled Piano, Guitar and Bass, the Talking Synth, the Tape and the
+The instruments of PR #25, PR #27, PR #29 and PR #30 were set by measured levels, pitches and spectra, not by ear. Listen through the
+Binaural Poly, the chiptune synthesizers, the Modelled Piano, Guitar, Bass, Brass, Woodwinds and Strings, the Talking Synth, the Tape and the
 Amplifier, and say which sounds to change. For the Talking Synth, say which words it gets wrong.
 
 ### FM8 and Nord Lead 4 imports: what is still a guess
@@ -78,10 +46,10 @@ Amplifier, and say which sounds to change. For the Talking Synth, say which word
 - Nord Lead 4: the arpeggiator's speed has no unit in the notes, and is taken as slow, middling or fast.
 
 ### Binaural Poly and the chiptune synthesizers: what PR #25 leaves
-- **Binaural Poly**: the player's own waves can't be loaded as its digital waves. The Super Gemini's two layers, sequencer
+- **Binaural Poly**: the Super Gemini's two layers, sequencer
   and delay are left to EasyKeys' own layers, arpeggiator and effects.
-- **The chips**: ornaments have eight steps at most. The 8-Bit Console has no recorded samples (the fifth channel of the
-  original), and the 16-Bit Console's LFO bends pitch and loudness for all operators alike. No import of old song or
+- **The chips**: the 8-Bit Console has no recorded samples (the fifth channel of the
+  original), and the 16-Bit Console's vibrato moves all operators alike. No import of old song or
   instrument files (such as `.sid`, `.nsf`, `.vgm`, `.tfi`).
 
 ### Modelled instruments: what could follow
@@ -89,8 +57,12 @@ Amplifier, and say which sounds to change. For the Talking Synth, say which word
   published numbers. Hammer-ons, muted notes and squeaks weren't measured either.
 - The piano's strings and hammers are computed for each string alone; energy doesn't travel back from the soundboard
   into them, except as the sympathy control adds it.
-- The guitar can't yet be given a chord chart; it lays out the keys that are held. No slide guitar, and no capo.
-- The Talking Synth speaks English only, and its rules take each word alone, so *read* and *live* have one sound each.
+- The guitar can't yet be given a chord chart; it lays out the keys that are held. No bottleneck that leaves the frets.
+- The Talking Synth speaks English only. A dozen words with two sounds (*read*, *live*, *wind*) go by the words beside them;
+  others, and longer sentences, can still come out wrong.
+- Brass, woodwinds and strings: no recordings were found of a flugelhorn, an English horn, an alto or baritone saxophone or
+  a solo viola or cello, so those are worked out from their nearest relatives or from a section. Each note has a string or a
+  player of its own; no double stops that share a bow, and no fingerings that jump between registers.
 
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
@@ -115,6 +87,11 @@ sound file before touching it.
 
 ## Done
 
+- **PR #30**: Modelled Brass (36 sounds), Modelled Woodwinds (38) and Modelled Strings (40), measured on recordings from VSCO 2
+  Community Edition and VCSL: held notes that follow touch, pressure, the wheel or a breath controller all the way through, slurs,
+  and up to eight players for each. A capo for the Modelled Guitar; ornaments of sixteen steps; the 16-Bit Console's tremolo on any one
+  operator, and as fast as it says (with one key it was six times too slow); waves of the player's own in the Binaural Poly; and
+  the Talking Synth tells *I have read* from *I read*.
 - **PR #29**: eight new instruments, each with its ready-made sounds: the Modelled Mallets (52) and the Modelled Electric Piano (32),
   measured on real ones; the String Machine (31); Phase Distortion, in the style of the Casio CZ, with import of its presets (tried on 128 sounds of two real cartridges)
   (100); the Granular Synth (100); the Spectral Synth, in the ballpark of Absynth (102); the Hybrid Poly, in the style of the

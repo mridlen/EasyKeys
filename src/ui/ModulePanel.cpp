@@ -76,7 +76,7 @@ public:
             for (const auto& c : line)
                 if (auto* p = m.findParam (c.param))
                 {
-                    row.push_back (makeControl (*p, c.label, accent));
+                    row.push_back (makeControl (*p, c.label, accent, c.brief));
                     addAndMakeVisible (*row.back());
                 }
         }

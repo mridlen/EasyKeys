@@ -90,6 +90,8 @@ bool isSafe (const Module& m, const Param& p, float& lowest, float& highest)
     {
         Verdict v { ! leftAlone (m.info.id, p.spec.id), 0.0f, 1.0f };
         limits (p.spec.id, v.lowest, v.highest);
+        // Not the player's own waves, which are last on the list and may not be there
+        if (m.info.id == "binaural" && (p.spec.id == "waveA" || p.spec.id == "waveB")) v.highest = (float) (p.spec.steps - 3) / (float) (p.spec.steps - 1);
         it = known.emplace (key, v).first;
     }
     lowest = it->second.lowest;

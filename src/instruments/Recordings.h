@@ -28,6 +28,8 @@ struct Recording
     static std::shared_ptr<const Recording> made (int which);
     /** One of the player's own, a copy among their recordings, up to a minute of it. Null if it isn't there. Message thread. */
     static std::shared_ptr<const Recording> own (const juce::String& file);
+    /** The same file just as it is, both sides together. Empty if it isn't there. Message thread. */
+    static std::vector<float> ownAsItIs (const juce::String& file, double& sampleRate);
 };
 
 /** An instrument that can be given a recording by the player. */
@@ -36,6 +38,7 @@ struct TakesRecording
     virtual ~TakesRecording() = default;
     virtual void setOwn (const juce::String& file) = 0; // as SampleStore::import() named it, or none. Message thread
     virtual juce::String own() const = 0;
+    virtual juce::String asksFor() const { return "Choose a recording to make grains of"; }
 };
 
 } // namespace ek

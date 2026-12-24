@@ -39,6 +39,12 @@ std::unique_ptr<Module> createHybrid();
 const std::vector<LaterSound>& hybridSounds();
 std::unique_ptr<Module> createBlocks();
 const std::vector<LaterSound>& blockSounds();
+std::unique_ptr<Module> createBrass();
+const std::vector<LaterSound>& brassSounds();
+std::unique_ptr<Module> createWoodwinds();
+const std::vector<LaterSound>& woodwindSounds();
+std::unique_ptr<Module> createBowed();
+const std::vector<LaterSound>& bowedSounds();
 std::unique_ptr<Module> createStringMachine();
 const std::vector<LaterSound>& stringMachineSounds();
 

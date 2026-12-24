@@ -57,6 +57,10 @@ public:
 const std::vector<Wavetable>& wavetables();
 const juce::StringArray& wavetableNames(); // without working them out
 
+/** Two waves from a file of the player's own: a single wave (both the same), the first and the last of a row of waves of
+    2048 samples each, as other synths keep them, or else a turn of the note from early and from late in a recording. */
+Wavetable wavetableFrom (const std::vector<float>& samples, double sampleRate);
+
 /** The resonances of the mouth from oo by way of oh, ah and eh to ee, for 0 to 4. */
 struct Mouth { std::array<float, 3> hz, strength; };
 Mouth vowelAt (float) noexcept;

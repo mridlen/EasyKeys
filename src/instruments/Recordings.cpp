@@ -145,21 +145,30 @@ std::shared_ptr<const Recording> Recording::made (int which)
 std::shared_ptr<const Recording> Recording::own (const juce::String& file)
 {
     static std::map<juce::String, std::weak_ptr<const Recording>> known;
-    if (file.isEmpty() || juce::File::createLegalFileName (file) != file) return nullptr; // a song from elsewhere can't point just anywhere
     if (auto r = known[file].lock()) return r;
+    double sampleRate = 0;
+    auto x = ownAsItIs (file, sampleRate);
+    if (x.size() < 256) return nullptr;
+    auto r = finish (x, sampleRate);
+    known[file] = r;
+    return r;
+}
+
+std::vector<float> Recording::ownAsItIs (const juce::String& file, double& sampleRate)
+{
+    if (file.isEmpty() || juce::File::createLegalFileName (file) != file) return {}; // a song from elsewhere can't point just anywhere
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     const std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (SampleStore::ownFolder().getChildFile (file)));
-    if (reader == nullptr || reader->sampleRate <= 0 || reader->lengthInSamples < 256) return nullptr;
+    if (reader == nullptr || reader->sampleRate <= 0 || reader->lengthInSamples < 1) return {};
+    sampleRate = reader->sampleRate;
     const auto n = (int) std::min (reader->lengthInSamples, (juce::int64) (60.0 * reader->sampleRate));
     juce::AudioBuffer<float> b (2, n);
     reader->read (&b, 0, n, 0, true, true);
     if (reader->numChannels == 1) b.copyFrom (1, 0, b, 0, 0, n);
     std::vector<float> x ((size_t) n);
     for (int i = 0; i < n; ++i) x[(size_t) i] = 0.5f * (b.getSample (0, i) + b.getSample (1, i));
-    auto r = finish (x, reader->sampleRate);
-    known[file] = r;
-    return r;
+    return x;
 }
 
 } // namespace ek

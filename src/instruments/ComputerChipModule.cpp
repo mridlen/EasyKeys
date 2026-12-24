@@ -66,7 +66,7 @@ std::vector<Page> ComputerChipModule::panel()
                                        { { "cutoff", "Cutoff" }, { "resonance", "Resonance" }, { "envelope", "Envelope" }, { "filterAttack", "Attack" }, { "filterDecay", "Decay" },
                                          { "keyFollow", "Key follow" }, { "wobble", "Wobble" }, { "wobbleRate", "Speed" } } } } },
                  { { "Widths, and how 1 starts", 1.0f, { { { "startWave", "Starts" } }, { { "startTime", "For" }, { "sweep", "Sweep" }, { "sweepRate", "Speed" } } } } } } },
-             ornamentPage() };
+             ornamentPage(), playingPage() };
 }
 
 //==============================================================================

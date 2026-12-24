@@ -139,7 +139,7 @@ const std::vector<Rule>& rules()
         { "", "nging", "", "NG IH NG" }, { "", "nger", " ", "NG G ER" }, { "", "ng", " ", "NG" }, { "", "ng", "+", "N JH" }, { "", "ng", "", "NG G" }, { "", "nk", "", "NG K" }, { "", "nn", "", "N" }, { "", "n", "", "N" },
         // O
         { "", "ould", "", "UH D" }, { "", "ough", "t", "AO" }, { "", "ough", "", "OW" }, { "", "ous", " ", "AX S" }, { "", "our", " ", "AO R" }, { "", "ound", "", "AW N D" }, { "", "oup", "", "UW P" }, { "", "ou", "", "AW" }, { "", "ook", "", "UH K" }, { "", "ood", " ", "UH D" }, { "", "oor", "", "AO R" }, { "", "oo", "", "UW" }, { "", "oy", "", "OY" }, { "", "oi", "", "OY" }, { "", "oar", "", "AO R" }, { "", "oa", "", "OW" }, { "", "oe", "", "OW" },
-        { " :", "ow", " ", "OW" }, { "#:", "ow", " ", "OW" }, { "", "own", " ", "AW N" }, { "", "ow", "", "AW" }, { " w", "or", "", "ER" }, { "#:", "or", " ", "ER" }, { "", "ore", "", "AO R" }, { "", "or", "", "AO R" }, { "", "old", "", "OW L D" }, { "", "oll", " ", "OW L" }, { "", "olk", "", "OW K" }, { "", "olt", "", "OW L T" }, { "#:", "on", " ", "AX N" }, { "#:", "om", " ", "AX M" }, { "", "ong", "", "AO NG" }, { "", "oth", "er", "AH DH" }, { "", "oss", "", "AO S" }, { "", "ost", " ", "AO S T" }, { "", "off", "", "AO F" },
+        { " :", "ow", " ", "OW" }, { " :", "ow", "s ", "OW" }, { "#:", "ow", " ", "OW" }, { "", "own", " ", "AW N" }, { "", "ow", "", "AW" }, { " w", "or", "", "ER" }, { "#:", "or", " ", "ER" }, { "", "ore", "", "AO R" }, { "", "or", "", "AO R" }, { "", "old", "", "OW L D" }, { "", "oll", " ", "OW L" }, { "", "olk", "", "OW K" }, { "", "olt", "", "OW L T" }, { "#:", "on", " ", "AX N" }, { "#:", "om", " ", "AX M" }, { "", "ong", "", "AO NG" }, { "", "oth", "er", "AH DH" }, { "", "oss", "", "AO S" }, { "", "ost", " ", "AO S T" }, { "", "off", "", "AO F" },
         { "", "o", "^% ", "OW" }, { "", "o", "^i", "OW" }, { "", "o", " ", "OW" }, { " :", "o", "^# ", "OW" }, { "", "o", "#", "OW" }, { "", "o", "", "AA" },
         // P Q R
         { "", "ph", "", "F" }, { " ", "psy", "", "S AY" }, { " ", "pn", "", "N" }, { "", "pp", "", "P" }, { "", "p", "", "P" }, { "", "que", " ", "K" }, { "", "qu", "", "K W" }, { "", "q", "", "K" }, { "", "rr", "", "R" }, { "", "rh", "", "R" }, { "", "r", "", "R" },
@@ -267,9 +267,38 @@ std::vector<Sound> soundsOf (const juce::String& word)
     return byRules (w);
 }
 
+namespace
+{
+/** Words that are spelt alike and sound different, told apart by the word before them ("have read", "a live show") or, failing
+    that, the one after. What else there is falls to the list and the rules, which have the commoner sound. */
+const char* byContext (const juce::String& word, const juce::String& before, const juce::String& after)
+{
+    static const auto among = [] (const char* list, const juce::String& w) { return w.isNotEmpty() && (" " + juce::String (list) + " ").contains (" " + w + " "); };
+    static constexpr auto verbal = "to can could will would shall should may might must dont don't cant can't wont won't didnt didn't lets let's we you they i ill i'll youll you'll well we'll who please and";
+    static constexpr auto article = "a an the my your his her its our their this that these those some any no every";
+    static constexpr auto having = "have has had ive i've youve you've weve we've theyve they've was were is are be been being having just never already";
+    static constexpr auto things = "music show shows band bands wire wires recording recordings concert concerts set sets album audience broadcast bait stream streams version";
+
+    if (word == "read")   return among (having, before) || among ("he she", before) || after == "yesterday" ? "R EH D" : "R IY D";
+    if (word == "live")   return among ("a the go going goes went playing play played plays sing singing recorded", before) || among (things, after) ? "L AY V" : nullptr;
+    if (word == "lives")  return among (article, before) || among ("many two three nine all of", before) ? "L AY V Z" : "L IH V Z";
+    if (word == "lead")   return among ("of like in with heavy", before) || among ("pipe pipes balloon weight", after) ? "L EH D" : "L IY D";
+    if (word == "wind")   return among (verbal, before) && after != "blows" && ! among ("and", before) ? "W AY N D" : among ("it up down", after) ? "W AY N D" : "W IH N D";
+    if (word == "tear")   return among (verbal, before) || among ("it down apart up", after) ? "T EH R" : "T IH R";
+    if (word == "tears")  return among ("he she it", before) || among ("it down apart up me", after) ? "T EH R Z" : "T IH R Z";
+    if (word == "close")  return among (verbal, before) || among ("your the my it that", after) ? "K L OW Z" : among ("so too very be is are was were stay come came get hold keep", before) || after == "to" ? "K L OW S" : nullptr;
+    if (word == "use")    return among (article, before) || among ("of in no", before) ? "Y UW S" : "Y UW Z";
+    if (word == "used")   return after == "to" ? "Y UW S T" : "Y UW Z D";
+    if (word == "bow")    return among ("bows and with violin cello long short tie", before) || among (article, before) ? "B OW" : among (verbal, before) || after == "down" ? "B AW" : nullptr;
+    if (word == "minute") return among ("a one the last every each per this any another first", before) || after.isEmpty() ? "M IH N AX T" : nullptr;
+    return nullptr;
+}
+}
+
 std::vector<Syllable> syllablesOf (const juce::String& text)
 {
     std::vector<Syllable> all;
+    juce::String before; // the last word of the same phrase, in small letters
     const auto length = text.length();
     const auto add = [&all] (const std::vector<Sound>& s, int from, int to)
     {
@@ -324,13 +353,22 @@ std::vector<Syllable> syllablesOf (const juce::String& text)
             const auto digits = text.substring (i, end);
             const auto words = digits.length() > 9 ? juce::String() : numberInWords (digits.getLargeIntValue());
             for (auto w : juce::StringArray::fromTokens (words, " ", {})) add (soundsOf (w), i, end);
+            before = "many"; // "3 lives"
             i = end;
         }
         else if (juce::CharacterFunctions::isLetter (c) || c == '\'' || c == 0x2019)
         {
             auto end = i;
             while (end < length && (juce::CharacterFunctions::isLetter (text[end]) || text[end] == '\'' || text[end] == 0x2019)) ++end;
-            add (soundsOf (text.substring (i, end)), i, end);
+            // The word after it, if nothing but space is between
+            auto from = end;
+            while (from < length && text[from] == ' ') ++from;
+            auto to = from;
+            while (to < length && (juce::CharacterFunctions::isLetter (text[to]) || text[to] == '\'')) ++to;
+            const auto word = text.substring (i, end).toLowerCase();
+            const auto* sounds = byContext (word, before, text.substring (from, to).toLowerCase());
+            add (sounds != nullptr ? named (sounds) : soundsOf (word), i, end);
+            before = word.replaceCharacter (0x2019, '\'');
             i = end;
         }
         else
@@ -342,7 +380,7 @@ std::vector<Syllable> syllablesOf (const juce::String& text)
                 all.back().numAfter = 0; // the end of the word is sung on the last of its notes
                 all.push_back (y);
             }
-            if ((c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?' || c == '\n') && ! all.empty()) { all.back().endsPhrase = true; all.back().asks = c == '?'; }
+            if ((c == '.' || c == ',' || c == ';' || c == ':' || c == '!' || c == '?' || c == '\n') && ! all.empty()) { all.back().endsPhrase = true; all.back().asks = c == '?'; before.clear(); }
             ++i;
         }
         if (all.size() > 1000) break;
