@@ -21,8 +21,8 @@ all of `tests/` (about 12,000 lines) and, for every section, ask:
 - **Practical**: how long does it take (in the release, ASAN and TSAN runs), does it break when a sound is changed on
   purpose, and does its message say what went wrong?
 
-First a list for the user, with the time each section takes and a verdict: keep, simplify, merge or remove, and why. Nothing
-is removed until the user has agreed to the list. Note gaps found on the way as well. The full ASAN and TSAN checks stay as they are.
+The list is in [docs/test-review.md](docs/test-review.md), with times, verdicts and gaps, and waits for the user's answer. Nothing
+is removed until the user has agreed to the list. The full ASAN and TSAN checks stay as they are.
 
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
