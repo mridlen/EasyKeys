@@ -3,6 +3,7 @@
 #include <random>
 
 #if ! JUCE_WINDOWS
+ #include <csignal>
  #include <fcntl.h>
  #include <sys/stat.h>
  #include <unistd.h>
@@ -88,6 +89,13 @@ void ControlServer::stop()
 
 void ControlServer::run()
 {
+   #if ! JUCE_WINDOWS
+    // Whoever hangs up before the answer is written: that write fails, rather than ending the whole program
+    sigset_t broken;
+    sigemptyset (&broken);
+    sigaddset (&broken, SIGPIPE);
+    pthread_sigmask (SIG_BLOCK, &broken, nullptr);
+   #endif
     while (! threadShouldExit())
     {
         if (listener->waitUntilReady (true, 200) != 1) continue;
