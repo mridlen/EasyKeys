@@ -507,7 +507,10 @@ EK_GROUP ("modelled brass", "modelled woodwinds", "modelled strings")
         check (nasal (muted) > nasal (bell) + 8, "a harmon mute takes the middle and leaves the top: " + juce::String (nasal (bell), 1) + ", " + juce::String (nasal (muted), 1));
         q.m.apply (with ({ { "end", 1 }, { "fallTime", 800 } }));
         const auto x = play (q.c, { { 0.0, on (72) }, { 1.0, off (72) } }, 2.2)[0];
-        check (part (x, 72, 1, 0.6) > 0.02 && finePitchOf (std::vector<float> (x.begin() + (long) (1.45 * 48000), x.begin() + (long) (1.62 * 48000)), hz (69), 48000) < hz (71) && rmsOf (x, 2.0, 2.2) < 1e-3, "it falls off when let go");
+        const auto pitchFrom = [&x] (double from) { return pitchOf (std::vector<float> (x.begin() + (long) (from * 48000), x.begin() + (long) ((from + 0.3) * 48000)), 48000); };
+        const auto before = pitchFrom (0.5), falling = pitchFrom (1.3);
+        check (std::abs (before / hz (72) - 1.0) < 0.02 && falling < hz (71) && falling > hz (48) && rmsOf (x, 1.4, 1.6) > 1e-3 && rmsOf (x, 2.0, 2.2) < 1e-3,
+               "it falls off when let go: " + juce::String (before, 1) + " Hz, then " + juce::String (falling, 1) + ", rms " + juce::String (rmsOf (x, 1.4, 1.6), 4));
     }
     if (section ("modelled woodwinds"))
     {
