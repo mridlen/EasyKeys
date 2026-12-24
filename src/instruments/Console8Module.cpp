@@ -57,7 +57,7 @@ std::vector<Page> Console8Module::panel()
                  { pulses, envelope },
                  { { "Triangle", 1.0f, { { { "chipTuning", "The chip's own tuning" } }, { { "triangle", "Level" }, { "triangleTune", "Tune" }, { "triangleTime", "Plays for" } } } },
                    { "Noise", 1.0f, { { { "noiseShort", "Metallic" }, { "noiseFollow", "Follows keys" } }, { { "noise", "Level" }, { "noisePitch", "Pitch" }, { "noiseDecay", "Decay" } } } } } } },
-             ornamentPage() };
+             ornamentPage(), playingPage() };
 }
 
 //==============================================================================

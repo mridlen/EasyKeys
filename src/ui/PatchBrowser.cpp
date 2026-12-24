@@ -1,5 +1,6 @@
 #include "PatchBrowser.h"
 #include "../library/SamplePacks.h"
+#include <utility>
 
 namespace ek
 {
@@ -25,8 +26,9 @@ public:
     void mouseUp (const juce::MouseEvent& e) override
     {
         stopTimer();
-        if (! held && e.mouseWasClicked()) owner.rowClicked (index); // dragging scrolls instead
-        held = false;
+        const auto wasHeld = std::exchange (held, false);
+        // Last of all: the list may get shorter from it, and this row with it
+        if (! wasHeld && e.mouseWasClicked()) owner.rowClicked (index); // dragging scrolls instead
     }
 
     /** A heading's whole name, when it doesn't fit beside the count. */

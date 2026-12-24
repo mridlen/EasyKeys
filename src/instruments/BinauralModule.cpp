@@ -1,4 +1,5 @@
 #include "BinauralModule.h"
+#include "Samples.h"
 #include <numeric>
 
 namespace ek
@@ -14,8 +15,10 @@ static juce::StringArray digitalNames()
     juce::StringArray names;
     for (int r = 1; r < wavetableNames().size(); ++r)
         for (int k = 1; k <= 2; ++k) names.add (wavetableNames()[r] + " " + juce::String (k));
+    names.addArray ({ "Your own, first", "Your own, last" });
     return names;
 }
+static int numDigital() { return 2 * (wavetableNames().size() - 1); } // before the player's own
 
 BinauralModule::BinauralModule()
     : Module ({ "binaural", "Binaural Poly", "A synth for each ear in every voice, and seven oscillators in one", 0xffff9ad5, true }),
@@ -128,6 +131,51 @@ BinauralModule::BinauralModule()
     }
     const auto sum = std::accumulate (kernel.begin(), kernel.end(), 0.0f);
     for (auto& k : kernel) k /= sum;
+}
+
+bool BinauralModule::playsOwn() const
+{
+    return wave1->choiceIndex() == digital && (waveA->choiceIndex() >= numDigital() || waveB->choiceIndex() >= numDigital());
+}
+
+juce::String BinauralModule::status() const
+{
+    if (! playsOwn()) return {};
+    if (file.isEmpty()) return asksFor();
+    if (ownWaves.load() == nullptr) return "\"" + SampleStore::nameOfOwn (file) + "\" is missing from your recordings";
+    return "Your own: " + SampleStore::nameOfOwn (file);
+}
+
+void BinauralModule::setOwn (const juce::String& f)
+{
+    if (f == file && (f.isEmpty() || ownWaves.load() != nullptr)) return;
+    if (f != file) { file = f; touched(); }
+    double sampleRate = 0;
+    const auto samples = Recording::ownAsItIs (file, sampleRate);
+    const auto isThere = samples.size() >= 16;
+    const auto* before = ownWaves.load();
+    const auto* used = inUse.load (std::memory_order_acquire);
+    std::erase_if (kept, [&] (const auto& k) { return k.get() != before && k.get() != used; });
+    if (isThere) kept.push_back (std::make_unique<const Wavetable> (wavetableFrom (samples, sampleRate)));
+    ownWaves.store (isThere ? kept.back().get() : nullptr, std::memory_order_release);
+}
+
+void BinauralModule::saveExtra (juce::XmlElement& xml) const
+{
+    xml.setAttribute ("waves", waveA->spec.steps);
+    if (file.isNotEmpty()) xml.createNewChildElement ("Recording")->setAttribute ("file", file);
+}
+
+void BinauralModule::loadExtra (const juce::XmlElement& xml)
+{
+    // Saved before the player's own were on the lists: the same wave is at another place on a longer one
+    if (const auto before = xml.getIntAttribute ("waves", numDigital()); before > 1 && before != waveA->spec.steps)
+        for (auto* p : { waveA, waveB })
+            if (auto* e = xml.getChildByAttribute ("id", p->spec.id))
+                if (const auto value = e->getDoubleAttribute ("value"); std::isfinite (value))
+                    p->set ((float) juce::jlimit (0, p->spec.steps - 1, juce::roundToInt (value * (before - 1))) / (float) (p->spec.steps - 1));
+    const auto* e = xml.getChildByName ("Recording");
+    setOwn (e != nullptr ? e->getStringAttribute ("file") : juce::String());
 }
 
 std::vector<Page> BinauralModule::panel()
@@ -486,9 +534,13 @@ void BinauralModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
 
     // The waves of oscillator 1: null for noise
     struct Source1 { const Wavetable* table; int frame; };
-    const auto digitalAt = [this] (const Param* p) -> Source1
+    const auto* ownNow = ownWaves.load (std::memory_order_acquire);
+    inUse.store (ownNow, std::memory_order_release);
+    const auto numWaveSets = 2 * ((int) tables.size() - 1);
+    const auto digitalAt = [&] (const Param* p) -> Source1
     {
         const auto i = p->choiceIndex();
+        if (i >= numWaveSets) return ownNow != nullptr ? Source1 { ownNow, i - numWaveSets } : Source1 { &basic, 0 }; // a sine until there is one
         return { &tables[(size_t) juce::jmin ((int) tables.size() - 1, 1 + i / 2)], juce::roundToInt (digitalPlaces[i % 2] * (float) (Wavetable::frames - 1)) };
     };
     const auto sourceAt = [&] (int w) -> Source1

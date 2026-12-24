@@ -239,7 +239,7 @@ void MainView::show (Module& m, int page)
         p->onRemedy = [this, module = &m] (Module::Remedy r)
         {
             if (auto* c = dynamic_cast<ConvolutionReverb*> (module); c != nullptr && r == Module::Remedy::chooseImpulse) chooseRecording (*module, "Choose a recording of a space (an impulse response)", 64, [c] (const juce::String& f) { c->setOwn (f); });
-            else if (auto* t = dynamic_cast<TakesRecording*> (module); t != nullptr && r == Module::Remedy::chooseRecording) chooseRecording (*module, "Choose a recording to make grains of", 256, [t] (const juce::String& f) { t->setOwn (f); });
+            else if (auto* t = dynamic_cast<TakesRecording*> (module); t != nullptr && r == Module::Remedy::chooseRecording) chooseRecording (*module, t->asksFor(), 256, [t] (const juce::String& f) { t->setOwn (f); });
             else putRight (r);
         };
         if (input == nullptr) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });

@@ -13,7 +13,7 @@ namespace ek
 class ChipModule : public Module
 {
 public:
-    static constexpr int mostVoices = 8, ownSteps = 8;
+    static constexpr int mostVoices = 8, ownSteps = 16;
     enum Mode { chords, oneNote, joined, shared };
 
     void prepareToPlay (double sampleRate, int maxBlock) override;
@@ -43,6 +43,7 @@ protected:
     /** Settings common to all of them; called where they should come in the list. */
     void addPlaying (float vibratoHz = 6.0f);
     Page ornamentPage();
+    Page playingPage();
     Section playingSection();
 
     // What a chip does with them. Audio thread.
@@ -84,6 +85,8 @@ protected:
     void setContour (Contour&, Param* const (&adsr)[4]) const;
 
 private:
+    void saveExtra (juce::XmlElement&) const override;
+    void loadExtra (const juce::XmlElement&) override;
     struct Held { int key = 0, velocity = 0; bool down = false; };
     void handle (const juce::MidiMessage&);
     void playKey (int key, int velocity);

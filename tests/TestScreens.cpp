@@ -437,6 +437,15 @@ EK_TEST ("control by other programs")
     reply = juce::JSON::parse (send ("{\"key\": \"" + key.replaceCharacter (key[0], key[0] == 'a' ? 'b' : 'a') + "\", \"do\": \"hello\"}"));
     check (! reply["ok"] && reply["heard"].isVoid(), "not without it");
     check (! juce::JSON::parse (send ("GET / HTTP/1.1"))["ok"], "nor to a web page");
+    for (int i = 0; i < 20; ++i)
+    {
+        juce::StreamingSocket rude; // says a lot and is gone before the answers
+        if (! rude.connect ("127.0.0.1", server.port(), 3000)) continue;
+        const auto lines = juce::String::repeatedString ("GET / HTTP/1.1\r\n", 200).toStdString();
+        rude.write (lines.data(), (int) lines.size());
+        rude.close();
+    }
+    check (juce::JSON::parse (send ("{\"key\": \"" + key + "\", \"do\": \"hello\"}"))["ok"], "somebody who hangs up early does no harm");
     server.stop();
     check (! info.exists() && ! server.isRunning(), "stops, and its key is gone");
 }

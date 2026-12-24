@@ -8,6 +8,9 @@ const std::vector<LaterInstrument>& laterInstruments()
     static const std::vector<LaterInstrument> all {
         { "mallets", "Modelled Mallets", "Mallets and bells", createMallets, malletSounds, false },
         { "tines", "Modelled Electric Piano", "Organs and keys", createElectricPiano, electricPianoSounds, false },
+        { "brass", "Modelled Brass", "Brass, winds and strings", createBrass, brassSounds, false },
+        { "winds", "Modelled Woodwinds", "Brass, winds and strings", createWoodwinds, woodwindSounds, false },
+        { "bowed", "Modelled Strings", "Brass, winds and strings", createBowed, bowedSounds, false },
         { "strings", "String Machine", "Synths: analog polys", createStringMachine, stringMachineSounds, false },
         { "phase", "Phase Distortion", "Synths: digital", createPhase, phaseSounds, false },
         { "granular", "Granular Synth", "Synths: digital", createGranular, granularSounds, true },

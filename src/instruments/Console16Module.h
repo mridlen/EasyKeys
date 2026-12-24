@@ -44,7 +44,7 @@ private:
 
     struct OpParams { Param *ratio, *detune, *level, *adsr[4], *fade, *touch; };
     std::array<OpParams, numOps> p;
-    Param *algorithm, *feedback, *keyScale, *tremolo, *tremoloRate, *grit, *soften, *place;
+    Param *algorithm, *feedback, *keyScale, *tremolo, *tremoloRate, *tremoloTo, *grit, *soften, *place;
     Param *square, *squareTune, *squareDetune, *squareAdsr[4], *noise, *noisePitch, *noiseDecay;
 
     std::array<Sound, mostVoices> sounds;
@@ -54,10 +54,12 @@ private:
     struct
     {
         const Arrangement* arrangement;
+        int tremoloTo;          // an operator, or -1 for the sound
         float feedback, keyScale, tremolo, tremoloStep, grit, soften, square, tune, apart, noise, noiseStep, noiseFade, heard;
         int place;
     } all {};
     float tremoloTurn = 0.0f;
+    int lastChannel = 0;
 };
 
 struct Console16Sound { const char *name, *category; Module::Settings settings; };

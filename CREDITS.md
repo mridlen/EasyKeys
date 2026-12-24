@@ -121,6 +121,12 @@ table of measured places. Licence: MIT. No code of it is used.
 
 **Electric Clav** and its sounds were made for EasyKeys.
 
+**Modelled Brass**, **Modelled Woodwinds**, **Modelled Strings** and their sounds were made for EasyKeys. How loud each partial of
+a held note is, softly and strongly, what the bell or body does to it, and how much breath or bow noise there is were measured, with the
+scripts in `tools/held`, on recordings from two libraries by Versilian Studios, Sam Gossner, Simon Dalzell and contributors:
+VSCO 2 Community Edition (https://github.com/sgossner/VSCO-2-CE) and the Versilian Community Sample Library
+(https://github.com/sgossner/VCSL), both CC0. None of the recordings is in them.
+
 **Modelled Mallets** and its sounds were made for EasyKeys. How its bars and pans ring was measured on recordings of the
 **Versilian Community Sample Library** (VCSL) by Versilian Studios and contributors (CC0, https://github.com/sgossner/VCSL)
 and on **jSteelDrum** by Jeff Learman (Unlicense, public domain, https://github.com/sfzinstruments/jlearman.SteelDrum).

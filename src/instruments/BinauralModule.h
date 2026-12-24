@@ -2,6 +2,7 @@
 
 #include "../core/Module.h"
 #include "DuoSynthModule.h"
+#include "Recordings.h"
 #include "Wavetables.h"
 
 namespace ek
@@ -12,7 +13,7 @@ namespace ek
     stack of seven, spread over both; the second follows, rings or syncs with it. Two envelopes, two LFOs, a matrix
     from eight sources to eight places, unison and a chorus. In the style of the big binaural hybrids of the 2020s.
     Made at twice the sound card's rate. */
-class BinauralModule final : public Module
+class BinauralModule final : public Module, public TakesRecording
 {
 public:
     static constexpr int numVoices = 10, numSisters = 6, numSources = 8, numTargets = 8;
@@ -25,6 +26,13 @@ public:
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
     void reset() override; // silence
+
+    // Two waves of the player's own, from a file. Message thread
+    void setOwn (const juce::String& file) override;
+    juce::String own() const override { return file; }
+    juce::String asksFor() const override { return "Choose a wave, a row of waves, or a recording to take them from"; }
+    Remedy remedy() const override { return playsOwn() ? Remedy::chooseRecording : Remedy::none; }
+    juce::String status() const override;
 
     static juce::String matrixId (int source, int target) { return "m" + juce::String (source + 1) + juce::String (target + 1); }
 
@@ -81,6 +89,9 @@ private:
     };
     struct Held { int key = 0, velocity = 0; bool down = false; };
 
+    void saveExtra (juce::XmlElement&) const override;
+    void loadExtra (const juce::XmlElement&) override;
+    bool playsOwn() const;
     void handle (const juce::MidiMessage&);
     void playKey (int key, int velocity);
     void start (Voice&, int key, int velocity, float offset, bool afresh);
@@ -107,6 +118,12 @@ private:
     Param *lfo2Shape, *lfo2Rate, *lfo2Delay, *lfo2Pitch, *lfo2Filter, *lfo2Amp, *lfo2Wheel;
     Param *matrix[numSources][numTargets];
     Param *modeParam, *unison, *unisonDetune, *binaural, *spread, *drift, *glide, *bendRange, *ribbon, *ribbonRange, *chorus, *volume;
+
+    // Message thread
+    juce::String file;
+    std::vector<std::unique_ptr<const Wavetable>> kept; // the last is what is heard; those before it until they are no longer used
+    // Both
+    std::atomic<const Wavetable*> ownWaves { nullptr }, inUse { nullptr };
 
     // Audio thread
     float rate = 96000.0f; // twice the sound card's

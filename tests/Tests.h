@@ -7,8 +7,16 @@
  #if __has_feature (thread_sanitizer)
   #define EASYKEYS_THREAD_CHECK 1
  #endif
+ #if __has_feature (thread_sanitizer) || __has_feature (address_sanitizer)
+  #define EASYKEYS_SLOWED 1
+ #endif
 #endif
+#if defined (__SANITIZE_THREAD__) || defined (__SANITIZE_ADDRESS__) || ! defined (NDEBUG)
+ #define EASYKEYS_SLOWED 1
+#endif
+#include <chrono>
 #include <complex>
+#include <ctime>
 #include <cstdlib>
 #include <iostream>
 #include <list>
@@ -180,6 +188,59 @@ inline Render render (Chain& chain, double held, double total, double sr = 48000
     return r;
 }
 
+/** What the sections share: sounds, played and measured. */
+using Event = std::pair<double, juce::MidiMessage>; // at a time in seconds
+using Sound = std::array<std::vector<float>, 2>;    // left and right
+
+inline double hz (double key) { return 440.0 * std::pow (2.0, (key - 69.0) / 12.0); }
+
+/** Plays events, each at its time to the sample. `isOver` may end it early: it is asked after every block. */
+inline Sound play (Chain& c, const std::vector<Event>& events, double total, double sr = 48000.0, const std::function<bool (const Sound&)>& isOver = {})
+{
+    const int block = 256;
+    c.prepare (sr, block);
+    juce::AudioBuffer<float> b (2, block);
+    Sound x;
+    for (int at = 0; at < (int) (total * sr); at += block)
+    {
+        juce::MidiBuffer midi;
+        for (auto& [when, msg] : events)
+            if (const auto i = (int) (when * sr) - at; i >= 0 && i < block) midi.addEvent (msg, i);
+        c.render (b, midi);
+        for (int ch = 0; ch < 2; ++ch) x[(size_t) ch].insert (x[(size_t) ch].end(), b.getReadPointer (ch), b.getReadPointer (ch) + block);
+        if (isOver && isOver (x)) break;
+    }
+    return x;
+}
+
+/** How much there is of one frequency: 1 for a sine at full. Fine enough to part the lowest notes. */
+inline double partOf (const std::vector<float>& x, double f, double from = 0.3, double sr = 48000.0, int n = 0)
+{
+    if (n == 0) n = sr > 50000.0 ? 16384 : 8192;
+    std::complex<double> sum, turn (1.0, 0.0);
+    const auto step = std::polar (1.0, -juce::MathConstants<double>::twoPi * f / sr);
+    const auto start = (size_t) (from * sr);
+    jassert (start + (size_t) n <= x.size());
+    for (int i = 0; i < n; ++i, turn *= step) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * (double) x[start + (size_t) i] * turn;
+    return 4.0 * std::abs (sum) / n;
+}
+
+inline double rmsOf (const std::vector<float>& x, double from, double to, double sr = 48000.0)
+{
+    double sum = 0; for (auto i = (size_t) (from * sr); i < (size_t) (to * sr); ++i) sum += x[i] * x[i];
+    return std::sqrt (sum / ((to - from) * sr));
+}
+
+/** Pitch, by counting; exact for a plain tone. */
+inline double cyclesOf (const float* x, int n, double sr)
+{
+    int count = 0, from = 0, to = 0;
+    for (int i = 1; i < n; ++i) if (x[i - 1] < 0.0f && x[i] >= 0.0f) { if (from == 0) from = i; else { to = i; ++count; } }
+    return count == 0 ? 0.0 : count * sr / (double) (to - from);
+}
+/** The same once it has settled. */
+inline double cyclesOf (const std::vector<float>& x, double sr) { const auto from = x.size() / 4; return cyclesOf (x.data() + from, (int) (x.size() - from), sr); }
+
 /** Loud enough: over the whole time, or as a short sound is, by its start. */
 inline bool isHeard (const Render& r) { return r.rms > 0.02f || (r.rms > 0.008f && r.peak > 0.1f); }
 
@@ -193,27 +254,27 @@ inline juce::String said (const Render& one, const Render& chord)
 /** How loud it is at its loudest, for 0.4 s, as ears hear it (roughly as ITU-R BS.1770 weighs it), and its peak. */
 struct Loudness { float loud = -100.0f, peak = 0.0f; };
 constexpr float loudTarget = -14.0f; // where a chord of a ready-made sound should be
+inline Loudness loudnessOf (const Sound& sound)
+{
+    constexpr double sr = 48000.0; constexpr size_t block = 256, piece = 19 * block; // is 0.1 s
+    Loudness result; std::vector<double> parts (sound[0].size() / piece);
+    for (auto x : sound)
+    {
+        for (auto v : x) result.peak = juce::jmax (result.peak, std::abs (v));
+        juce::IIRFilter shelf, low;
+        shelf.setCoefficients (juce::IIRCoefficients::makeHighShelf (sr, 1500.0, 0.707, 1.585f));
+        low.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 60.0, 0.5));
+        shelf.processSamples (x.data(), (int) x.size()); low.processSamples (x.data(), (int) x.size());
+        for (size_t p = 0; p < parts.size(); ++p) for (size_t i = p * piece; i < (p + 1) * piece; ++i) parts[p] += x[i] * x[i];
+    }
+    for (size_t i = 0; i + 4 <= parts.size(); ++i) result.loud = juce::jmax (result.loud, (float) (10.0 * std::log10 (1.0e-12 + (parts[i] + parts[i + 1] + parts[i + 2] + parts[i + 3]) / (4.0 * (double) piece))));
+    return result;
+}
 inline Loudness loudnessOf (Chain& c, const std::vector<int>& keys, double held = 1.6, double total = 2.4)
 {
-    constexpr double sr = 48000.0; constexpr int block = 256, piece = 19; // of them make 0.1 s
-    c.prepare (sr, block);
-    juce::AudioBuffer<float> b (2, block);
-    juce::IIRFilter shelf[2], low[2];
-    for (auto& f : shelf) f.setCoefficients (juce::IIRCoefficients::makeHighShelf (sr, 1500.0, 0.707, 1.585f));
-    for (auto& f : low) f.setCoefficients (juce::IIRCoefficients::makeHighPass (sr, 60.0, 0.5));
-    Loudness result; std::vector<double> parts; double sum = 0;
-    for (int i = 0; i < (int) (total * sr / block); ++i)
-    {
-        juce::MidiBuffer midi;
-        if (i == 0) for (auto k : keys) midi.addEvent (juce::MidiMessage::noteOn (1, k, 0.8f), 0);
-        if (i == (int) (held * sr / block)) for (auto k : keys) midi.addEvent (juce::MidiMessage::noteOff (1, k), 0);
-        c.render (b, midi);
-        result.peak = juce::jmax (result.peak, b.getMagnitude (0, block));
-        for (int ch = 0; ch < 2; ++ch) { auto* x = b.getWritePointer (ch); shelf[ch].processSamples (x, block); low[ch].processSamples (x, block); for (int k = 0; k < block; ++k) sum += x[k] * x[k]; }
-        if (i % piece == piece - 1) { parts.push_back (sum); sum = 0; }
-    }
-    for (size_t i = 0; i + 4 <= parts.size(); ++i) result.loud = juce::jmax (result.loud, (float) (10.0 * std::log10 (1.0e-12 + (parts[i] + parts[i + 1] + parts[i + 2] + parts[i + 3]) / (4.0 * piece * block))));
-    return result;
+    std::vector<Event> events;
+    for (auto k : keys) { events.push_back ({ 0.0, juce::MidiMessage::noteOn (1, k, 0.8f) }); events.push_back ({ held, juce::MidiMessage::noteOff (1, k) }); }
+    return loudnessOf (play (c, events, total));
 }
 
 inline void effectsOff (Chain& c) { for (int i = 0; i < c.numEffects(); ++i) c.effectAt (i).enabled = false; }
@@ -417,4 +478,230 @@ inline bool fits (Module& m, const Module::Settings& settings)
             return false;
         }
     return true;
+}
+
+//======================================================================================================================
+// What is asked of every instrument
+
+/** Each of these keys is at its pitch, at several rates, with nothing between its overtones: a whistle that doesn't belong. */
+struct Tuning { double least = 0.05, stray = 0.05, whistle = 0.01; };
+inline void inTune (Chain& c, const std::vector<int>& keys, const std::function<void()>& setUp, Tuning t = {})
+{
+    for (double sr : { 44100.0, 48000.0, 96000.0 })
+        for (int key : keys)
+        {
+            setUp();
+            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
+            const auto f = hz (key), right = partOf (x, f, 0.3, sr);
+            check (right > t.least && partOf (x, f * (f > 500 ? 1.03 : 1.5), 0.3, sr) < right * t.stray, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
+            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (f * between < 0.4 * sr && f > 200) worst = juce::jmax (worst, partOf (x, f * between, 0.3, sr));
+            check (worst < right * t.whistle, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
+        }
+}
+
+/** A few keys and then more than it has voices: silent once let go, whatever way it is set to play. */
+inline void letsGo (Chain& c, const juce::String& how = {}, double after = 1.0)
+{
+    const auto few = render (c, 0.5, 0.5 + after);
+    check (few.peak > 0.05f && few.tail == 0.0f, "stops when let go" + how + ": " + juce::String (few.tail));
+    const auto twelve = render (c, 1.0, 1.0 + after, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
+    check (twelve.finite && twelve.tail == 0.0f, "nothing hangs" + how + ": " + juce::String (twelve.tail));
+}
+
+/** Everything set by chance, and changed by chance while it plays. The volume stays: turned up, the limit would say little. */
+struct Rolls { int times = 60; float loudest = 3.0f; std::vector<juce::String> calm {}; std::function<float (Param&, juce::Random&)> roll {}; };
+inline void stable (Chain& c, Module& m, const Rolls& rolls = {})
+{
+    juce::Random rnd (21);
+    float worst = 0;
+    for (int k = 0; k < rolls.times; ++k)
+    {
+        for (auto* p : m.params()) p->set (k < 2 ? (float) k : rolls.roll ? rolls.roll (*p, rnd) : rnd.nextFloat());
+        for (auto& id : rolls.calm) m.param (id).set (0.1f);
+        if (auto* v = m.findParam ("volume")) v->reset();
+        const double rates[] { 44100, 48000, 192000 };
+        const auto r = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k % 60, 50 + k % 40, 60, 64 }, [&] (int)
+        {
+            if (rnd.nextInt (6) == 0) if (auto* p = m.params()[(size_t) rnd.nextInt ((int) m.params().size())]; p->spec.id != "volume") p->set (rnd.nextFloat());
+        });
+        worst = juce::jmax (worst, r.peak);
+        check (r.finite && r.peak < rolls.loudest, m.info.name + ": stable however it is set: " + juce::String (r.peak));
+        if (! r.finite || r.peak >= rolls.loudest) { for (auto* p : m.params()) std::cout << p->spec.id << "=" << p->natural() << " "; std::cout << std::endl; } // to look into
+    }
+    std::cout << m.info.name << ", set by chance: peak " << worst << " at most" << std::endl;
+    m.apply ({});
+}
+
+/** The time this thread has worked, in ms: others on the machine don't count, where the system can tell. */
+inline double workedMs()
+{
+   #if defined (CLOCK_THREAD_CPUTIME_ID) && ! JUCE_WINDOWS
+    timespec t {}; clock_gettime (CLOCK_THREAD_CPUTIME_ID, &t);
+    return (double) t.tv_sec * 1000.0 + (double) t.tv_nsec * 1.0e-6;
+   #else
+    return juce::Time::getMillisecondCounterHiRes();
+   #endif
+}
+
+/** How much slower this machine is than the laptop that the limits were measured on, by a sum that is always the same. */
+inline double slowness()
+{
+    static const auto result = []
+    {
+        auto best = 1.0e9;
+        for (int go = 0; go < 5; ++go)
+        {
+            const auto from = workedMs();
+            volatile double sink = 0; double a = 0, b = 0;
+            for (int i = 0; i < 400000; ++i) { a += 0.01 * (std::sin (0.001 * i) - a); b += a * 0.3 - b * 0.01; }
+            sink = sink + b;
+            best = juce::jmin (best, workedMs() - from);
+        }
+        std::cout << "the sum that is always the same: " << best << " ms" << std::endl;
+        return juce::jmax (1.0, best / 10.3);
+    }();
+    return result;
+}
+
+/** Some share of one core, in percent. More than `most` is wrong: about two and a half times what it took on the laptop
+    when that was written, so that only a real change is noticed. Not judged where the program is slowed down. */
+inline void judgeCost (const juce::String& what, double percent, double most)
+{
+    std::cout << "COST " << what << ": " << percent << "% of one core, " << most << " at most" << std::endl;
+   #if ! defined (EASYKEYS_SLOWED)
+    check (percent < most * slowness(), what + " takes " + juce::String (percent, 1) + "% of one core; it should be under " + juce::String (most * slowness(), 1));
+   #endif
+}
+
+/** What a chain takes with these keys down. */
+inline void costOf (Chain& c, const juce::String& what, std::vector<int> keys, double most)
+{
+    auto best = 1.0e9;
+    for (int go = 0; go < 3; ++go) // the best of three, as anything else can only add to it
+    {
+        const auto from = workedMs();
+        render (c, 1.5, 1.5, 48000, 256, keys);
+        best = juce::jmin (best, (workedMs() - from) / 15.0);
+    }
+    judgeCost (what, best, most);
+}
+
+/** What a ready-made sound is made of, and how many its instrument has. Nothing for those that aren't a list of settings. */
+struct Recipe { const Module::Settings* settings = nullptr; size_t ofAll = 0; };
+inline Recipe recipeOf (const PatchLibrary::Entry& e)
+{
+    const auto at = [] (int i, const auto& sounds) { return Recipe { &sounds[(size_t) i].settings, sounds.size() }; };
+    if (e.modelled >= 0)
+    {
+        if (const auto* later = laterInstrument (e.instrument)) return at (e.modelled, later->sounds());
+        if (e.instrument == PatchLibrary::pianoName)  return at (e.modelled, pianoSounds());
+        if (e.instrument == PatchLibrary::guitarName) return at (e.modelled, guitarSounds());
+        if (e.instrument == PatchLibrary::bassName)   return at (e.modelled, bassSounds());
+        return at (e.modelled, voiceSounds());
+    }
+    if (e.ladder >= 0)       return at (e.ladder, ladderSounds());
+    if (e.wave >= 0)         return at (e.wave, waveSounds());
+    if (e.supersaw >= 0)     return at (e.supersaw, supersawSounds());
+    if (e.bassLine >= 0)     return at (e.bassLine, bassLineSounds());
+    if (e.mono >= 0)         return at (e.mono, monoSynthSounds());
+    if (e.poly >= 0)         return at (e.poly, vintagePolySounds());
+    if (e.fmMatrix >= 0)     return at (e.fmMatrix, fmMatrixSounds());
+    if (e.grand >= 0)        return at (e.grand, grandPolySounds());
+    if (e.morph >= 0)        return at (e.morph, morphLeadSounds());
+    if (e.hyper >= 0)        return at (e.hyper, hyperSynthSounds());
+    if (e.patch >= 0)        return at (e.patch, patchSynthSounds());
+    if (e.pin >= 0)          return at (e.pin, pinSynthSounds());
+    if (e.pipe >= 0)         return at (e.pipe, pipeOrganSounds());
+    if (e.atomic >= 0)       return at (e.atomic, atomicSounds());
+    if (e.duo >= 0)          return at (e.duo, duoSynthSounds());
+    if (e.binaural >= 0)     return at (e.binaural, binauralSounds());
+    if (e.computerChip >= 0) return at (e.computerChip, computerChipSounds());
+    if (e.console8 >= 0)     return at (e.console8, console8Sounds());
+    if (e.console16 >= 0)    return at (e.console16, console16Sounds());
+    return {};
+}
+
+/** A ready-made sound, as it was played: one key and four, held for two seconds and until nothing is left. */
+struct Played { Sound note, chord; };
+
+/** What is asked of every ready-made sound, once for each: it loads, its settings arrive, it is heard and not too loud,
+    and it stops, or dies away if it is one that rings. */
+inline Played playSound (const PatchLibrary& library, int index, Chain& c)
+{
+    const auto& e = library.entries()[(size_t) index];
+    const auto name = e.instrument + "/" + e.name;
+    check (library.load (index, c) && c.instrument().info.name == e.instrument, "loads " + name);
+    auto& m = c.instrument();
+    if (const auto* settings = recipeOf (e).settings)
+    {
+        std::map<juce::String, float> wanted;
+        for (const auto& [id, value] : *settings) wanted[id] = value; // the last of one id is what counts
+        if (const auto v = wanted.find ("volume"); v != wanted.end()) v->second = juce::jmin (m.param ("volume").spec.toNatural (1.0f), v->second + levelOf (m.info.id, e.name));
+        for (const auto& [id, value] : wanted) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.011f, name + " sets " + id + ": " + juce::String (m.param (id).natural()));
+    }
+
+    constexpr double held = 2.0, longest = 8.0;
+    constexpr size_t rest = 24000;
+    const auto playing = [&] (const std::vector<int>& keys)
+    {
+        std::vector<Event> events;
+        for (auto k : keys) { events.push_back ({ 0.0, juce::MidiMessage::noteOn (1, k, 0.8f) }); events.push_back ({ held, juce::MidiMessage::noteOff (1, k) }); }
+        size_t lastHeard = 0, seen = 0;
+        return play (c, events, longest, 48000.0, [&] (const Sound& x)
+        {
+            for (; seen < x[0].size(); ++seen) if (! (std::abs (x[0][seen]) < 1.0e-4f && std::abs (x[1][seen]) < 1.0e-4f)) lastHeard = seen;
+            return seen > (size_t) (held * 48000.0) + rest && seen - lastHeard > rest; // half a second of nothing
+        });
+    };
+    struct Measured { double rms = 0, tail = 0; float peak = 0; bool finite = true; };
+    const auto measure = [&] (const Sound& x)
+    {
+        Measured r;
+        const auto seconds = (double) x[0].size() / 48000.0;
+        for (auto& side : x)
+        {
+            for (auto v : side) { r.peak = juce::jmax (r.peak, std::abs (v)); r.finite = r.finite && std::isfinite (v); }
+            r.rms = juce::jmax (r.rms, rmsOf (side, 0.0, held));
+            r.tail = juce::jmax (r.tail, rmsOf (side, seconds - 0.5, seconds));
+        }
+        return r;
+    };
+    Played p { playing ({ 57 }), playing ({ 48, 55, 60, 64 }) };
+    const auto one = measure (p.note), four = measure (p.chord);
+    const auto figures = ": rms " + juce::String (one.rms, 4) + ", peak " + juce::String (one.peak, 3) + ", left " + juce::String (one.tail, 5)
+                       + "; a chord's " + juce::String (four.rms, 4) + ", " + juce::String (four.peak, 3) + ", " + juce::String (four.tail, 5);
+    std::cout << e.category << ": " << name << figures << std::endl;
+    check (one.finite && four.finite, name + " makes sense");
+    check (one.rms > 0.03 || (one.rms > 0.0075 && one.peak > 0.08f), name + " is heard" + figures); // a hit is soon over
+    check (one.rms < 0.4 && one.peak < 1.3f && four.peak < (e.wave >= 0 ? 2.2f : 1.5f), name + " isn't too loud" + figures); // the wavetable synth's copies start anywhere, and may meet
+    if (auto* drone = m.findParam ("drone"); drone != nullptr && drone->isOn())
+        check (one.tail > 0.005, name + " goes on" + figures);
+    else if (one.tail >= 1.0e-3 || four.tail >= 1.0e-3) // not over after six seconds: a bell, or something that hangs
+    {
+        const auto x = play (c, { { 0.0, juce::MidiMessage::noteOn (1, 57, 0.8f) }, { 1.0, juce::MidiMessage::noteOff (1, 57) } }, 16.0)[0];
+        check (rmsOf (x, 14, 16) < (m.info.id == "mallets" ? 0.75 : 0.05) * rmsOf (x, 2, 4), name + " rings, and dies away: " + juce::String (rmsOf (x, 2, 4), 5) + ", " + juce::String (rmsOf (x, 14, 16), 5));
+    }
+    return p;
+}
+
+/** Whether "ready-made sounds: ..." (TestAlike.cpp) plays the sounds of this instrument, to tell them apart as well. */
+inline bool isAmongTheSynths (const PatchLibrary& library, const juce::String& instrument)
+{
+    const auto group = library.groupOf (instrument);
+    return group.startsWith ("Synths: ") && group != "Synths: voices";
+}
+
+/** All that are made here and come with one instrument, each checked as above unless that is done with the synths. */
+inline void soundsOf (const PatchLibrary& library, Chain& c, const juce::String& instrument)
+{
+    size_t count = 0, all = 0;
+    for (int i = 0; i < (int) library.entries().size(); ++i)
+    {
+        const auto& e = library.entries()[(size_t) i];
+        const auto recipe = recipeOf (e);
+        if (e.instrument != instrument || recipe.settings == nullptr) continue;
+        ++count; all = recipe.ofAll;
+        if (! isAmongTheSynths (library, instrument)) playSound (library, i, c);
+    }
+    check (count > 0 && count == all, instrument + ": every sound is in the library: " + juce::String ((int) count) + " of " + juce::String ((int) all));
 }

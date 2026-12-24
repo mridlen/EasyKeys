@@ -12,6 +12,10 @@ How work goes in:
 
 ## Next
 
+### What the tests don't cover yet
+From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
+saved (disk full, folder not writable), and a song file from a newer EasyKeys.
+
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
 - **Andromeda import** (messages that start `F0 00 00 0E 1D`, 2350 bytes for each program). Alesis's "A6 MIDI Sysex
@@ -24,8 +28,8 @@ PR #23 brought the synth and Ion and Micron import. Both of these need files tha
   oscillator at nothing). The eighteen that peak above full scale with four-note chords are caught by the part's limiter.
 
 ### Listening, by someone with ears
-The instruments of PR #25 and of PR #27 were set by measured levels, pitches and spectra, not by ear. Listen through the
-Binaural Poly, the chiptune synthesizers, the Modelled Piano, Guitar and Bass, the Talking Synth, the Tape and the
+The instruments of PR #25, PR #27, PR #29 and PR #30 were set by measured levels, pitches and spectra, not by ear. Listen through the
+Binaural Poly, the chiptune synthesizers, the Modelled Piano, Guitar, Bass, Brass, Woodwinds and Strings, the Talking Synth, the Tape and the
 Amplifier, and say which sounds to change. For the Talking Synth, say which words it gets wrong.
 
 ### FM8 and Nord Lead 4 imports: what is still a guess
@@ -34,10 +38,10 @@ Amplifier, and say which sounds to change. For the Talking Synth, say which word
 - Nord Lead 4: the arpeggiator's speed has no unit in the notes, and is taken as slow, middling or fast.
 
 ### Binaural Poly and the chiptune synthesizers: what PR #25 leaves
-- **Binaural Poly**: the player's own waves can't be loaded as its digital waves. The Super Gemini's two layers, sequencer
+- **Binaural Poly**: the Super Gemini's two layers, sequencer
   and delay are left to EasyKeys' own layers, arpeggiator and effects.
-- **The chips**: ornaments have eight steps at most. The 8-Bit Console has no recorded samples (the fifth channel of the
-  original), and the 16-Bit Console's LFO bends pitch and loudness for all operators alike. No import of old song or
+- **The chips**: the 8-Bit Console has no recorded samples (the fifth channel of the
+  original), and the 16-Bit Console's vibrato moves all operators alike. No import of old song or
   instrument files (such as `.sid`, `.nsf`, `.vgm`, `.tfi`).
 
 ### Modelled instruments: what could follow
@@ -45,8 +49,12 @@ Amplifier, and say which sounds to change. For the Talking Synth, say which word
   published numbers. Hammer-ons, muted notes and squeaks weren't measured either.
 - The piano's strings and hammers are computed for each string alone; energy doesn't travel back from the soundboard
   into them, except as the sympathy control adds it.
-- The guitar can't yet be given a chord chart; it lays out the keys that are held. No slide guitar, and no capo.
-- The Talking Synth speaks English only, and its rules take each word alone, so *read* and *live* have one sound each.
+- The guitar can't yet be given a chord chart; it lays out the keys that are held. No bottleneck that leaves the frets.
+- The Talking Synth speaks English only. A dozen words with two sounds (*read*, *live*, *wind*) go by the words beside them;
+  others, and longer sentences, can still come out wrong.
+- Brass, woodwinds and strings: no recordings were found of a flugelhorn, an English horn, an alto or baritone saxophone or
+  a solo viola or cello, so those are worked out from their nearest relatives or from a section. Each note has a string or a
+  player of its own; no double stops that share a bow, and no fingerings that jump between registers.
 
 ### Watch for: backing track echoes
 The user heard the backing track repeat, like an echo (not late). Looked at in PR #17 with no cause in the code: the
@@ -56,9 +64,13 @@ do it. If it happens again: note whether an input part was on, keep the song's f
 compare with a build from before PR #14 (`828c150`).
 
 ### Watch for: the muting bug
-Switching off the last effect in a chain, or a reverb's Mix at 0%, made a sound silent until the effect was removed
-and added again. Most likely the NaN fixed in PR #15; not seen since. If it happens again, keep a copy of the song or
-sound file before touching it.
+Switching off the last effect in a chain, or a reverb's Mix at 0%, makes the dry sound silent; switching the reverb on
+brings it back. Seen again on 2026-12-24 (Solo Viola, everything off but the limiter), so it was not the NaN fixed in PR #15.
+A look at the running program found nothing stuck: volumes, switches and limiter were as they should be, and a recording
+of its output, perhaps from after it had healed, was at its usual level with left and right the same. Freezing the program for half a minute
+(for that look) was followed by the sound coming back. About 6700 rounds of random switching, adding, moving and removing
+of effects, on one thread and on several, did not bring it about. **Next time**: don't touch anything, hold some notes and
+run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it is lost inside EasyKeys or after it.
 
 ## Ideas mentioned, not scheduled
 - **Not wanted**: a drum machine. EasyKeys is not a DAW (the user, 2026-12-23).
@@ -71,6 +83,13 @@ sound file before touching it.
 
 ## Done
 
+- **PR #30**: Modelled Brass (36 sounds), Modelled Woodwinds (38) and Modelled Strings (40), measured on recordings from VSCO 2
+  Community Edition and VCSL: held notes that follow touch, pressure, the wheel or a breath controller all the way through, slurs,
+  and up to eight players for each. A capo for the Modelled Guitar; ornaments of sixteen steps; the 16-Bit Console's tremolo on any one
+  operator, and as fast as it says (with one key it was six times too slow); waves of the player's own in the Binaural Poly; and
+  the Talking Synth tells *I have read* from *I read*.
+  Every test reviewed: each ready-made sound is played once, not two or three times, the instruments share one set of checks, and a synth that
+  becomes much heavier is noticed.
 - **PR #29**: eight new instruments, each with its ready-made sounds: the Modelled Mallets (52) and the Modelled Electric Piano (32),
   measured on real ones; the String Machine (31); Phase Distortion, in the style of the Casio CZ, with import of its presets (tried on 128 sounds of two real cartridges)
   (100); the Granular Synth (100); the Spectral Synth, in the ballpark of Absynth (102); the Hybrid Poly, in the style of the

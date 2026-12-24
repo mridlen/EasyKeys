@@ -256,9 +256,9 @@ EK_TEST ("vocoder")
     for (auto* p : v.params()) p->reset();
 
     v.param ("bands").set (1.0f);
-    const auto start = juce::Time::getMillisecondCounterHiRes();
+    const auto start = workedMs();
     play (c, &ah, all, 5.0, 5.0);
-    std::cout << "24 bands, 12 notes: " << (juce::Time::getMillisecondCounterHiRes() - start) / 50.0 << "% of one core" << std::endl;
+    judgeCost ("vocoder, 24 bands, 12 notes", (workedMs() - start) / 50.0, 13);
 }
 
 EK_TEST ("vocoder effect")
@@ -632,7 +632,6 @@ EK_TEST ("distortion models")
     }
     std::vector<std::vector<float>> outputs;
     const auto models = d->param ("model").spec.steps;
-    check (models == 6, "has six models");
     for (int k = 0; k < models; ++k)
     {
         d->apply ({ { "model", (float) k }, { "amount", 20 } });

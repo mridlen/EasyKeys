@@ -7,32 +7,21 @@ namespace
 using Likeness = std::array<float, 23 * 6>;
 constexpr float unheard = -45.0f;
 
-Likeness likenessOf (Chain& c)
+Likeness likenessOf (const Sound& sound) // of one key held for two seconds
 {
     static const juce::dsp::FFT fft (12);
     static const std::vector<float> window = [] { std::vector<float> w (4096); juce::dsp::WindowingFunction<float>::fillWindowingTables (w.data(), w.size(), juce::dsp::WindowingFunction<float>::hann, false); return w; }();
     constexpr double sr = 48000.0;
-    constexpr int block = 256, blocks = (int) (1.4 * sr / block);
-    c.prepare (sr, block);
-    juce::AudioBuffer<float> both (2, block * blocks), b (2, block);
-    for (int i = 0; i < blocks; ++i)
-    {
-        juce::MidiBuffer midi;
-        if (i == 0) midi.addEvent (juce::MidiMessage::noteOn (1, 57, 0.8f), 0);
-        if (i == (int) (0.9 * sr / block)) midi.addEvent (juce::MidiMessage::noteOff (1, 57), 0);
-        c.render (b, midi);
-        for (int ch = 0; ch < 2; ++ch) both.copyFrom (ch, i * block, b, ch, 0, block);
-    }
     Likeness result {};
     size_t at = 0;
     std::vector<float> x (8192);
-    for (const auto moment : { 0.0, 0.1, 0.25, 0.5, 0.8, 1.0 })
+    for (const auto moment : { 0.0, 0.1, 0.25, 0.5, 1.0, 2.1 })
     {
         std::array<double, 23> sums; sums.fill (1.0e-9);
-        for (int ch = 0; ch < 2; ++ch)
+        for (auto& side : sound)
         {
             std::fill (x.begin(), x.end(), 0.0f);
-            for (int i = 0; i < 4096; ++i) x[(size_t) i] = both.getSample (ch, (int) (moment * sr) + i) * window[(size_t) i];
+            for (int i = 0; i < 4096; ++i) x[(size_t) i] = side[(size_t) (moment * sr) + (size_t) i] * window[(size_t) i];
             fft.performFrequencyOnlyForwardTransform (x.data());
             for (size_t band = 0; band < sums.size(); ++band)
             {
@@ -55,8 +44,8 @@ float apart (const Likeness& a, const Likeness& b)
     return sum / juce::jmax (1.0f, heard);
 }
 
-/** Every synth of a group has enough sounds, none silent or far louder than the others, and no two the same under two names. */
-void soundsOf (PatchLibrary& library, const juce::String& group)
+/** Every synth of a group has enough sounds, each as playSound() asks, none silent or far louder than the others, and no two the same under two names. */
+void soundsIn (PatchLibrary& library, const juce::String& group)
 {
     struct Made { juce::String name; Likeness like; };
     std::map<juce::String, std::vector<Made>> synths;
@@ -65,11 +54,10 @@ void soundsOf (PatchLibrary& library, const juce::String& group)
     {
         const auto& e = library.entries()[(size_t) i];
         if (e.isUser() || e.isPreset || e.isKeysplit || e.zipIndex >= 0 || e.imported >= 0 || library.groupOf (e.instrument) != group) continue;
-        check (library.load (i, c), "loads " + e.name);
-        const auto name = e.instrument + "/" + e.name;
-        const auto loud = loudnessOf (c, { 48, 55, 60, 64 }, 1.2, 1.6);
-        check (std::isfinite (loud.loud) && loud.loud > -32.0f && loud.loud < -3.0f, name + " is about as loud as the others: " + juce::String (loud.loud, 1));
-        synths[e.instrument].push_back ({ e.name, likenessOf (c) });
+        const auto played = playSound (library, i, c);
+        const auto loud = loudnessOf (played.chord);
+        check (std::isfinite (loud.loud) && loud.loud > -32.0f && loud.loud < -3.0f, e.instrument + "/" + e.name + " is about as loud as the others: " + juce::String (loud.loud, 1));
+        synths[e.instrument].push_back ({ e.name, likenessOf (played.note) });
     }
     check (! synths.empty(), "there are synths among the " + group);
     for (const auto& [synth, sounds] : synths)
@@ -93,8 +81,8 @@ void soundsOf (PatchLibrary& library, const juce::String& group)
 }
 }
 
-EK_TEST ("ready-made sounds: analog monos")   { soundsOf (library, "Synths: analog monos"); }
-EK_TEST ("ready-made sounds: analog polys")   { soundsOf (library, "Synths: analog polys"); }
-EK_TEST ("ready-made sounds: chiptune")       { soundsOf (library, "Synths: chiptune"); }
-EK_TEST ("ready-made sounds: digital")        { soundsOf (library, "Synths: digital"); }
-EK_TEST ("ready-made sounds: virtual analog") { soundsOf (library, "Synths: virtual analog"); }
+EK_TEST ("ready-made sounds: analog monos")   { soundsIn (library, "Synths: analog monos"); }
+EK_TEST ("ready-made sounds: analog polys")   { soundsIn (library, "Synths: analog polys"); }
+EK_TEST ("ready-made sounds: chiptune")       { soundsIn (library, "Synths: chiptune"); }
+EK_TEST ("ready-made sounds: digital")        { soundsIn (library, "Synths: digital"); }
+EK_TEST ("ready-made sounds: virtual analog") { soundsIn (library, "Synths: virtual analog"); }

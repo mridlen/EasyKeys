@@ -45,6 +45,7 @@ PluckedModule::PluckedModule (Kind k)
     instrument = &add (Param::choice ("instrument", "Instrument", isBass ? juce::StringArray { "Electric", "Fretless", "Upright" } : juce::StringArray { "Steel-string", "Nylon-string", "Electric", "Semi-hollow" }, 0));
     tuning = &add (Param::choice ("tuning", "Tuning", isBass ? namesOf (bassTunings, numBassTunings) : namesOf (guitarTunings, numGuitarTunings), 0));
     twelve = isBass ? nullptr : &add (Param::toggle ("twelve", "Twelve strings", false));
+    capo = isBass ? nullptr : &add (Param::linear ("capo", "Capo", 0.0f, 9.0f, 0.0f, ""));
     plucker = &add (Param::choice ("plucker", "Plucked with", { "Fingers", isBass ? "Plectrum" : "Plectrum", isBass ? "Slap" : "Thumb" }, isBass ? fingers : plectrum));
     place = &add (Param::linear ("place", "Place", 3.0f, 50.0f, isBass ? 18.0f : 16.0f, "%", 1));
     hardness = &add (Param::percent ("hardness", "Hardness", 0.5f));
@@ -86,6 +87,7 @@ std::vector<Page> PluckedModule::panel()
     g.type = Graph::Type::picture;
     g.live = true;
     g.watched = { "instrument", "tuning" };
+    if (capo != nullptr) g.watched.add ("capo");
     g.picture = [this] (juce::Graphics& to, juce::Rectangle<float> r)
     {
         // The neck, as the player sees it, with a finger wherever a string is held
@@ -102,6 +104,12 @@ std::vector<Page> PluckedModule::panel()
             to.setColour (juce::Colours::white.withAlpha (f == 0 ? 0.6f : kind == Kind::bass && instrument->choiceIndex() != solidBass ? 0.06f : 0.2f));
             to.fillRect (fretX ((float) f), neck.getY(), f == 0 ? 3.0f : 1.0f, neck.getHeight());
         }
+        const auto clamp = capoFret();
+        if (clamp > 0)
+        {
+            to.setColour (accentColour.withAlpha (0.8f));
+            to.fillRoundedRectangle (fretX ((float) clamp) - 7.0f, neck.getY(), 6.0f, neck.getHeight(), 3.0f);
+        }
         to.setColour (juce::Colours::white.withAlpha (0.12f));
         for (int f : { 3, 5, 7, 9, 15, 17, 19, 21 }) to.fillEllipse (juce::Rectangle<float> (7, 7).withCentre ({ 0.5f * (fretX ((float) f) + fretX ((float) f - 1.0f)), neck.getCentreY() }));
         for (int d : { -1, 1 }) to.fillEllipse (juce::Rectangle<float> (7, 7).withCentre ({ 0.5f * (fretX (12.0f) + fretX (11.0f)), neck.getCentreY() + (float) d * neck.getHeight() * 0.22f }));
@@ -113,17 +121,17 @@ std::vector<Page> PluckedModule::panel()
             to.setColour (accentColour.withAlpha (0.35f + 0.65f * lit));
             to.fillRect (neck.getX(), y - 0.5f, neck.getWidth(), 1.0f + 0.4f * (float) (t.strings - s));
             to.setColour (juce::Colours::white.withAlpha (0.55f));
-            to.drawText (juce::MidiMessage::getMidiNoteName (t.open[s], true, false, 4), juce::Rectangle<float> (r.getX(), y - 9.0f, 22.0f, 18.0f), juce::Justification::centredLeft);
+            to.drawText (juce::MidiMessage::getMidiNoteName (t.open[s] + clamp, true, false, 4), juce::Rectangle<float> (r.getX(), y - 9.0f, 22.0f, 18.0f), juce::Justification::centredLeft);
             const auto f = shownFret[(size_t) s].load (std::memory_order_relaxed);
-            if (f > 0 && f <= mostFrets)
+            if (f > 0 && f + clamp <= mostFrets)
             {
                 to.setColour (accentColour);
-                to.fillEllipse (juce::Rectangle<float> (12, 12).withCentre ({ 0.5f * (fretX ((float) f) + fretX ((float) f - 1.0f)), y }));
+                to.fillEllipse (juce::Rectangle<float> (12, 12).withCentre ({ 0.5f * (fretX ((float) (f + clamp)) + fretX ((float) (f + clamp) - 1.0f)), y }));
             }
         }
     };
     std::vector<Control> first { { "instrument", "" }, { "tuning", "Tuning" } };
-    if (twelve != nullptr) first.push_back ({ "twelve", "Twelve strings" });
+    if (twelve != nullptr) { first.push_back ({ "twelve", "Twelve strings" }); first.push_back ({ "capo", "Capo" }); }
 
     // Which key does what, in words, for the place that is chosen
     Graph keys;
@@ -175,12 +183,13 @@ void PluckedModule::Wire::clear()
 
 void PluckedModule::setUp()
 {
-    const auto want = tuning->choiceIndex();
-    if (want == tuned) return;
+    const auto want = tuning->choiceIndex(), clamp = capoFret();
+    if (want == tuned && clamp == clamped) return;
     tuned = want;
+    clamped = clamp; // it shortens every string alike, so "open" is from there up
     const auto& t = kind == Kind::bass ? bassTunings[juce::jlimit (0, numBassTunings - 1, want)] : guitarTunings[juce::jlimit (0, numGuitarTunings - 1, want)];
     used = t.strings;
-    for (int i = 0; i < numStrings; ++i) strings[(size_t) i].open = i < used ? t.open[i] : 0;
+    for (int i = 0; i < numStrings; ++i) strings[(size_t) i].open = i < used ? t.open[i] + clamp : 0;
 }
 
 void PluckedModule::prepareToPlay (double sr, int)
@@ -789,7 +798,7 @@ void PluckedModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBu
     const auto isBass = kind == Kind::bass;
     const auto type = instrument->choiceIndex();
     const auto isAcoustic = isBass ? type == upright : type <= nylon;
-    if (tuned != tuning->choiceIndex())
+    if (tuned != tuning->choiceIndex() || clamped != capoFret())
     {
         reset(); // the strings are changed
         setUp();

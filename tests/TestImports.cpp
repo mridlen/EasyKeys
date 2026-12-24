@@ -748,14 +748,20 @@ EK_TEST ("presets for other synths")
         auto bad = packed;
         for (int i = 0; i < 1 + t % 5; ++i) bad[(size_t) rnd.nextInt ((int) bad.getSize())] = (char) rnd.nextInt (256);
         if (t % 4 == 0) bad.setSize ((size_t) rnd.nextInt ((int) bad.getSize()));
-        preset::read (t % 2 == 0 ? K::synth1 : K::prophet5, "bad.zip", bad);
+        const auto kind = t % 2 == 0 ? K::synth1 : K::prophet5;
+        for (const auto& b : preset::read (kind, "bad.zip", bad))
+            for (const auto& s : b.sounds) check (! preset::settingsOf (kind, s.data).empty(), "a damaged zip gives sounds that can be played, or none");
         auto bank = preset::pack (preset::read (K::prophet5, "x", block (both))[0].sounds);
         for (int i = 0; i < 4; ++i) bank[(size_t) rnd.nextInt ((int) bank.getSize())] = (char) rnd.nextInt (256);
         if (t % 3 == 0) bank.setSize ((size_t) rnd.nextInt ((int) bank.getSize()));
         preset::Sound s;
-        for (int i = 0; i < preset::namesIn (bank).size(); ++i) preset::unpack (bank, i, s);
+        for (int i = 0; i < preset::namesIn (bank).size(); ++i) if (preset::unpack (bank, i, s))
+        {
+            const auto settings = preset::settingsOf (K::prophet5, s.data);
+            check (std::all_of (settings.begin(), settings.end(), [] (const auto& x) { return std::isfinite (x.second); }), "nor does a damaged bank set anything to nonsense");
+        }
+        if (t < 20) check (preset::read (K::prophet5, "cut.zip", juce::MemoryBlock (packed.getData(), 10 + (size_t) t)).empty(), "of a zip that was cut off at the start nothing is read");
     }
-    check (true, "damaged zips and banks are survived");
     std::cout << "imports tested" << std::endl;
 }
 
@@ -805,7 +811,10 @@ EK_TEST ("DX7 cartridges")
         for (int i = 0; i < 400; ++i) bad[6 + (size_t) rnd.nextInt (4096)] = (char) rnd.nextInt (256);
         if (t % 3 == 0) bad.setSize ((size_t) rnd.nextInt (4104));
         for (const auto& v : DxVoice::readSysex (bad))
-            for (int i = 0; i < 145; ++i) check (v.data[(size_t) i] <= DxVoice::limitOf (i), "damaged values are brought into range");
+        {
+            int wrong = -1; for (int i = 145; --i >= 0;) if (v.data[(size_t) i] > DxVoice::limitOf (i)) wrong = i;
+            check (wrong < 0, "damaged values are brought into range" + (wrong < 0 ? juce::String() : ": value " + juce::String (wrong) + " is " + juce::String ((int) v.data[(size_t) wrong])));
+        }
         if (t < 12) for (const auto& v : DxVoice::readSysex (bad))
         {
             Chain c; effectsOff (c); c.fm().load (v); c.use (c.fm());
