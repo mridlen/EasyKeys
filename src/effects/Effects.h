@@ -20,6 +20,8 @@ float distortionShape (int model, float x, float gain, float bias);
 std::unique_ptr<Module> createTape();
 std::unique_ptr<Module> createAmplifier();
 
+std::unique_ptr<Module> createAnalogColor(); // in AnalogColor.cpp
+
 // In Modulators.cpp
 std::unique_ptr<Module> createFlanger();
 std::unique_ptr<Module> createCrusher();

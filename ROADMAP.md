@@ -30,7 +30,8 @@ PR #23 brought the synth and Ion and Micron import. Both of these need files tha
 ### Listening, by someone with ears
 The instruments of PR #25, PR #27, PR #29 and PR #30 were set by measured levels, pitches and spectra, not by ear. Listen through the
 Binaural Poly, the chiptune synthesizers, the Modelled Piano, Guitar, Bass, Brass, Woodwinds and Strings, the Talking Synth, the Tape and the
-Amplifier, and say which sounds to change. For the Talking Synth, say which words it gets wrong.
+Amplifier, and say which sounds to change. The same for the Compressor's characters and the Analog Color, whose amounts were set by
+measured overtones. For the Talking Synth, say which words it gets wrong.
 
 ### FM8 and Nord Lead 4 imports: what is still a guess
 - FM8: the loops inside envelopes (where they start and end in the file isn't known), the cabinet and the talk wah, and
@@ -72,7 +73,13 @@ of its output, perhaps from after it had healed, was at its usual level with lef
 of effects, on one thread and on several, did not bring it about. **Next time**: don't touch anything, hold some notes and
 run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it is lost inside EasyKeys or after it.
 
+## In review
+- **Effects that color** (asked 2026-12-24), for a subtle touch as in mastering: the Compressor with four characters beside the
+  clean one it always was, a Color control and lows it can ignore; and the Analog Color effect (tube, transformer, console, exciter).
+
 ## Ideas mentioned, not scheduled
+- **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
+  everything, would be the usual place for mastering.
 - **Not wanted**: a drum machine. EasyKeys is not a DAW (the user, 2026-12-23).
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
   doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its

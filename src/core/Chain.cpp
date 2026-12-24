@@ -97,7 +97,7 @@ Chain::Chain (Source source)
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createAmplifier, createEq, createVocoder, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
                                                          createConvolution, createTape, createLimiter,
-                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper };
+                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper, createAnalogColor };
 
 Chain::~Chain() = default;
 

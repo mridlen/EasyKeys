@@ -1,5 +1,6 @@
 #include "Effects.h"
 #include "EffectTools.h"
+#include "Tint.h"
 #include <complex>
 
 // The compressor, wah, phaser and tremolo, with the same rules as the effects in Effects.cpp
@@ -30,7 +31,7 @@ float pace (float seconds, double sr) { return 1.0f - std::exp (-1.0f / (seconds
 class Compressor final : public Module
 {
 public:
-    Compressor() : Module ({ "compressor", "Compressor", "Evens out loud and soft", 0xfff2c14e, false, "Comp" })
+    Compressor() : Module ({ "compressor", "Compressor", "Evens out loud and soft, cleanly or with some color", 0xfff2c14e, false, "Comp" })
     {
         threshold = &add (Param::linear ("threshold", "Threshold", -50.0f, 0.0f, -26.0f, "dB", 1));
         ratio = &add (Param::logarithmic ("ratio", "Ratio", 1.5f, 20.0f, 4.0f, ": 1"));
@@ -38,6 +39,28 @@ public:
         release = &add (Param::logarithmic ("release", "Release", 30.0f, 1500.0f, 180.0f, "ms"));
         makeup = &add (Param::linear ("makeup", "Make-up", 0.0f, 24.0f, 10.0f, "dB", 1));
         mix = &add (Param::percent ("mix", "Mix", 1.0f));
+        // Added later: clean is what it always was, so older saves sound the same
+        character = &add (Param::choice ("character", "Character", { "Clean", "Glue", "Smooth", "Tube", "Punch" }, clean));
+        color = &add (Param::percent ("color", "Color", 0.5f));
+        auto cutSpec = Param::logarithmic ("lowcut", "Ignore lows", lowest, 400.0f, lowest, "Hz");
+        cutSpec.toText = [usual = cutSpec.toText] (float n) { return n <= 0.0f ? juce::String ("Off") : usual (n); };
+        lowCut = &add (std::move (cutSpec));
+    }
+
+    enum Character { clean, glue, smooth, tube, punch };
+
+    std::vector<FactoryPreset> factoryPresets() const override
+    {
+        return { { "Gentle Leveling", { { "threshold", -26 }, { "ratio", 2.5f }, { "attack", 15 }, { "release", 250 }, { "makeup", 8.5f } } },
+                 { "Mix Glue", { { "character", glue }, { "threshold", -20 }, { "ratio", 2 }, { "attack", 30 }, { "release", 150 }, { "makeup", 4.5f }, { "color", 0.5f }, { "lowcut", 90 } } },
+                 { "Tight Glue", { { "character", glue }, { "threshold", -26 }, { "ratio", 4 }, { "attack", 10 }, { "release", 100 }, { "makeup", 11 }, { "color", 0.7f }, { "lowcut", 120 } } },
+                 { "Smooth and Warm", { { "character", smooth }, { "threshold", -28 }, { "ratio", 3 }, { "attack", 20 }, { "release", 300 }, { "makeup", 11.5f }, { "color", 0.6f } } },
+                 { "Bass Anchor", { { "character", smooth }, { "threshold", -30 }, { "ratio", 4 }, { "attack", 12 }, { "release", 200 }, { "makeup", 14.5f }, { "color", 0.8f } } },
+                 { "Tube Finish", { { "character", tube }, { "threshold", -26 }, { "ratio", 3 }, { "attack", 25 }, { "release", 300 }, { "makeup", 7 }, { "color", 0.6f }, { "lowcut", 60 } } },
+                 { "Thick Tubes", { { "character", tube }, { "threshold", -36 }, { "ratio", 6 }, { "attack", 12 }, { "release", 220 }, { "makeup", 16 }, { "color", 1 } } },
+                 { "Punchy Keys", { { "character", punch }, { "threshold", -26 }, { "ratio", 4 }, { "attack", 25 }, { "release", 120 }, { "makeup", 10.5f }, { "color", 0.5f } } },
+                 { "Weight Underneath", { { "character", punch }, { "threshold", -38 }, { "ratio", 8 }, { "attack", 4 }, { "release", 120 }, { "makeup", 24 }, { "mix", 0.35f }, { "color", 0.8f } } },
+                 { "Only the Color", { { "character", tube }, { "threshold", 0 }, { "ratio", 1.5f }, { "makeup", 0 }, { "color", 1 } } } };
     }
 
     std::vector<Page> panel() override
@@ -46,14 +69,18 @@ public:
         g.type = Graph::Type::picture;
         g.live = true;
         g.dragX = "threshold";
-        g.watched = { "threshold", "ratio", "makeup" };
+        g.watched = { "threshold", "ratio", "makeup", "character" };
         g.picture = [this] (juce::Graphics& to, juce::Rectangle<float> r) { draw (to, r); };
         return { { "Compressor", { { { "The dot is what you play; the bar shows how far it is turned down", 1.0f,
-            { { { "threshold", "Threshold" }, { "ratio", "Ratio" }, { "attack", "Attack" }, { "release", "Release" }, { "makeup", "Make-up" }, { "mix", "Mix" } } }, g } } } } };
+            { { { "character", "Character" }, { "color", "Color", {}, "character", clean, true }, { "lowcut", "Ignore lows" }, { "mix", "Mix" } },
+              { { "threshold", "Threshold" }, { "ratio", "Ratio" }, { "attack", "Attack" }, { "release", "Release" }, { "makeup", "Make-up" } } }, g } } } } };
     }
 
-    void prepareToPlay (double sr, int) override
+    void prepareToPlay (double sr, int maxBlock) override
     {
+        tint.prepare (sr, maxBlock);
+        push.assign ((size_t) maxBlock, 0.0f);
+        tinted.prepare (sr, wantedPush());
         t.prepare (sr, threshold->natural());
         slope.prepare (sr, steepness());
         up.prepare (sr, makeup->natural());
@@ -61,7 +88,7 @@ public:
         reset();
     }
 
-    void reset() override { level = quietest; cut = 0.0f; }
+    void reset() override { level = quietest; cut = lasting = 0.0f; side.clear(); tint.reset(); }
 
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
@@ -70,7 +97,14 @@ public:
         slope.setTargetValue (steepness());
         up.setTargetValue (makeup->natural());
         m.setTargetValue (mix->get());
-        const auto in = pace (attack->natural() * 0.001f, sr), out = pace (release->natural() * 0.001f, sr), fall = pace (0.012f, sr);
+        tinted.setTargetValue (wantedPush());
+        const auto how = (Character) character->choiceIndex();
+        const auto in = pace (attack->natural() * (how == punch ? 0.0004f : 0.001f), sr), out = pace (release->natural() * 0.001f, sr), fall = pace (0.012f, sr);
+        // What has been turned down for a while comes back slowly, and a short peak quickly
+        const auto share = how == glue ? 0.5f : how == smooth ? 0.65f : how == tube ? 0.4f : 0.0f;
+        const auto lastIn = pace (0.35f, sr), lastOut = pace (release->natural() * 0.005f, sr);
+        const auto hears = lowCut->get() > 0.0f; // the lows, which would pull everything down with them, can be left out
+        if (hears) side.set (Biquad::highPass, lowCut->natural(), 0.7f, 0.0f, sr);
 
         auto* l = buffer.getWritePointer (0);
         auto* r = buffer.getWritePointer (1);
@@ -78,18 +112,28 @@ public:
         for (int i = 0; i < buffer.getNumSamples(); ++i)
         {
             // Both sides are turned down together, or the sound would wander
-            const auto now = juce::Decibels::gainToDecibels (juce::jmax (std::abs (l[i]), std::abs (r[i])), quietest);
+            const auto heardL = hears ? side.tick (0, l[i]) : l[i], heardR = hears ? side.tick (1, r[i]) : r[i];
+            const auto now = juce::Decibels::gainToDecibels (juce::jmax (std::abs (heardL), std::abs (heardR)), quietest);
             level = juce::jmax (now, level + (now - level) * fall); // rides over the waves of low notes
-            const auto wanted = reduction (level, t.getNextValue(), slope.getNextValue());
+            const auto asked = reduction (how, level, t.getNextValue(), slope.getNextValue());
+            lasting += (asked * share - lasting) * (asked * share > lasting ? lastIn : lastOut);
+            const auto wanted = juce::jmax (asked, lasting);
             cut += (wanted - cut) * (wanted > cut ? in : out);
 
             const auto w = m.getNextValue();
             const auto g = 1.0f - w + w * juce::Decibels::decibelsToGain (up.getNextValue() - cut);
             l[i] *= g;
             r[i] *= g;
+            // The harder it works, the more it colours
+            push[(size_t) i] = tinted.getNextValue() * w * (0.4f + 0.6f * juce::jmin (1.0f, cut / 8.0f));
             loudest = juce::jmax (loudest, level);
             most = juce::jmax (most, cut);
         }
+        const auto n = buffer.getNumSamples();
+        const auto kind = how == clean ? lastKind : how == smooth ? Tint::transformer : how == tube ? Tint::tube : Tint::console;
+        lastKind = kind;
+        if (const auto* extra = tint.process (l, r, push.data(), n, kind))
+            for (int ch = 0; ch < 2; ++ch) buffer.addFrom (ch, 0, *extra, ch, 0, n);
         shownLevel = loudest;
         shownCut = most;
     }
@@ -98,12 +142,20 @@ private:
     static constexpr float quietest = -90.0f;
     float steepness() const { return 1.0f - 1.0f / ratio->natural(); }
 
-    /** In decibels. It sets in gently, from four below the threshold to four above. */
-    static float reduction (float level, float threshold, float slope)
+    /** In decibels. It sets in gently, from four below the threshold to four above when it is clean. */
+    static float reduction (Character how, float level, float threshold, float slope)
     {
         const auto over = level - threshold;
-        if (over <= -4.0f) return 0.0f;
-        return slope * (over >= 4.0f ? over : (over + 4.0f) * (over + 4.0f) / 16.0f);
+        if (how == tube) return over <= 0.0f ? 0.0f : slope * over * over / (over + 8.0f); // the ratio itself grows with the level
+        const auto knee = how == glue ? 6.0f : how == smooth ? 9.0f : how == punch ? 1.5f : 4.0f;
+        if (over <= -knee) return 0.0f;
+        return slope * (over >= knee ? over : (over + knee) * (over + knee) / (4.0f * knee));
+    }
+
+    float wantedPush() const
+    {
+        const auto how = character->choiceIndex();
+        return how == clean ? 0.0f : (how == punch ? 6.0f : how == tube ? 2.5f : how == smooth ? 5.0f : 4.0f) * std::pow (color->get(), 1.5f);
     }
 
     void draw (juce::Graphics& g, juce::Rectangle<float> r)
@@ -113,19 +165,20 @@ private:
         const auto x = [r] (float db) { return juce::jmap (juce::jlimit (-60.0f, 0.0f, db), -60.0f, 0.0f, r.getX(), r.getRight()); };
         const auto y = [r] (float db) { return juce::jmap (juce::jlimit (-60.0f, 12.0f, db), -60.0f, 12.0f, r.getBottom(), r.getY()); };
         const auto th = threshold->natural(), sl = steepness(), mu = makeup->natural();
+        const auto how = (Character) character->choiceIndex();
 
         g.setColour (accent.withAlpha (0.25f));
         g.drawLine (x (-60.0f), y (-60.0f), x (0.0f), y (0.0f), 1.0f);
         juce::Path p;
         for (int i = 0; i <= 60; ++i)
         {
-            const auto in = (float) i - 60.0f, out = in - reduction (in, th, sl) + mu;
+            const auto in = (float) i - 60.0f, out = in - reduction (how, in, th, sl) + mu;
             if (i == 0) p.startNewSubPath (x (in), y (out)); else p.lineTo (x (in), y (out));
         }
         g.setColour (accent);
         g.strokePath (p, juce::PathStrokeType (2.0f));
         if (const auto in = shownLevel.load(); enabled && in > -60.0f)
-            g.fillEllipse (juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ x (in), y (in - reduction (in, th, sl) + mu) }));
+            g.fillEllipse (juce::Rectangle<float> (11.0f, 11.0f).withCentre ({ x (in), y (in - reduction (how, in, th, sl) + mu) }));
 
         // How much it is turned down, from the top
         g.setColour (accent.withAlpha (0.15f));
@@ -134,9 +187,15 @@ private:
         g.fillRoundedRectangle (meter.withHeight (meter.getHeight() * juce::jlimit (0.0f, 1.0f, (enabled ? shownCut.load() : 0.0f) / 24.0f)), 3.0f);
     }
 
-    Param *threshold, *ratio, *attack, *release, *makeup, *mix;
-    Smooth t, slope, up, m;
-    float level = quietest, cut = 0.0f;
+    static constexpr float lowest = 20.0f; // where ignoring the lows is off
+
+    Param *threshold, *ratio, *attack, *release, *makeup, *mix, *character, *color, *lowCut;
+    Smooth t, slope, up, m, tinted;
+    float level = quietest, cut = 0.0f, lasting = 0.0f;
+    Biquad side;
+    Tint tint;
+    Tint::Kind lastKind = Tint::console;
+    std::vector<float> push;
     std::atomic<float> shownLevel { quietest }, shownCut { 0.0f };
 };
 
