@@ -556,6 +556,7 @@ void FmMatrixModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
                     if (noisy) push += noiseNow[(size_t) n] * v.noiseOut;
                     auto x = v.phase[(size_t) n] + push * fm * (0.5f / pi);
                     x -= std::floor (x);
+                    if (x >= 1.0f) x = 0.0f; // from a hair below nothing it is rounded up to one, which is past the table
                     const auto room = 0.4f / juce::jmax (1.0e-6f, step);
                     const auto level = room >= 64.0f ? 0 : room >= 16.0f ? 1 : room >= 4.0f ? 2 : 3;
                     const auto* t = table.data() + (size_t) ((op.wave * numLevels + level) * row);
