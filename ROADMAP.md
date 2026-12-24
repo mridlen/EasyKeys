@@ -74,13 +74,15 @@ of effects, on one thread and on several, did not bring it about. **Next time**:
 run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it is lost inside EasyKeys or after it.
 
 ## In review
-- **Effects that color** (asked 2026-12-24), for a subtle touch as in mastering: the Compressor with four characters beside the
-  clean one it always was, a Color control and lows it can ignore; and the Analog Color effect (tube, transformer, console, exciter).
+
+- **Jam box** (asked 2026-12-24; it replaces the earlier "no drum machine", but EasyKeys is still not a DAW, so patterns aren't arranged
+  into songs): a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
+  patterns; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
+  sixteen kits each. And a stronger Analog Color, which could hardly be heard.
 
 ## Ideas mentioned, not scheduled
 - **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
   everything, would be the usual place for mastering.
-- **Not wanted**: a drum machine. EasyKeys is not a DAW (the user, 2026-12-23).
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
   doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its
   filter and bit-crushing distortions other than as a little drive, and routes past the twelfth.
@@ -90,6 +92,8 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## Done
 
+- **PR #31**: effects that color: characters for the Compressor (Glue, Smooth, Tube and Punch, with Color and Ignore lows) and the
+  Analog Color.
 - **PR #30**: Modelled Brass (36 sounds), Modelled Woodwinds (38) and Modelled Strings (40), measured on recordings from VSCO 2
   Community Edition and VCSL: held notes that follow touch, pressure, the wheel or a breath controller all the way through, slurs,
   and up to eight players for each. A capo for the Modelled Guitar; ornaments of sixteen steps; the 16-Bit Console's tremolo on any one

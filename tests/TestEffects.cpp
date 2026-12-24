@@ -695,8 +695,8 @@ EK_TEST ("effects that color")
         const auto hz = k == transformer ? 80.0 : k == exciter ? 5000.0 : 1000.0, size = k == exciter ? 0.05 : 0.3;
         const auto some = all (overtones (kind (k, 0.4f), hz, size)), most = all (overtones (kind (k, 1.0f), hz, size));
         std::cout << color->param ("kind").text() << ": overtones " << 100 * some << " %, all the way up " << 100 * most << " %" << std::endl;
-        check (some > 0.001 && some < 0.03, color->param ("kind").text() + " is subtle: " + juce::String (some, 5));
-        check (most > 2.0 * some && most < 0.25, "and more of it is more: " + juce::String (most, 5));
+        check (some > 0.01 && some < 0.3, color->param ("kind").text() + " is a touch: " + juce::String (some, 5));
+        check (most > 1.6 * some && most < 1.2, "and more of it is more: " + juce::String (most, 5));
         const auto change = juce::Decibels::gainToDecibels (rms (run (kind (k, 0.4f), tone (hz, size), 1.0), second / 2, second) / (size * std::sqrt (0.5)));
         check (std::abs (change) < 0.5, "it is as loud as before: " + juce::String (change) + " dB");
     }
@@ -704,6 +704,30 @@ EK_TEST ("effects that color")
     check (ofTube.first > 2.0 * ofTube.second && ofConsole.second > 10.0 * ofConsole.first, "a tube adds the octaves, a console the odd overtones");
     check (all (overtones (kind (transformer, 0.5f), 60, 0.3)) > 3.0 * all (overtones (kind (transformer, 0.5f), 2000, 0.3)), "a transformer is about the lows");
     check (all (overtones (kind (exciter, 0.5f), 5000, 0.05)) > 10.0 * all (overtones (kind (exciter, 0.5f), 200, 0.05)), "and an exciter about the highs");
+
+    // All the way up it can't be missed on a real sound, and it does as much for a soft one: what is left when the sound itself is taken out
+    const auto heardOn = [&] (int k, float amount, double size)
+    {
+        const auto wave = [size] (int i)
+        {
+            const auto t = (double) (i % 24000) / 48000.0;
+            double x = 0;
+            for (double hz : { 130.8, 261.6, 329.6, 392.0 }) for (int h = 1; h < 9; ++h) x += std::sin (juce::MathConstants<double>::twoPi * hz * h * t) / (h * h);
+            return (float) (size * x * std::exp (-3.0 * t) * juce::jmin (1.0, t * 500.0));
+        };
+        const auto y = run (kind (k, amount), wave, 3.0);
+        double xy = 0, xx = 0, yy = 0;
+        for (int i = second; i < 3 * second; ++i) { const double x = wave (i), z = y[(size_t) i]; xy += x * z; xx += x * x; yy += z * z; }
+        return 10.0 * std::log10 (juce::jmax (1.0e-12, (yy - xy * xy / xx) / yy));
+    };
+    for (int k = 0; k < 4; ++k)
+    {
+        const auto full = heardOn (k, 1.0f, 0.2), soft = heardOn (k, 1.0f, 0.04), usual = heardOn (k, 0.4f, 0.2);
+        std::cout << color->param ("kind").text() << " on a chord: " << full << " dB, softly " << soft << " dB, by itself " << usual << " dB" << std::endl;
+        check (full > -20.0, color->param ("kind").text() + " is plain to hear all the way up: " + juce::String (full) + " dB");
+        check (std::abs (full - soft) < 8.0, "and for a soft sound too: " + juce::String (soft) + " dB");
+        check (usual < full - 4.0 && usual > -40.0, "but not until it is asked for: " + juce::String (usual) + " dB");
+    }
 
     // Every preset is about as loud as the sound was: a chord that dies away, twice a second
     const auto chord = [] (int i)

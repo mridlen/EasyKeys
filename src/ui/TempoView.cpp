@@ -9,11 +9,10 @@ TempoView::TempoView (Song& s, MidiClock& c, std::function<void()> onTap, std::f
       beats (s.beatsInBar, "Beats in a bar", theme::amber), click (s.click, "Click", theme::amber)
 {
     tap.onClick = std::move (onTap);
-    start.setTooltip ("Starts and stops what follows the MIDI clock, from the first beat. The backing track does too");
+    start.setTooltip ("Starts and stops the sequencers and what follows the MIDI clock, from the first beat, as Play does. The backing track does too");
     start.onClick = [this]
     {
-        if (song.clockRuns) song.clockRuns = false;
-        else                { song.startBeat(); song.clockRuns = true; } // the beat first, so that it starts from it
+        if (song.clockRuns) song.stopClock(); else song.startClock();
         timerCallback();
     };
     clockMenu.setTooltip ("Send the tempo to drum machines and other gear, or follow theirs");
@@ -102,7 +101,7 @@ void TempoView::paint (juce::Graphics& g)
     auto r = getLocalBounds().reduced (14, 8);
     auto bottom = r.removeFromBottom (56);
     if (clockText.isNotEmpty()) g.drawFittedText (clockText, bottom.removeFromTop (20), juce::Justification::centredLeft, 1);
-    g.drawFittedText ("Saved with the song. Arpeggiators follow it, and it starts again with the backing track.",
+    g.drawFittedText ("Saved with the song. Arpeggiators and sequencers follow it, and it starts again with the backing track.",
                       bottom, juce::Justification::centredLeft, 2);
 }
 

@@ -16,6 +16,8 @@ struct VoiceFeed
 
     // The song's clock at the start of the block, for arpeggiators. Without a song the beat is below 0.
     double tempo = 120.0, beat = -1.0;
+    int beatsInBar = 4;
+    bool runs = false;    // the song has been started, so that sequencers play
     bool isPlayed = true; // false for a layout that has been switched away from, and only rings out
 };
 

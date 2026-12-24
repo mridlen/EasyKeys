@@ -7,6 +7,7 @@
 #include "../instruments/PluginModule.h"
 #include "../instruments/Samples.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 
 namespace ek
 {
@@ -21,7 +22,7 @@ static std::vector<juce::LookAndFeel*>& looks()
 
 MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertySet* s)
     : song (k), host (h), library (l), songs (sl), settings (s), setLists (sl.where().getSiblingFile ("Set lists")), sets (k, sl),
-      topBar (h, k.level, record), browser (l), layouts (k, backStep, nextStep, tap), tabs (k), keyboard (h, k),
+      topBar (h, k.level, record), browser (l), layouts (k, backStep, nextStep, tap, playSong), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
                          [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } }),
       partMixer (k, h), mixer (k), trackBar (k.track, playTrack), notesView (k),
@@ -34,6 +35,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
           look (backStep);
           look (nextStep);
           look (tap);
+          look (playSong);
           look (record);
           look (playTrack);
           song.forEachModule ([&] (Module& m) { if (&m.onOff != &except && m.onOff.learned.code == code) names.add (m.displayName() + " on or off"); });
@@ -82,6 +84,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
     layouts.onStep = [this] (int d) { stepThrough (d); };
     layouts.onTap = [this] { tapTempo(); };
+    layouts.onPlay = [this] { setPlaying (! isPlaying()); };
     layouts.onTempo = [this] (juce::Component& button)
     {
         auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo(); }, [this] { saveSession(); },
@@ -142,6 +145,17 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     {
         if (song.sync()) layoutsChanged();
         layouts.showBeat (song.beatNow());
+
+        // What the sequencers' panels asked for, as only the song can start
+        auto records = false;
+        for (auto* p : song.current().keysplit.parts())
+            if (auto* s = p->sound().sequencer())
+            {
+                if (const auto w = s->wish.exchange (Sequencer::Wish::none); w != Sequencer::Wish::none) setPlaying (w == Sequencer::Wish::play);
+                records = records || s->recording;
+            }
+        song.clicksForTake = records;
+        layouts.showPlaying (isPlaying());
         if (song.current().keysplit.syncLinks()) refreshNames(); // another range of a linked sound takes its name
 
         // Recording along with the backing track: what it started, it stops
@@ -423,6 +437,8 @@ Part* MainView::addPart (PartTabs::NewPart where)
         const auto& from = old->soundPart();
         auto state = from.saveState();
         state->removeAttribute ("link");
+        if (auto* chain = state->getChildByName ("Chain")) // the pattern stays with the first: twice the same is only louder
+            if (auto* pattern = chain->getChildByAttribute ("id", "sequencer")) chain->removeChildElement (pattern, true);
         const auto colour = p->colour;
         p->loadState (*state);
         p->colour = colour;
@@ -972,6 +988,8 @@ void MainView::loadSound (int entry)
     const auto e = library.entries()[(size_t) entry];
     auto* arp = e.isKeysplit ? nullptr : part->sound().arpeggiator();
     const auto arpBefore = arp != nullptr ? arp->saveState() : nullptr;
+    auto* seq = e.isKeysplit ? nullptr : part->sound().sequencer();
+    const auto seqBefore = seq != nullptr && ! seq->isAsBrought() ? seq->saveState() : nullptr; // one that came with a drum machine goes with it
 
     beforeSurprise.clear(); // "back" goes to before the surprises of this sound, not another
     if (e.isKeysplit ? library.load (entry, keysplit()) : library.load (entry, part->sound()))
@@ -979,6 +997,7 @@ void MainView::loadSound (int entry)
         // A sound without an arpeggiator of its own is played with the one there was, so that
         // sounds can be tried out with it
         if (arp != nullptr && arp->isUntouched()) arp->loadState (*arpBefore, true);
+        if (seqBefore != nullptr && seq->isUntouched()) seq->loadState (*seqBefore, true); // and the same for the sequencer
         topBar.setProblem ({});
         if (e.isKeysplit)
         {
@@ -1052,6 +1071,7 @@ void MainView::followControllers()
         for (const auto direction : { -1, 1 })
             if (pressed (stepParam (direction))) stepThrough (direction);
         if (pressed (tap)) tapTempo();
+        if (pressed (playSong)) setPlaying (! isPlaying());
         if (pressed (record)) toggleRecording();
         if (pressed (playTrack) && song.track.exists())
         {
@@ -1061,11 +1081,18 @@ void MainView::followControllers()
     }
 }
 
+void MainView::setPlaying (bool plays)
+{
+    if (plays) return song.startClock();
+    song.stopClock();
+    song.track.pause(); // which they play along with
+}
+
 void MainView::followPedal()
 {
     auto isSwitch = false;
     const auto look = [&] (const Param& p) { isSwitch = isSwitch || Param::isSustainPedal (p.learned.code); };
-    for (auto* p : { &backStep, &nextStep, &tap, &record, &playTrack }) look (*p);
+    for (auto* p : { &backStep, &nextStep, &tap, &playSong, &record, &playTrack }) look (*p);
     song.forEachControl (look);
     song.forEachModule ([&] (Module& m) { look (m.onOff); });
     host.usePedalAsSwitch (isSwitch);
@@ -1130,6 +1157,7 @@ bool MainView::keyPressed (const juce::KeyPress& k)
         if (song.track.isPlaying()) song.track.pause(); else song.track.play();
         return true;
     }
+    if (k == juce::KeyPress::spaceKey) { setPlaying (! isPlaying()); return true; }
     if (k == juce::KeyPress::escapeKey && learnView.isOpen()) { learnView.close(); return true; }
     if (k == juce::KeyPress::escapeKey) { host.panic(); return true; }
     if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0)) { chooseWhatToSave(); return true; }
@@ -1150,7 +1178,7 @@ void MainView::chooseWhatToSave()
 bool MainView::isInPart (const Module& m) const
 {
     const auto& chain = part->sound();
-    return &m == &chain.instrument() || chain.positionOf (m) >= 0 || static_cast<const Module*> (chain.arpeggiator()) == &m;
+    return &m == &chain.instrument() || chain.positionOf (m) >= 0 || static_cast<const Module*> (chain.arpeggiator()) == &m || static_cast<const Module*> (chain.sequencer()) == &m;
 }
 
 bool MainView::loadPreset (Module& m, const juce::String& name)
@@ -1687,6 +1715,7 @@ void MainView::saveSession()
     backStep.saveLearned (learned, "back");
     nextStep.saveLearned (learned, "next");
     tap.saveLearned (learned, "tap");
+    playSong.saveLearned (learned, "play");
     record.saveLearned (learned, "record");
     playTrack.saveLearned (learned, "playTrack");
     settings->setValue ("recordWithTrack", recordWithTrack);
@@ -1730,6 +1759,7 @@ void MainView::restoreSession()
             backStep.loadLearned (*learned, "back");
             nextStep.loadLearned (*learned, "next");
             tap.loadLearned (*learned, "tap");
+            playSong.loadLearned (*learned, "play");
             record.loadLearned (*learned, "record");
             playTrack.loadLearned (*learned, "playTrack");
         }

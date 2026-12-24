@@ -248,6 +248,7 @@ void AudioHost::panic()
 {
     panicRequested = true;
     song.track.pause();
+    song.stopClock();
     song.inputsLive = false; // a howling microphone is a reason to panic, too
 }
 

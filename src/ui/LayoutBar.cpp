@@ -3,13 +3,16 @@
 namespace ek
 {
 
-LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t) : song (s), back (b, "Back"), next (n, "Next"), tap (t, "Tap")
+LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t, Param& p) : song (s), back (b, "Back"), next (n, "Next"), tap (t, "Tap"), play (p, "Play")
 {
     tempo.setTitle ("Tempo and click");
     tempo.setTooltip ("The song's tempo, and the click");
     tap.setTooltip ("Tap the tempo, four times or more");
     tempo.onClick = [this] { if (onTempo) onTempo (tempo); };
     tap.onClick = [this] { if (onTap) onTap(); };
+    play.setTooltip ("Starts and stops the sequencers of every sound, from the first beat");
+    play.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.45f));
+    play.onClick = [this] { if (onPlay) onPlay(); };
     songButton.setTitle ("Song");
     back.setTooltip ("The layout before, or the song before in a set");
     next.setTooltip ("The next layout, and after the last one the next song in a set");
@@ -36,7 +39,7 @@ LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t) : song (s), back (b
     notes.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.35f));
     addAndMakeVisible (notes);
     notes.setWantsKeyboardFocus (false);
-    for (juce::Button* b : { (juce::Button*) &songButton, (juce::Button*) &back, (juce::Button*) &next, (juce::Button*) &add, (juce::Button*) &tempo, (juce::Button*) &tap, (juce::Button*) &options, (juce::Button*) &mixer })
+    for (juce::Button* b : { (juce::Button*) &songButton, (juce::Button*) &back, (juce::Button*) &next, (juce::Button*) &add, (juce::Button*) &tempo, (juce::Button*) &tap, (juce::Button*) &play, (juce::Button*) &options, (juce::Button*) &mixer })
     {
         b->setWantsKeyboardFocus (false);
         addAndMakeVisible (b);
@@ -59,6 +62,13 @@ void LayoutBar::showBeat (double beat)
     const auto whole = (int) std::floor (beat);
     const auto on = beat - whole < 0.12 && song.click.isOn();
     if (on != lit || whole != lastBeat) { lit = on; lastBeat = whole; repaint (tempo.getBounds().expanded (2)); }
+}
+
+void LayoutBar::showPlaying (bool on)
+{
+    if (play.getToggleState() == on) return;
+    play.setToggleState (on, juce::dontSendNotification);
+    play.setButtonText (on ? "Stop" : "Play");
 }
 
 void LayoutBar::setEdited (bool e)
@@ -87,7 +97,7 @@ int LayoutBar::tabAt (juce::Point<int> p) const
 
 void LayoutBar::resized()
 {
-    songButton.setBounds (0, 0, 240, getHeight());
+    songButton.setBounds (0, 0, songWidth, getHeight());
     back.setBounds (songButton.getRight() + 6, 0, 54, getHeight());
     next.setBounds (back.getRight() + 4, 0, 54, getHeight());
     add.setBounds (tab ((int) song.layouts().size() - 1).getRight() + 4, 0, 78, getHeight());
@@ -96,6 +106,7 @@ void LayoutBar::resized()
     notes.setBounds (options.getX() - 76, 0, 70, getHeight());
     tap.setBounds (notes.getX() - 6 - 50, 0, 50, getHeight());
     tempo.setBounds (tap.getX() - 4 - 84, 0, 84, getHeight());
+    play.setBounds (tempo.getX() - 4 - 54, 0, 54, getHeight());
 }
 
 void LayoutBar::showLayoutMenu (juce::Rectangle<int> where)

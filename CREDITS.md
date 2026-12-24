@@ -138,6 +138,9 @@ https://github.com/sfzinstruments/GregSullivan.E-Pianos). No recording is in it,
 
 **String Machine** and its sounds were made for EasyKeys, after the string ensembles of the 1970s.
 
+**Analog Drums**, **Punch Drums**, their sounds and the sequencer's patterns were made for EasyKeys, after the drum machines of the early
+1980s. They are computed from what is generally known of how such machines make their sounds; nothing is sampled from one.
+
 **Phase Distortion** and its sounds were made for EasyKeys, after the small digital synths of the mid-1980s. Where each setting is in a
 CZ preset, when one is imported, is from enorrmann's casio-cz-sysex-editor (MIT, https://github.com/enorrmann/casio-cz-sysex-editor).
 No code of it is used.

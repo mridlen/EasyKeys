@@ -3,6 +3,7 @@
 #include "../instruments/PlayerModule.h"
 #include "../instruments/PluginModule.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 
 namespace ek
 {
@@ -159,9 +160,9 @@ void Part::route (const juce::MidiBuffer& in)
 
 /** Looks for a reason to wake up among what has been routed here. If there is none, keeps track of
     the wheels and pedals for later. */
-bool Part::staysAsleep (juce::uint64 stamp)
+bool Part::staysAsleep (juce::uint64 stamp, const VoiceFeed& voices)
 {
-    auto wakes = stamp != seen || ! chain.isSettled();
+    auto wakes = chain.wantsToPlay (voices) || stamp != seen || ! chain.isSettled();
     for (const auto e : routed) wakes = wakes || e.getMessage().isNoteOn();
     if (! wakes)
     {
@@ -241,7 +242,7 @@ bool Part::make (int n, const juce::MidiBuffer& midi, const VoiceFeed& voices, b
         fromRanges.clear();
     }
     const auto stamp = chain.stamp(); // before making any sound, so that a change during that isn't missed
-    if (asleep && staysAsleep (stamp))
+    if (asleep && staysAsleep (stamp, voices))
     {
         for (auto* s : { &left, &right }) s->setCurrentAndTargetValue (s->getTargetValue());
         made = 0.0f;
@@ -547,6 +548,7 @@ bool Keysplit::divide (Part& old, int pieces)
         if (p == nullptr) return false;
         const auto colour = p->colour; // its own, not a copy of the other's
         p->loadState (*state);
+        p->chain.sequencer()->empty(); // or each piece would play the pattern
         p->colour = colour;
         p->setRange (firstOf (i), firstOf (i + 1) - 1);
         std::rotate (playing.begin() + ++place, playing.end() - 1, playing.end()); // next to the one before it

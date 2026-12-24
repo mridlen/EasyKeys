@@ -93,6 +93,10 @@ public:
     void startBeat() noexcept { beatStarts = true; }
     /** Start and Stop for what follows the MIDI clock, without a backing track. Start the beat first. */
     std::atomic<bool> clockRuns { false };
+    void startClock() noexcept; // Play: the sequencers of every sound, from their first step
+    void stopClock() noexcept { clockRuns = false; }
+    /** Sounds the click while a pattern is recorded, whether it is on or not. */
+    std::atomic<bool> clicksForTake { false };
     /** Whether whatever follows the clock should be playing: the backing track, or Start. Audio thread. */
     bool transportRuns() const noexcept { return runs; }
 

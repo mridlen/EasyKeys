@@ -1,5 +1,6 @@
 #include "ModulePanel.h"
 #include "PatternGrid.h"
+#include "SequencerGrid.h"
 #include "../instruments/VoiceModule.h"
 #include <numeric>
 
@@ -38,7 +39,7 @@ private:
 class ModulePanel::SectionView final : public juce::Component
 {
 public:
-    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix), accent (m.info.accent),
+    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix || s.graph.type == Graph::Type::sequence), accent (m.info.accent),
                                                   columns (s.columns), ruled (s.ruled)
     {
         for (const auto& line : s.grid)
@@ -64,6 +65,8 @@ public:
         {
             if (auto* arp = dynamic_cast<Arpeggiator*> (&m); arp != nullptr && s.graph.type == Graph::Type::arpeggio)
                 graph = std::make_unique<PatternGrid> (*arp, accent);
+            else if (auto* seq = dynamic_cast<Sequencer*> (&m); seq != nullptr && s.graph.type == Graph::Type::sequence)
+                graph = std::make_unique<SequencerGrid> (*seq, accent);
             else if (s.graph.type == Graph::Type::words)
                 graph = std::make_unique<WordsBox> (s.graph);
             else
@@ -151,7 +154,7 @@ public:
     const juce::String title;
     const float weight;
     std::unique_ptr<juce::Component> graph;
-    const bool isMatrix; // may take the whole page, when it has it to itself
+    const bool isMatrix; // or the sequencer's grid: may take the whole page, when it has it to itself
 
 private:
     using Line = std::vector<std::unique_ptr<juce::Component>>;

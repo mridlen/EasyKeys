@@ -1,7 +1,54 @@
 #include "PartMixer.h"
+#include "../effects/Sequencer.h"
 
 namespace ek
 {
+
+/** The four patterns of a sound's sequencer, so that every sound of a jam can be moved on from one place. A tap chooses one,
+    and one on the pattern that is chosen switches the sequencer off or on. */
+class PatternButtons final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    PatternButtons (Sequencer& s, juce::Colour c) : seq (s), colour (c)
+    {
+        setTitle ("Patterns");
+        setTooltip ("The sequencer's patterns. Another comes in at the next bar; the same again switches it off or on");
+    }
+
+    void update()
+    {
+        const auto now = seq.pattern() | (seq.enabled ? 8 : 0) | (seq.playingStep() >= 0 ? 16 | seq.playingPattern() << 5 : 0) | (int) (seq.changeCount() << 8);
+        if (now != last) { last = now; repaint(); }
+    }
+    void paint (juce::Graphics& g) override
+    {
+        for (int i = 0; i < Sequencer::numPatterns; ++i)
+        {
+            const auto r = area (i).toFloat().reduced (1.5f, 0.0f);
+            const auto chosen = seq.pattern() == i, on = seq.enabled.load();
+            g.setColour (chosen && on ? colour.withAlpha (0.45f) : theme::raised);
+            g.fillRoundedRectangle (r, 4.0f);
+            if (seq.playingStep() >= 0 && seq.playingPattern() == i) { g.setColour (colour); g.drawRoundedRectangle (r.reduced (1.0f), 4.0f, 2.0f); }
+            g.setColour ((chosen && on ? theme::text : theme::dim).withMultipliedAlpha (seq.isEmpty (i) ? 0.5f : 1.0f));
+            g.setFont (theme::label (16.0f, true));
+            g.drawText (juce::String::charToString ((juce::juce_wchar) ('A' + i)), r, juce::Justification::centred);
+        }
+    }
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (e.mods.isPopupMenu()) return;
+        const auto i = juce::jlimit (0, Sequencer::numPatterns - 1, e.x * Sequencer::numPatterns / juce::jmax (1, getWidth()));
+        if (seq.pattern() == i) seq.enabled = ! seq.enabled;
+        else                    { seq.choosePattern (i); seq.enabled = true; }
+        repaint();
+    }
+
+private:
+    juce::Rectangle<int> area (int i) const { const auto w = getWidth() / Sequencer::numPatterns; return { i * w, 0, w, getHeight() }; }
+    Sequencer& seq;
+    juce::Colour colour;
+    int last = -1;
+};
 
 class PartMixer::Strip final : public juce::Component
 {
@@ -11,9 +58,10 @@ public:
     Strip (PartMixer& m, Part& p, juce::Colour c)
         : part (p), mixer (m), colour (c), fader (p.param ("level"), c), pan (p.param ("pan"), "Pan", c),
           mute (p.param ("mute"), "Mute", theme::danger), solo (p.param ("solo"), "Solo", c),
+          patterns (*p.sound().sequencer(), c),
           watcher ({ &p.param ("low"), &p.param ("high") }, [this] { repaint(); })
     {
-        for (auto* x : std::initializer_list<juce::Component*> { &fader, &pan, &mute, &solo, &edit, &remove }) addAndMakeVisible (x);
+        for (auto* x : std::initializer_list<juce::Component*> { &fader, &pan, &mute, &solo, &patterns, &edit, &remove }) addAndMakeVisible (x);
         for (auto* x : std::initializer_list<juce::Component*> { &fader, &pan }) x->setViewportIgnoreDragFlag (true); // a finger on these moves them, not the page
         for (auto* b : { &edit, &remove }) b->setWantsKeyboardFocus (false);
         edit.onClick = [this] { if (mixer.onEdit) mixer.onEdit (part); };
@@ -23,7 +71,7 @@ public:
     }
 
     Part& part;
-    void showLevel() { fader.showLevel (part.takePeak()); }
+    void showLevel() { fader.showLevel (part.takePeak()); patterns.update(); }
 
     void mouseUp (const juce::MouseEvent& e) override
     {
@@ -55,6 +103,8 @@ public:
         r.removeFromTop (20);
         edit.setBounds (r.removeFromBottom (30));
         r.removeFromBottom (8);
+        patterns.setBounds (r.removeFromBottom (28));
+        r.removeFromBottom (8);
         fader.setBounds (r.removeFromLeft (r.getWidth() / 2 - 4));
         r = r.withSizeKeepingCentre (r.getWidth(), Knob::height + 8 + 30 + 6 + 30);
         pan.setBounds (r.removeFromTop (Knob::height));
@@ -70,6 +120,7 @@ private:
     Fader fader;
     Knob pan;
     Switch mute, solo;
+    PatternButtons patterns;
     juce::TextButton edit { "Sound" }, remove { "x" };
     ParamWatcher watcher;
 };

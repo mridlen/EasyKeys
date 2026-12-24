@@ -4,6 +4,7 @@
 
 #include "MainView.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 
 namespace ek
 {
@@ -98,11 +99,13 @@ namespace
         "sounds {instrument?, search?, limit?}: the list of sounds",
         "play-sound {name, category?, part?}: as clicking it in the list",
         "play-instrument {name, part?}: with the sound it last had",
-        "modules {part?}: the part's instrument, arpeggiator and effects",
-        "params {part?, module?}: settings of a module: \"instrument\" (the default), \"arpeggiator\", an effect's position or id, "
+        "modules {part?}: the part's instrument, arpeggiator, sequencer and effects",
+        "params {part?, module?}: settings of a module: \"instrument\" (the default), \"arpeggiator\", \"sequencer\", an effect's position or id, "
             "\"part\" (its keys, level, pan...), \"song\" (tempo, click, volume) or \"layout\" (its level)",
         "set {part?, module?, param, value | normalised}: value in the units shown; a choice by name or number from 0; true/false for a switch",
-        "switch {part?, module, on}: switches an effect or the arpeggiator on or off",
+        "switch {part?, module, on}: switches an effect, the arpeggiator or the sequencer on or off",
+        "play {on?}: starts or stops the sequencers of every sound",
+        "patterns, load-pattern {part?, name}: ready-made beats and lines for the sequencer",
         "effect-types: the effects there are",
         "add-effect {part?, type, position?}, remove-effect {part?, position}, move-effect {part?, from, to}",
         "presets {part?, module?}, load-preset {part?, module?, name}, save-preset {part?, module?, name, replace?}",
@@ -145,6 +148,7 @@ juce::var MainView::control (const juce::var& r)
         const auto name = which.toString().trim();
         if (which.isVoid() || name.equalsIgnoreCase ("instrument")) t.module = &chain.instrument();
         else if (name.equalsIgnoreCase ("arpeggiator")) t.module = chain.arpeggiator();
+        else if (name.equalsIgnoreCase ("sequencer")) t.module = chain.sequencer();
         else if (name.equalsIgnoreCase ("part")) t.module = part;
         else if (name.equalsIgnoreCase ("song"))
         {
@@ -325,6 +329,7 @@ juce::var MainView::control (const juce::var& r)
         juce::Array<juce::var> list;
         list.add (entry (chain.instrument(), "instrument"));
         if (auto* arp = chain.arpeggiator()) list.add (entry (*arp, "arpeggiator"));
+        if (auto* seq = chain.sequencer()) list.add (entry (*seq, "sequencer"));
         for (int i = 0; i < chain.numEffects(); ++i) list.add (entry (chain.effectAt (i), juce::String (i + 1)));
         auto o = object();
         o->setProperty ("modules", list);
@@ -359,10 +364,41 @@ juce::var MainView::control (const juce::var& r)
     {
         const auto t = target();
         if (t.error.isNotEmpty()) return failed (t.error);
-        if (t.module == nullptr || t.module == part || t.module == &part->sound().instrument()) return failed ("Only an effect or the arpeggiator switches on and off");
+        if (t.module == nullptr || t.module == part || t.module == &part->sound().instrument()) return failed ("Only an effect, the arpeggiator or the sequencer switches on and off");
         t.module->enabled = flag (r, "on");
         changed (true);
         return done();
+    }
+
+    if (what == "play")
+    {
+        setPlaying (! has (r, "on") || flag (r, "on"));
+        return done();
+    }
+
+    if (what == "patterns")
+    {
+        juce::Array<juce::var> list;
+        for (const auto& p : Sequencer::readyMade()) list.add (juce::String (p.name));
+        auto o = object();
+        o->setProperty ("patterns", list);
+        return done (o);
+    }
+
+    if (what == "load-pattern")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        const auto name = text (r, "name");
+        for (const auto& p : Sequencer::readyMade())
+            if (name.equalsIgnoreCase (p.name))
+            {
+                auto& s = *part->sound().sequencer();
+                s.useAll (p);
+                s.enabled = true;
+                changed (true);
+                return done();
+            }
+        return failed ("There is no pattern \"" + name + "\": see patterns");
     }
 
     if (what == "effect-types")

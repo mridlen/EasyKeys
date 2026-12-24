@@ -70,7 +70,7 @@ public:
     static juce::StringArray groups()
     {
         // By name. The synths are by how they make their sound: by mono and poly it would be few against many, as several play both ways
-        return { "Brass, winds and strings", "Guitars and basses", "Mallets and bells", "Organs and keys", pluginCategory, "Samplers",
+        return { "Brass, winds and strings", "Drum machines", "Guitars and basses", "Mallets and bells", "Organs and keys", pluginCategory, "Samplers",
                  "Synths: analog monos", "Synths: analog polys", "Synths: chiptune", "Synths: digital", "Synths: virtual analog", "Synths: voices" };
     }
     bool isPlugin (const juce::String& instrument) const { return pluginNames.contains (instrument); }

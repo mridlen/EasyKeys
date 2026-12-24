@@ -33,6 +33,7 @@
 #include "../instruments/Console16Module.h"
 #include "../instruments/PipeOrganModule.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 #include "../instruments/PianoModule.h"
 #include "../instruments/Later.h"
 #include "../instruments/PluckedModule.h"
@@ -107,6 +108,17 @@ static void arpeggiate (Chain& chain, const std::optional<Module::Settings>& set
     a->apply (*settings);
     a->enabled = true;
     a->cameWithSound = true;
+}
+
+/** A drum machine comes with a beat, so that Play is all it takes. It stays for the next kit, and goes with the next sound of
+    another kind, unless it has been changed. */
+static void bringBeat (Chain& chain, const juce::String& sound, bool hasDrums)
+{
+    auto* s = chain.sequencer();
+    if (s == nullptr) return;
+    if (! hasDrums) { if (s->isAsBrought()) s->empty(); return; }
+    if (! s->isUntouched()) return;
+    for (const auto& r : Sequencer::readyMade()) if (beatFor (sound) == r.name) return s->bring (r);
 }
 
 juce::String PatchLibrary::instrumentOf (const juce::XmlElement& module)
@@ -557,6 +569,7 @@ bool PatchLibrary::open (int index, Chain& chain) const
     // What a ready-made sound brought with it goes with that sound
     for (int i = chain.numEffects(); --i >= 0;) if (chain.effectAt (i).cameWithSound) chain.removeEffect (i);
     if (auto* a = chain.arpeggiator(); a != nullptr && a->cameWithSound) { a->apply ({}); a->enabled = false; a->cameWithSound = false; }
+    bringBeat (chain, e.name, laterInstrument (e.instrument) != nullptr && beatFor (e.name).isNotEmpty());
 
     if (e.modelled >= 0)
     {

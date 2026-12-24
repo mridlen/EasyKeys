@@ -86,7 +86,7 @@ private:
     bool isKeyHeld() const { return numHeld + heldInRanges > 0 || (! asleep && chain.isBusy()); } // or as good as
     void route (const juce::MidiBuffer&);
     void forgetKeys();
-    bool staysAsleep (juce::uint64 stamp);
+    bool staysAsleep (juce::uint64 stamp, const VoiceFeed&);
     void rest(); // falls asleep at once
 
     // Most sounds of a large keysplit are silent most of the time. They sleep then, which costs
