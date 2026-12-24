@@ -64,9 +64,13 @@ do it. If it happens again: note whether an input part was on, keep the song's f
 compare with a build from before PR #14 (`828c150`).
 
 ### Watch for: the muting bug
-Switching off the last effect in a chain, or a reverb's Mix at 0%, made a sound silent until the effect was removed
-and added again. Most likely the NaN fixed in PR #15; not seen since. If it happens again, keep a copy of the song or
-sound file before touching it.
+Switching off the last effect in a chain, or a reverb's Mix at 0%, makes the dry sound silent; switching the reverb on
+brings it back. Seen again on 2026-12-24 (Solo Viola, everything off but the limiter), so it was not the NaN fixed in PR #15.
+A look at the running program found nothing stuck: volumes, switches and limiter were as they should be, and a recording
+of its output, perhaps from after it had healed, was at its usual level with left and right the same. Freezing the program for half a minute
+(for that look) was followed by the sound coming back. About 6700 rounds of random switching, adding, moving and removing
+of effects, on one thread and on several, did not bring it about. **Next time**: don't touch anything, hold some notes and
+run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it is lost inside EasyKeys or after it.
 
 ## Ideas mentioned, not scheduled
 - **Not wanted**: a drum machine. EasyKeys is not a DAW (the user, 2026-12-23).
