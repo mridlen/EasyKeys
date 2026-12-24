@@ -11,6 +11,9 @@ only; the recordings are in `CREDITS.md`, and stay outside the repository.
    gives and what the bell or body does, writes the table, and says how far it is from the recordings, in dB.
 4. `life.py life.pkl <folder> [<folder> ...]` measures what changes while a note is held: when each partial comes in, how far
    it overshoots and how it trembles by itself. `life.py --table life.pkl ../../src/instruments/HeldLife.h` writes that down.
+5. `breath.py <folder> [<folder> ...]` measures the air in woodwinds: how loud, how it gathers around the partials, how much it
+   moves. Run it on notes from `easykeys_tests --notes` too, to compare. The numbers in `HeldModule.cpp` (`breaths`) are a little
+   more than that by choice.
 
 Needs Python with numpy, and ffmpeg. To compare, `easykeys_tests --notes=<folder> --instrument=brass --keys=48,60,72 --held=3`
 writes notes that `measure.py` can read.

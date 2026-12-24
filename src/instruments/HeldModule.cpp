@@ -104,6 +104,17 @@ const Life& lifeOf (const char* name)
     return lives[0];
 }
 
+/** What the breath does in a woodwind: how much of it is heard, in dB more than on the recordings, which are of players who
+    hide it well; and how much the tube rings with it. A clarinet's is shut at one end, and so rings at every other partial. */
+struct Breath { const char* name; float air, rings; bool isShut; };
+constexpr Breath breaths[] { { "flute", 7, 0.5f, false }, { "recorder", 5, 0.5f, false }, { "clarinet", 5, 0.4f, true }, { "oboe", 4, 0.25f, false },
+                             { "bassoon", 5, 0.5f, false }, { "soprano", 6, 0.45f, false }, { "tenor", 7, 0.45f, false } };
+const Breath& breathOf (const char* name)
+{
+    for (const auto& b : breaths) if (std::string_view (b.name) == name) return b;
+    return breaths[0];
+}
+
 /** What an instrument does, in dB, made from the table for what is set on the panel. */
 struct Tone
 {
@@ -244,6 +255,11 @@ protected:
     void ready() override
     {
         hop = juce::jmax (chunk, chunk * juce::roundToInt (4.0f * rate / 48000.0f));
+        if (family == HeldFamily::woodwinds)
+        {
+            tubeSize = juce::nextPowerOfTwo ((int) (rate / 24.0f) + 4); // down to the lowest key that sounds
+            tubes.assign ((size_t) tubeSize * voices.size(), 0.0f);
+        }
         goesOn = std::exp2 (-(float) hop / rate / 0.045f); // a partial's trembling is half forgotten after that
         for (int b = 0; b < numNoise; ++b)
         {
@@ -287,6 +303,7 @@ protected:
         // One who still sounds, let go, is left to end by himself; one that has to be taken starts from where it is
         const auto isTaken = v->sounds;
         if (! isTaken) *v = {};
+        if (! isTaken && ! tubes.empty()) std::fill_n (tubes.begin() + (v - voices.data()) * tubeSize, tubeSize, 0.0f);
         v->sounds = v->held = true;
         v->key = key;
         v->at = (float) key;
@@ -369,6 +386,8 @@ private:
         juce::int64 since = 0;
         float at = 60, velocity = 0, env = 0, age = 0, gone = 0, dip = 0, puff = 0, loud = 0, growlAt = 0, growlBy = 0, growlRough = 0, tap = 0;
         float air[numNoise] {}, airStep[numNoise] {}, z1[2][numNoise] {}, z2[2][numNoise] {};
+        float gust = 0, waver = 0, sways[numNoise] {}, tubeAt = 100, tubeLow = 0; // a woodwind's breath, which is never still
+        int tubeNow = 0;
         std::array<Player, mostPlayers> players;
     };
     struct Band { float b0 = 0, a1 = 0, a2 = 0; bool isOn = false; };
@@ -438,6 +457,9 @@ private:
             lateOf[n] = 0.001f * both (&Life::late); slowOf[n] = 0.001f * both (&Life::slow);
             overOf[n] = both (&Life::over) / 6.0206f; ownOf[n] = both (&Life::own) / 6.0206f;
         }
+        if (const std::string_view made (kind.from); made == "flute" || made == "recorder" || made == "bassoon" || made == "oboe")
+            // Up there nearly all is air, which the table takes for tones
+            for (int i = 0; i < numBody; ++i) tone.body[i] -= 9.0f * juce::jlimit (0.0f, 1.0f, std::log2 (bodyFrom * std::exp2 ((float) i / bodyPerOctave) / 6500.0f));
         const auto hzOf = [] (int i) { return bodyFrom * std::exp2 ((float) i / bodyPerOctave); };
         const auto bump = [] (float hz, float centre, float octaves) { const auto d = std::log2 (hz / centre) / octaves; return std::exp (-d * d); };
         if (isBow && mute->isOn())
@@ -542,7 +564,16 @@ private:
 
         // Its source at this height, as strong as it is blown: the part that all players share
         const auto many = juce::jmax (1, (int) std::count_if (v.players.begin(), v.players.end(), [] (const Player& q) { return q.isIn; }));
-        const auto blown = b * juce::jmin (1.0f, 0.25f + 0.75f * v.env) * (1.0f - 0.28f * v.dip);
+        const auto isWind = family == HeldFamily::woodwinds;
+        if (isWind)
+        {
+            // Lungs and lips: a slow unsteadiness and a quicker one. All that depends on the breath goes with them
+            const auto moves = [&] (float& x, float halfLife) { const auto keeps = std::exp2 (-seconds / halfLife); x = keeps * x + std::sqrt (3.0f * (1.0f - keeps * keeps)) * random(); };
+            moves (v.gust, 0.22f); moves (v.waver, 0.045f);
+            for (auto& x : v.sways) moves (x, 0.05f);
+        }
+        const auto gusts = isWind ? 2.5f * juce::jmin (0.8f, human->get()) * juce::jlimit (-2.5f, 2.5f, 0.8f * v.gust + 0.6f * v.waver) : 0.0f; // about one, up or down
+        const auto blown = juce::jlimit (0.0f, 1.15f, b * juce::jmin (1.0f, 0.25f + 0.75f * v.env) * (1.0f - 0.28f * v.dip) * (1.0f + 0.11f * gusts));
         const auto strength = blown - 0.6f + 1.1f * (edge->get() - 0.5f);
         float lowest[numNodes];
         const auto up = pitch <= tone.heights[1] ? (pitch - tone.heights[0]) / (tone.heights[1] - tone.heights[0]) : 1.0f + (pitch - tone.heights[1]) / (tone.heights[2] - tone.heights[1]);
@@ -587,7 +618,7 @@ private:
         const auto loudness = 0.30f * juce::Decibels::decibelsToGain (19.0f * (b - 1.0f) + 5.0f * lowKeys + (how == plucked ? 5.0f : 0.0f) + 1.5f * brass) * shut * v.env * (1.0f - 0.35f * v.dip);
         const auto scale = loudness / std::sqrt (juce::jmax (1.0e-12f, power) * (float) many);
         v.loud = loudness;
-        const auto lgScale = std::log2 (juce::jmax (1.0e-12f, scale));
+        const auto lgScale = std::log2 (juce::jmax (1.0e-12f, scale)) + 0.1f * gusts;
 
         auto anyone = false;
         const auto unsteady = human->get();
@@ -654,12 +685,19 @@ private:
         }
         // The air or the bow itself, in octaves, against the whole tone; the tongue lets a puff through
         const auto isPluck = how == plucked;
+        const auto& windy = breathOf (kind.from);
+        const auto breathes = isWind ? windy.air + 1.2f * gusts + 9.0f * std::exp (-v.age / 0.07f) : 0.0f; // the air is there before the tone is
+        if (isWind)
+        {
+            v.tubeAt = juce::jlimit (4.0f, (float) tubeSize - 3.0f, rate / f0 * (windy.isShut ? 0.5f : 1.0f));
+            ringsBy = windy.isShut ? -windy.rings : windy.rings;
+        }
         const auto toHiss = std::sqrt (0.5f * rate) / 0.57735f * 0.70711f;
         const auto heavy = isBow ? 14.0f * (weight->get() - 0.35f) : 0.0f, puff = v.puff * tongue->get();
-        const auto extraAir = noise->natural() + heavy + (how == harmonic ? 5.0f : 0.0f) + 7.0f * overblown + (isBow ? 8.0f : 0.0f) * closer * closer;
+        const auto extraAir = noise->natural() + heavy + (how == harmonic ? 5.0f : 0.0f) + 7.0f * overblown + (isBow ? 8.0f : 0.0f) * closer * closer + breathes;
         for (int i = 0; i < numNoise; ++i)
         {
-            auto db = tone.soft[i] + blown * (tone.strong[i] - tone.soft[i]) + extraAir;
+            auto db = tone.soft[i] + blown * (tone.strong[i] - tone.soft[i]) + extraAir + (isWind ? 5.0f * juce::jmin (0.8f, human->get()) * juce::jlimit (-2.5f, 2.0f, v.sways[i]) : 0.0f);
             auto g = isPluck ? 0.0f : juce::Decibels::decibelsToGain (juce::jmin (-24.0f, db), -140.0f) * loudness;
             g += juce::Decibels::decibelsToGain (juce::jmin (-30.0f, tone.strong[i] + 20.0f), -140.0f) * puff * loudness * (isPluck ? 1.5f : 1.0f);
             v.airStep[i] = ((band[i].isOn ? g * toHiss : 0.0f) - v.air[i]) / (float) hop;
@@ -736,6 +774,8 @@ private:
                 l[i] += y * toLeft; r[i] += y * toRight;
             }
         }
+        auto* tube = tubes.empty() ? nullptr : tubes.data() + (&v - voices.data()) * tubeSize;
+        const auto tubeSoft = 1.0f - std::exp (-twoPi * 3500.0f / rate);
         for (int i = 0; i < n; ++i)
         {
             const auto hiss = random();
@@ -755,6 +795,17 @@ private:
                 y += (k % 2 == 0 ? out : -out) * v.air[k];
                 v.air[k] += v.airStep[k];
             }
+            if (tube != nullptr)
+            {
+                // The tube rings with the air in it, the less the higher
+                const auto back = v.tubeAt - 1.0f; const auto whole = (int) back; const auto part = back - (float) whole;
+                const auto a = tube[(v.tubeNow - whole) & (tubeSize - 1)], b = tube[(v.tubeNow - whole - 1) & (tubeSize - 1)];
+                v.tubeLow += tubeSoft * (a + part * (b - a) - v.tubeLow);
+                const auto rung = y + ringsBy * v.tubeLow;
+                v.tubeNow = (v.tubeNow + 1) & (tubeSize - 1);
+                tube[v.tubeNow] = rung;
+                y = rung;
+            }
             if (isGrowling) y *= growls[i];
             if (v.tap > 1.0e-5f) { y += v.tap * hiss * 0.6f; v.tap *= 1.0f - 1.0f / (0.0022f * rate); }
             l[i] += y; r[i] += y;
@@ -767,6 +818,9 @@ private:
     Param *solo, *glide, *scoop, *end, *fallTime, *players, *apart, *loose, *spread, *human, *bendRange;
     std::array<Voice, 12> voices;
     juce::Array<int> stack;
+    std::vector<float> tubes; // the air in each voice's, of a woodwind
+    int tubeSize = 0;
+    float ringsBy = 0.0f;
     Tone tone;
     Kind kind {};
     std::array<float, 8> tunedFor {};
