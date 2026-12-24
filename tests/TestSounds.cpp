@@ -350,6 +350,31 @@ EK_TEST ("downloading instruments")
     PatchLibrary bare (place.getChildFile ("sounds"));
     check (! bare.instruments().contains ("Strings"), "without packs their sounds aren't listed");
     {
+        // Clicks up and down the list: opening and closing groups makes it longer and shorter, and may take away the very row that is clicked
+        PatchBrowser browser (bare);
+        browser.setSize (240, 490);
+        browser.onChoose = [&] (int e) { browser.setCurrent (e); };
+        auto* list = [&]() -> juce::ListBox* { for (auto* c : browser.getChildren()) if (auto* l = dynamic_cast<juce::ListBox*> (c)) return l; return nullptr; }();
+        check (list != nullptr, "there is a list of sounds");
+        int clicks = 0, gone = 0;
+        juce::Random dice (3);
+        for (int i = 0; list != nullptr && i < 600; ++i)
+        {
+            list->setVerticalPosition (dice.nextInt (4) == 0 ? 1.0 : dice.nextDouble());
+            const auto row = list->getRowContainingPosition (20, 5 + dice.nextInt (list->getHeight() - 10));
+            juce::Component::SafePointer<juce::Component> view (list->getComponentForRowNumber (row));
+            if (view == nullptr) continue;
+            const juce::Point<float> at (20.0f, 10.0f);
+            const juce::MouseEvent e (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0,
+                                      view, view, juce::Time::getCurrentTime(), at, juce::Time::getCurrentTime(), 1, false);
+            view->mouseDown (e);
+            if (view != nullptr) view->mouseUp (e);
+            ++clicks;
+            if (view == nullptr) ++gone;
+        }
+        check (clicks > 300 && gone > 0, "a click can take away the row it lands on: " + juce::String (gone) + " of " + juce::String (clicks));
+    }
+    {
         PatchBrowser browser (bare);
         browser.setSize (240, 490);
         int asked = 0; browser.onDownload = [&] { ++asked; };
