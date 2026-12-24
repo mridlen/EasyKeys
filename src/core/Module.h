@@ -16,6 +16,7 @@ struct Control
     juce::StringArray brief {}; // shorter names for the choices, in a menu that shows the whole ones when it opens
     juce::String onlyWhen {};   // dimmed unless this other choice...
     int is = 0;                 // ...is this one
+    bool isNot = false;         // or the other way round: dimmed while it is
 };
 
 struct Graph

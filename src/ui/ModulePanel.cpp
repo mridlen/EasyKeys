@@ -74,11 +74,7 @@ public:
         {
             auto& row = lines.emplace_back();
             for (const auto& c : line)
-                if (auto* p = m.findParam (c.param))
-                {
-                    row.push_back (makeControl (*p, c.label, accent, c.brief));
-                    addAndMakeVisible (*row.back());
-                }
+                if (auto control = make (m, c)) row.push_back (std::move (control));
         }
     }
 
@@ -185,7 +181,7 @@ private:
         addAndMakeVisible (*control);
         if (auto* other = m.findParam (k.onlyWhen))
         {
-            const auto dim = [other, is = k.is, c = control.get()] { c->setAlpha (other->choiceIndex() == is ? 1.0f : 0.4f); };
+            const auto dim = [other, is = k.is, isNot = k.isNot, c = control.get()] { c->setAlpha ((other->choiceIndex() == is) != isNot ? 1.0f : 0.4f); };
             dim();
             watchers.push_back (std::make_unique<ParamWatcher> (std::vector<Param*> { other }, dim));
         }

@@ -559,6 +559,37 @@ EK_TEST ("every panel control names a real parameter")
     }
 }
 
+EK_TEST ("controls that do nothing now are dimmed")
+{
+    auto comp = createCompressor();
+    ModulePanel panel (*comp);
+    panel.setSize (1000, 480);
+    const auto isDim = [&]
+    {
+        float alpha = -1.0f;
+        std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+        {
+            if (auto* p = dynamic_cast<ParamControl*> (&c); p != nullptr && &p->controlled() == &comp->param ("color"))
+                for (auto* x = &c; x != nullptr && x != &panel; x = x->getParentComponent()) alpha = (alpha < 0.0f ? 1.0f : alpha) * x->getAlpha();
+            for (auto* x : c.getChildren()) find (*x);
+        };
+        find (panel);
+        check (alpha >= 0.0f, "the panel has the control");
+        return alpha < 0.9f;
+    };
+    // The panel hears of a change by a message
+    const auto becomes = [&] (bool wanted)
+    {
+        for (int i = 0; i < 500 && isDim() != wanted; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+        return isDim() == wanted;
+    };
+    check (isDim(), "Color is dimmed while the compressor is clean");
+    comp->param ("character").set (1.0f);
+    check (becomes (false), "and lit when it has a character");
+    comp->param ("character").set (0.0f);
+    check (becomes (true), "and dimmed again");
+}
+
 EK_TEST ("rearranging and copying sounds")
 {
     // In the keysplit: only the order changes, and every part keeps its colour

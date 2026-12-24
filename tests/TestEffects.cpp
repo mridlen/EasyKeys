@@ -67,7 +67,7 @@ EK_TEST ("adding, swapping and removing effects")
 {
     const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
     Chain c, d;
-    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 22, "starts with the usual ones, and a limiter last");
+    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 23, "starts with the usual ones, and a limiter last");
     check (c.effectAt (5).enabled && ! c.effectAt (0).enabled && Chain (Chain::Source::audioInput).effectAt (5).enabled, "the limiter is on, for an input too");
     check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb limiter", "two drives");
     c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
@@ -450,7 +450,7 @@ EK_TEST ("vocoder in a song")
 
 EK_TEST ("effects")
 {
-for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotary", "tremolo", "delay", "reverb", "flanger", "crusher", "shifter", "harmonizer", "shimmer", "graindelay" })
+for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotary", "tremolo", "delay", "reverb", "flanger", "crusher", "shifter", "harmonizer", "shimmer", "graindelay", "color" })
 {
     Chain c; effectsOff (c);
     // The FM synth plays the same every time, so any difference is the effect's doing
@@ -585,6 +585,167 @@ EK_TEST ("compressor, wah, phaser and tremolo")
             return step;
         };
         const auto calm = play (false), busy = play (true);
+        std::cout << m->info.id << ": largest sample step steady " << calm << ", while turning everything " << busy << std::endl;
+        check (busy < 0.06f, m->info.id + " is click-free");
+    }
+}
+
+EK_TEST ("effects that color")
+{
+    constexpr int second = 48000;
+    const auto run = [] (Module& m, const std::function<float (int)>& wave, double seconds)
+    {
+        m.enabled = true;
+        m.prepare (48000, 64);
+        std::vector<float> out;
+        juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer none;
+        for (int k = 0; k < juce::roundToInt (seconds * 750); ++k)
+        {
+            for (int i = 0; i < 64; ++i) { const auto x = wave (k * 64 + i); b.setSample (0, i, x); b.setSample (1, i, x); }
+            m.process (b, none);
+            out.insert (out.end(), b.getReadPointer (0), b.getReadPointer (0) + 64);
+        }
+        return out;
+    };
+    const auto tone = [] (double hz, double size) { return [=] (int i) { return (float) (size * std::sin (juce::MathConstants<double>::twoPi * hz * i / 48000.0)); }; };
+    /** How loud one frequency is, over a second in which it goes round a whole number of times. */
+    const auto part = [] (const std::vector<float>& x, int from, double hz)
+    {
+        std::complex<double> sum;
+        for (int i = 0; i < second; ++i) sum += (double) x[(size_t) (from + i)] * std::polar (1.0, -juce::MathConstants<double>::twoPi * hz * i / 48000.0);
+        return 2.0 * std::abs (sum) / second;
+    };
+    const auto rms = [] (const std::vector<float>& x, int from, int to)
+    {
+        double s = 0;
+        for (int i = from; i < to; ++i) s += x[(size_t) i] * x[(size_t) i];
+        return std::sqrt (s / (to - from));
+    };
+    /** The even and odd overtones of a tone, against the tone itself. */
+    const auto overtones = [&] (Module& m, double hz, double size)
+    {
+        const auto x = run (m, tone (hz, size), 2.0);
+        const auto note = part (x, second, hz);
+        return std::pair (std::hypot (part (x, second, hz * 2), part (x, second, hz * 4)) / note, std::hypot (part (x, second, hz * 3), part (x, second, hz * 5)) / note);
+    };
+    const auto all = [] (std::pair<double, double> p) { return std::hypot (p.first, p.second); };
+    const auto isSame = [] (const std::vector<float>& x, const std::function<float (int)>& wave)
+    {
+        for (size_t i = 0; i < x.size(); ++i) if (std::abs (x[i] - wave ((int) i)) > 1.0e-6f) return false;
+        return true;
+    };
+
+    // The compressor's characters
+    auto comp = createCompressor();
+    {
+        auto older = comp->saveState();
+        for (auto* id : { "character", "color", "lowcut" })
+            for (auto* c : older->getChildIterator()) if (c->getStringAttribute ("id") == id) { older->removeChildElement (c, true); break; }
+        comp->apply ({ { "character", 3 }, { "color", 1 }, { "lowcut", 200 } });
+        comp->loadState (*older);
+        check (comp->param ("character").text() == "Clean" && comp->param ("lowcut").text() == "Off", "an older save stays clean, and hears the lows");
+        comp->apply ({ { "makeup", 0 }, { "color", 1 } });
+        check (isSame (run (*comp, tone (300, 0.01), 0.5), tone (300, 0.01)), "clean, it leaves what is under the threshold exactly as it was, whatever Color says");
+    }
+    for (int k = 0; k < comp->param ("character").spec.steps; ++k)
+    {
+        const auto with = [&, k] (float color, double size)
+        {
+            comp->apply ({ { "character", (float) k }, { "color", color }, { "threshold", -24 }, { "ratio", 3 }, { "makeup", 0 } });
+            return all (overtones (*comp, 1000, size));
+        };
+        const auto name = comp->param ("character").spec.toText ((float) k / (float) (comp->param ("character").spec.steps - 1));
+        const auto none = with (0.0f, 0.3), half = with (0.5f, 0.3), full = with (1.0f, 0.3);
+        const auto loud = juce::Decibels::gainToDecibels (rms (run (*comp, tone (1000, 0.5), 1.0), second / 2, second) / (0.5 * std::sqrt (0.5)));
+        std::cout << name << ": overtones " << 100 * none << " %, " << 100 * half << " %, " << 100 * full << " %, turns a loud tone down by " << -loud << " dB" << std::endl;
+        check (loud < -5.0 && loud > -16.0, name + " turns loud sounds down: " + juce::String (loud));
+        check (none < 0.002, name + " adds nothing without Color: " + juce::String (none, 5));
+        if (k == 0) check (full < 0.002, "and clean never does");
+        else        check (half > 0.0005 && half < 0.03 && full > 1.5 * half && full < 0.08, name + " colors a little: " + juce::String (half, 5) + " to " + juce::String (full, 5));
+    }
+    const auto turnedDown = [&] (float cut, double hz)
+    {
+        comp->apply ({ { "character", 1 }, { "color", 0 }, { "threshold", -30 }, { "ratio", 4 }, { "makeup", 0 }, { "lowcut", cut } });
+        return juce::Decibels::gainToDecibels (rms (run (*comp, tone (hz, 0.4), 1.0), second / 2, second) / (0.4 * std::sqrt (0.5)));
+    };
+    check (turnedDown (300, 50) > turnedDown (20, 50) + 8.0, "ignoring the lows, a deep note isn't turned down");
+    check (std::abs (turnedDown (300, 2000) - turnedDown (20, 2000)) < 0.5, "and a high one as before");
+    {
+        // After something long it lets go slowly, after something short quickly
+        const auto after = [&] (int length)
+        {
+            comp->apply ({ { "character", 1 }, { "color", 0 }, { "threshold", -30 }, { "ratio", 4 }, { "makeup", 0 }, { "attack", 1 }, { "release", 100 } });
+            const auto end = 2 * second;
+            const auto x = run (*comp, [&] (int i) { return tone (500, i >= end - length && i < end ? 0.5 : 0.005) (i); }, 3.0);
+            return rms (x, end + 19200, end + 24000) / (0.005 * std::sqrt (0.5));
+        };
+        const auto briefly = after (2400), lengthily = after (second * 3 / 2);
+        check (briefly > 0.85 && lengthily < 0.8 * briefly, "glue lets go by itself: " + juce::String (briefly) + " after a short peak, " + juce::String (lengthily) + " after a long one");
+    }
+
+    // The color by itself
+    auto color = createAnalogColor();
+    enum { tube, transformer, console, exciter };
+    const auto kind = [&] (int k, float amount) -> Module& { color->apply ({ { "kind", (float) k }, { "amount", amount } }); return *color; };
+    check (isSame (run (kind (tube, 0.0f), tone (300, 0.5), 0.5), tone (300, 0.5)), "with no amount, nothing changes");
+    color->apply ({ { "amount", 1 }, { "body", 6 }, { "mix", 0 } });
+    check (isSame (run (*color, tone (300, 0.5), 0.5), tone (300, 0.5)), "nor with no mix");
+    for (int k = 0; k < 4; ++k)
+    {
+        const auto hz = k == transformer ? 80.0 : k == exciter ? 5000.0 : 1000.0, size = k == exciter ? 0.05 : 0.3;
+        const auto some = all (overtones (kind (k, 0.4f), hz, size)), most = all (overtones (kind (k, 1.0f), hz, size));
+        std::cout << color->param ("kind").text() << ": overtones " << 100 * some << " %, all the way up " << 100 * most << " %" << std::endl;
+        check (some > 0.001 && some < 0.03, color->param ("kind").text() + " is subtle: " + juce::String (some, 5));
+        check (most > 2.0 * some && most < 0.25, "and more of it is more: " + juce::String (most, 5));
+        const auto change = juce::Decibels::gainToDecibels (rms (run (kind (k, 0.4f), tone (hz, size), 1.0), second / 2, second) / (size * std::sqrt (0.5)));
+        check (std::abs (change) < 0.5, "it is as loud as before: " + juce::String (change) + " dB");
+    }
+    const auto ofTube = overtones (kind (tube, 0.5f), 1000, 0.3), ofConsole = overtones (kind (console, 0.5f), 1000, 0.3);
+    check (ofTube.first > 2.0 * ofTube.second && ofConsole.second > 10.0 * ofConsole.first, "a tube adds the octaves, a console the odd overtones");
+    check (all (overtones (kind (transformer, 0.5f), 60, 0.3)) > 3.0 * all (overtones (kind (transformer, 0.5f), 2000, 0.3)), "a transformer is about the lows");
+    check (all (overtones (kind (exciter, 0.5f), 5000, 0.05)) > 10.0 * all (overtones (kind (exciter, 0.5f), 200, 0.05)), "and an exciter about the highs");
+
+    // Every preset is about as loud as the sound was: a chord that dies away, twice a second
+    const auto chord = [] (int i)
+    {
+        const auto t = (double) (i % 24000) / 48000.0;
+        double x = 0;
+        for (double hz : { 110.0, 220.0, 277.2, 329.6 }) for (int h = 1; h < 8; ++h) x += std::sin (juce::MathConstants<double>::twoPi * hz * h * t) / h;
+        return (float) (0.12 * x * std::exp (-5.0 * t) * juce::jmin (1.0, t * 500.0));
+    };
+    std::vector<float> plain;
+    for (int i = 0; i < 3 * second; ++i) plain.push_back (chord (i));
+    for (auto* m : { comp.get(), color.get() })
+    {
+        check (m->factoryPresets().size() >= 6, m->info.id + " has ready-made presets");
+        for (const auto& p : m->factoryPresets())
+        {
+            m->apply (p.settings);
+            const auto x = run (*m, chord, 3.0);
+            const auto change = juce::Decibels::gainToDecibels (rms (x, second, 3 * second) / rms (plain, second, 3 * second));
+            float peak = 0; for (auto v : x) peak = juce::jmax (peak, std::abs (v));
+            std::cout << p.name << ": " << change << " dB, peak " << peak << std::endl;
+            check (std::isfinite (change) && std::abs (change) < 1.5 && peak < 1.5f, p.name + " is about as loud as the sound was: " + juce::String (change) + " dB");
+        }
+
+        // Every control may be moved while playing, the kinds too
+        const auto steps = [&] (bool turning)
+        {
+            for (auto* p : m->params()) p->reset();
+            m->prepare (48000, 64);
+            juce::Random rnd (4);
+            juce::AudioBuffer<float> b (2, 64); juce::MidiBuffer none;
+            float before = 0, step = 0;
+            for (int k = 0; k < 3000; ++k)
+            {
+                for (int i = 0; i < 64; ++i) { const auto x = tone (150, 0.3) (k * 64 + i); b.setSample (0, i, x); b.setSample (1, i, x); }
+                if (turning && k % 60 == 0 && k > 0) for (auto* p : m->params()) if (p->spec.id != "makeup" && p->spec.id != "level" && p->spec.id != "body") p->set (rnd.nextFloat());
+                m->process (b, none);
+                for (int i = 0; i < 64; ++i) { if (k > 100) step = juce::jmax (step, std::abs (b.getSample (0, i) - before)); before = b.getSample (0, i); }
+            }
+            return step;
+        };
+        const auto calm = steps (false), busy = steps (true);
         std::cout << m->info.id << ": largest sample step steady " << calm << ", while turning everything " << busy << std::endl;
         check (busy < 0.06f, m->info.id + " is click-free");
     }

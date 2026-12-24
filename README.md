@@ -243,9 +243,14 @@ are effects go in the same row.
 - **Amplifier**: six amplifiers (clean, tweed, British, lead, bass and acoustic) with gain, tone controls, presence, a
   power stage that sags, and a gate; then a loudspeaker cabinet out of six, or none, and where the microphone stands. For
   the guitars and basses, and for anything else. Thirteen presets
+- **Analog Color**: a little warmth, weight or shine, as from good studio equipment, for finishing a sound rather than distorting
+  it. Tubes add the octaves, a transformer thickens the lows, a console rounds off the peaks, and an exciter wakes up the highs;
+  with body and air to tilt the tone, and a picture of the overtones it adds. Ten presets
 - **Bit Crusher**: fewer bits and fewer samples a second, as in old samplers and games
 - **Chorus**, with a depth, a width and an ensemble
-- **Compressor**
+- **Compressor**, clean or with some color of its own. *Character* chooses how it moves: clean, glue (lets go by itself, for
+  holding a sound together), smooth, tube (firmer the louder you play) or punch. *Color* is how much warmth it adds, more
+  the harder it works, and *Ignore lows* keeps deep notes from pulling everything else down. Ten presets
 - **Convolution Reverb**: it plays spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a
   spring), recordings that come with it, of a stone church, York Minster and the Hamilton Mausoleum (from OpenAIR, CC BY 4.0)
   and three of a desert canyon (from Canyon Soundings, CC0), or a recording of a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among your recordings and
