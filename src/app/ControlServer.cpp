@@ -5,6 +5,7 @@
 #if ! JUCE_WINDOWS
  #include <csignal>
  #include <fcntl.h>
+ #include <sys/socket.h>
  #include <sys/stat.h>
  #include <unistd.h>
 #endif
@@ -87,6 +88,18 @@ void ControlServer::stop()
     key = {};
 }
 
+/** On a Mac, writing to somebody who has hung up signals the whole program and not only the thread, so there the socket
+    itself has to be told not to. False if they are gone already. */
+static bool failsQuietly ([[maybe_unused]] const juce::StreamingSocket& s)
+{
+   #ifdef SO_NOSIGPIPE
+    const int on = 1;
+    return setsockopt (s.getRawSocketHandle(), SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof (on)) == 0;
+   #else
+    return true;
+   #endif
+}
+
 void ControlServer::run()
 {
    #if ! JUCE_WINDOWS
@@ -100,7 +113,7 @@ void ControlServer::run()
     {
         if (listener->waitUntilReady (true, 200) != 1) continue;
         const std::unique_ptr<juce::StreamingSocket> client (listener->waitForNextConnection());
-        if (client != nullptr) serve (*client);
+        if (client != nullptr && failsQuietly (*client)) serve (*client);
     }
 }
 
