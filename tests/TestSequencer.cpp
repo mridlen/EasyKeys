@@ -1,6 +1,7 @@
 // The sequencer that every sound has, and the two drum machines (src/effects/Sequencer.cpp, src/instruments/DrumsModule.cpp).
 
 #include "Tests.h"
+#include "core/Keyboards.h"
 #include "effects/Sequencer.h"
 #include "ui/SequencerGrid.h"
 
@@ -48,7 +49,7 @@ struct Jam
     bool runs = false, isPlayed = true;
 };
 constexpr int sixteenth = 6000, bar = 16 * sixteenth;
-bool near (int a, int b, int by = 2) { return std::abs (a - b) <= by; }
+bool isNear (int a, int b, int by = 2) { return std::abs (a - b) <= by; }
 
 const Sequencer::ReadyMade& patternCalled (const juce::String& name)
 {
@@ -69,9 +70,9 @@ EK_TEST ("sequencer: what it plays, and when")
     j.run (2 * bar - Jam::block);
     auto kicks = j.ons (36);
     check (kicks.size() == 8, "four in each bar: " + juce::String ((int) kicks.size()) + j.told());
-    for (size_t i = 0; i < kicks.size(); ++i) check (near (kicks[i].at, (int) i * 4 * sixteenth), "on the beat, to the sample: " + juce::String (kicks[i].at));
-    check (j.ons (48).size() == 2 && near (j.ons (48)[0].at, 6 * sixteenth) && j.ons (48)[0].velocity == 80, "as loud as it was drawn");
-    for (auto& h : j.heard) if (! h.on && h.note == 48 && h.at < bar) check (near (h.at, (int) (8.8 * sixteenth), 4), "three steps long, less what Length leaves: " + juce::String (h.at));
+    for (size_t i = 0; i < kicks.size(); ++i) check (isNear (kicks[i].at, (int) i * 4 * sixteenth), "on the beat, to the sample: " + juce::String (kicks[i].at));
+    check (j.ons (48).size() == 2 && isNear (j.ons (48)[0].at, 6 * sixteenth) && j.ons (48)[0].velocity == 80, "as loud as it was drawn");
+    for (auto& h : j.heard) if (! h.on && h.note == 48 && h.at < bar) check (isNear (h.at, (int) (8.8 * sixteenth), 4), "three steps long, less what Length leaves: " + juce::String (h.at));
     j.runs = false;
     j.run (Jam::block * 4);
     const auto count = j.heard.size();
@@ -89,7 +90,7 @@ EK_TEST ("sequencer: what it plays, and when")
     const auto notes = j.ons();
     check (notes.size() == 8, "eight eighths in a bar: " + juce::String ((int) notes.size()));
     for (size_t i = 0; i < notes.size(); ++i)
-        check (notes[i].note == 60 + (int) i % 3 && near (notes[i].at, (int) i * 12000 + (i % 2 == 1 ? 3000 : 0)), "three steps go round over the bar, every second one late: " + juce::String (notes[i].at));
+        check (notes[i].note == 60 + (int) i % 3 && isNear (notes[i].at, (int) i * 12000 + (i % 2 == 1 ? 3000 : 0)), "three steps go round over the bar, every second one late: " + juce::String (notes[i].at));
 
     // Accents, chance, and slides
     j.s.param ("rate").reset(); j.s.param ("swing").reset();
@@ -128,7 +129,7 @@ EK_TEST ("sequencer: what it plays, and when")
     j.run (sixteenth);
     j.isPlayed = true;
     j.run (bar / 2);
-    check (j.ons (62).size() == 1 && near (j.ons (62)[0].at, 8 * sixteenth), "and back at its place in the bar" + j.told());
+    check (j.ons (62).size() == 1 && isNear (j.ons (62)[0].at, 8 * sixteenth), "and back at its place in the bar" + j.told());
 }
 
 EK_TEST ("sequencer: patterns, and playing along")
@@ -140,7 +141,7 @@ EK_TEST ("sequencer: patterns, and playing along")
     j.run (bar / 2);
     j.s.choosePattern (1);
     j.run (bar);
-    check (j.ons (40).back().at < bar && near (j.ons (41).front().at, bar), "another pattern waits for the bar" + j.told());
+    check (j.ons (40).back().at < bar && isNear (j.ons (41).front().at, bar), "another pattern waits for the bar" + j.told());
     j.s.param ("change").set (1.0f); // at once
     j.s.choosePattern (2);
     j.run (sixteenth * 3);
@@ -155,7 +156,7 @@ EK_TEST ("sequencer: patterns, and playing along")
     check (! j.s.isBusy(), "during which the sound may sleep");
     j.s.choosePattern (0);
     j.run (bar);
-    check (! j.ons().empty() && near (j.ons().front().at, 3 * bar), "and the next one comes in at a bar all the same" + j.told());
+    check (! j.ons().empty() && isNear (j.ons().front().at, 3 * bar), "and the next one comes in at a bar all the same" + j.told());
 
     // The player's keys and the pattern's don't cut each other short
     Jam k;
@@ -164,13 +165,13 @@ EK_TEST ("sequencer: patterns, and playing along")
     k.run (bar - Jam::block, { { sixteenth, M::noteOn (1, 60, 0.5f) }, { 5 * sixteenth, M::noteOff (1, 60) } });
     const std::vector<int> times { 0, 6000, 6000, 24000, 24000, 34800 };
     auto isRight = k.heard.size() == times.size();
-    for (size_t i = 0; isRight && i < times.size(); ++i) isRight = near (k.heard[i].at, times[i]) && k.heard[i].on == (i % 2 == 0);
+    for (size_t i = 0; isRight && i < times.size(); ++i) isRight = isNear (k.heard[i].at, times[i]) && k.heard[i].on == (i % 2 == 0);
     check (isRight, "the same key, by hand and by itself:" + k.told());
     k.start();
     k.run (bar - Jam::block, { { 1000, M::controllerEvent (1, 64, 127) }, { 2000, M::noteOn (1, 72, 0.5f) }, { 3000, M::noteOff (1, 72) }, { 40000, M::controllerEvent (1, 64, 0) } });
     int end60 = 0, end72 = 0;
     for (auto& h : k.heard) if (! h.on) { if (h.note == 60 && end60 == 0) end60 = h.at; if (h.note == 72) end72 = h.at; }
-    check (k.pedals == 0 && near (end60, 10800, 4) && near (end72, 40000), "the pedal holds the player's notes and not the pattern's" + k.told());
+    check (k.pedals == 0 && isNear (end60, 10800, 4) && isNear (end72, 40000), "the pedal holds the player's notes and not the pattern's" + k.told());
     k.runs = false; k.run (Jam::block); k.pedals = 0;
     k.run (4 * Jam::block, { { 0, M::controllerEvent (1, 64, 127) }, { 600, M::controllerEvent (1, 64, 0) } });
     check (k.pedals == 2, "and goes to the instrument while nothing plays");
@@ -183,7 +184,7 @@ EK_TEST ("sequencer: patterns, and playing along")
     const auto first = r.s.noteAt (0, 1, 50), second = r.s.noteAt (0, 4, 55);
     check (first && first->length == 2 && first->velocity == 89, "a note goes to the nearest step, as loud and long as it was played: " + (first ? juce::String (first->length) + " " + juce::String (first->velocity) : juce::String ("none")));
     check (second && second->length == 1, "and one that is a little late to the step before it");
-    check (r.ons (50).size() == 2 && near (r.ons (50)[1].at, bar + sixteenth), "it isn't heard twice at first, and comes round" + r.told());
+    check (r.ons (50).size() == 2 && isNear (r.ons (50)[1].at, bar + sixteenth), "it isn't heard twice at first, and comes round" + r.told());
     r.s.recording = false;
     r.run (sixteenth, { { 100, M::noteOn (1, 70, 0.5f) }, { 200, M::noteOff (1, 70) } });
     for (int i = 0; i < 16; ++i) check (! r.s.noteAt (0, i, 70), "nothing is written unless it is recording");
@@ -192,7 +193,7 @@ EK_TEST ("sequencer: patterns, and playing along")
     Jam a;
     a.s.audition (64, 90);
     a.run (24000);
-    check (a.heard.size() == 2 && a.heard[0].at == 0 && near (a.heard[1].at, 14400), "a note that is drawn is heard for a moment:" + a.told());
+    check (a.heard.size() == 2 && a.heard[0].at == 0 && isNear (a.heard[1].at, 14400), "a note that is drawn is heard for a moment:" + a.told());
 
     // Drawn, cleared and copied while it plays
     Jam w;
@@ -326,6 +327,62 @@ EK_TEST ("sequencer in a song")
     for (auto* p : song.current().keysplit.parts()) if (! p->sound().sequencer()->isEmpty (0) && p != &part) ++withPattern;
     check (withPattern == 1, "of which one has the pattern: " + juce::String (withPattern));
 
+    // Transposed, the grid stays as it is and what sounds moves; a drum machine's never does
+    {
+        Jam j;
+        j.s.setNote (0, 0, { 40 });
+        j.s.transposeBy (12); j.s.transposeBy (-5);
+        check (j.s.transposed() == 7, "transposing adds up");
+        j.start(); j.run (sixteenth);
+        check (j.ons (47).size() == 1 && j.ons().size() == 1 && j.s.noteAt (0, 0, 40), "it sounds seven higher:" + j.told());
+        j.s.transposeBy (1); j.run (sixteenth);
+        check (j.isSilent(), "a note that was sounding ends as it began:" + j.told());
+        j.s.transposeBy (100);
+        check (j.s.transposed() == 24, "two octaves at most");
+        library.load (library.defaultSound ("Punch Drums"), part.sound());
+        check (s.forDrums && ! t.forDrums, "a sequencer knows whether it plays drums");
+        s.transposeBy (3);
+        check (s.transposed() == 0, "whose keys aren't notes");
+        s.param ("transpose").reset();
+    }
+
+    // Without a keyboard, only the sequencer plays it
+    {
+        Song alone;
+        auto& p = *alone.current().keysplit.parts().front();
+        library.load (library.defaultSound (PatchLibrary::ladderName), p.sound());
+        for (int i = 0; i < p.chain.numEffects(); ++i) p.chain.effectAt (i).enabled = false;
+        alone.prepare (48000, 256);
+        const auto hear = [&] (std::vector<std::pair<M, int>> events, double seconds)
+        {
+            juce::MidiBuffer m;
+            for (auto& [e, from] : events) keyboards::add (m, e, from, 0);
+            auto peak = 0.0f;
+            for (int i = 0; i < (int) (seconds * 48000 / 256); ++i) { alone.render (b, m); m.clear(); peak = i > (int) (seconds * 24000 / 256) ? juce::jmax (peak, b.getMagnitude (0, 256)) : 0.0f; }
+            return peak;
+        };
+        check (hear ({ { M::noteOn (1, 48, 0.9f), 1 }, { M::controllerEvent (1, 64, 127), 1 } }, 0.5) > 0.01f, "it plays from the keyboard");
+        p.param ("noKeyboard").set (1.0f);
+        hear ({ { M::noteOff (1, 48), 1 } }, 6.0);
+        check (hear ({}, 1.0) < 1.0e-4f, "until it has none, which ends what was held, by the pedal too");
+        for (int from : { 0, 1, 2 }) check (hear ({ { M::noteOn (1, 50, 0.9f), from } }, 0.5) < 1.0e-4f && hear ({ { M::noteOff (1, 50), from } }, 0.1) < 1.0e-4f, "nothing that is played reaches it, from " + juce::String (from));
+        auto& q = *p.sound().sequencer();
+        q.setNote (0, 0, { 40, 110, 16 }); q.enabled = true;
+        alone.startClock();
+        check (hear ({}, 1.0) > 0.01f, "its sequencer does");
+        alone.stopClock(); hear ({}, 6.0);
+        q.recording = true;
+        check (hear ({ { M::noteOn (1, 50, 0.9f), 1 } }, 0.5) > 0.01f, "while it records, it hears what is to be recorded");
+        q.recording = false;
+        hear ({ { M::noteOff (1, 50), 1 } }, 6.0);
+        check (hear ({}, 0.5) < 1.0e-4f, "and a key let go after that ends");
+        check (alone.current().keysplit.deepestLayer() == 0, "it is on no key");
+        const auto saved = alone.saveState();
+        Song again;
+        check (again.loadState (*saved) && again.current().keysplit.parts().front()->isDeaf(), "a song keeps it");
+        check (! Part().isDeaf() && Part().keyboard() == 0, "a new sound plays from any keyboard");
+    }
+
     // Recording clicks, whether the click is on or not
     Song quiet;
     quiet.prepare (48000, 256);
@@ -386,6 +443,24 @@ EK_TEST ("sequencer on screen")
     check (s.noteAt (0, 4, 52) && s.noteAt (0, 4, 52)->length == 4, "a note is drawn as long as it is dragged");
     tap (grid->middleOf (6, 52));
     check (s.isEmpty (0), "and goes when it is tapped anywhere");
+
+    grid->transposeButton (true).onClick(); grid->transposeButton (true).onClick(); grid->transposeButton (false).onClick();
+    check (s.transposed() == 1 && grid->transposeButton (true).isVisible(), "the panel transposes");
+    s.param ("transpose").reset();
+
+    // Another sound beside one without a keyboard is there to be played
+    {
+        auto& first = view.selectedPart();
+        first.param ("noKeyboard").set (1.0f);
+        view.showSplit (true);
+        auto* added = view.addPart (PartTabs::NewPart::right);
+        check (added != nullptr && ! added->isDeaf() && added->lowKey() == 0 && added->highKey() == 127 && first.isDeaf(), "a sound added next to it has all the keys");
+        if (added != nullptr) song.current().keysplit.removePart (*added);
+        first.param ("noKeyboard").set (0.0f);
+        view.showSplit (false);
+        view.select (first); view.show (s);
+        grid = find (view);
+    }
 
     // Play in the panel starts the song, as only the main window can
     s.enabled = true;

@@ -14,7 +14,7 @@ SequencerGrid::SequencerGrid (Sequencer& s, juce::Colour c) : seq (s), accent (c
 {
     up.setButtonText (juce::String::charToString ((juce::juce_wchar) 0x25b2));
     down.setButtonText (juce::String::charToString ((juce::juce_wchar) 0x25bc));
-    for (auto* b : { &play, &record, &menu, &fewer, &more, &up, &down }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (*b); }
+    for (auto* b : { &play, &record, &menu, &fewer, &more, &lowerKey, &key, &higherKey, &up, &down }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (*b); }
     play.setTooltip ("Starts and stops every sequencer of the song");
     play.onClick = [this]
     {
@@ -36,7 +36,22 @@ SequencerGrid::SequencerGrid (Sequencer& s, juce::Colour c) : seq (s), accent (c
     fewer.setTitle ("Fewer steps"); more.setTitle ("More steps");
     fewer.onClick = [this] { seq.setPatternLength (shown(), seq.patternLength (shown()) - 1); showPage (page()); };
     more.onClick = [this] { seq.setPatternLength (shown(), seq.patternLength (shown()) + 1); showPage ((seq.patternLength (shown()) - 1) / perPage); };
-    for (auto* b : { &fewer, &more, &up, &down }) b->setRepeatSpeed (400, 80);
+    for (auto* b : { &fewer, &more, &lowerKey, &higherKey, &up, &down }) b->setRepeatSpeed (400, 80);
+    lowerKey.setTitle ("Transpose down"); higherKey.setTitle ("Transpose up");
+    lowerKey.onClick = [this] { seq.transposeBy (-1); };
+    higherKey.onClick = [this] { seq.transposeBy (1); };
+    key.setTooltip ("Plays all four patterns higher or lower, in semitones, without changing them. A tap here moves them by octaves");
+    key.onClick = [this]
+    {
+        juce::PopupMenu m;
+        m.addItem (1, "An octave up", seq.transposed() <= 12);
+        m.addItem (2, "An octave down", seq.transposed() >= -12);
+        m.addItem (3, "As it was drawn", seq.transposed() != 0);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (key), [safe = SafePointer (this)] (int r)
+        {
+            if (safe != nullptr && r > 0) safe->seq.transposeBy (r == 1 ? 12 : r == 2 ? -12 : -safe->seq.transposed());
+        });
+    };
     up.setTitle ("Higher notes"); down.setTitle ("Lower notes");
     up.onClick = [this] { scrollTo (lowest + 12); };
     down.onClick = [this] { scrollTo (lowest - 12); };
@@ -66,6 +81,7 @@ void SequencerGrid::learnRows()
     if (now != rowNotes) { rowNotes = std::move (now); repaint(); }
     up.setVisible (! isDrums);
     down.setVisible (! isDrums);
+    for (auto* b : { &lowerKey, &key, &higherKey }) b->setVisible (! isDrums);
 }
 
 void SequencerGrid::scrollTo (int note) { lowest = note; learnRows(); }
@@ -79,6 +95,8 @@ void SequencerGrid::showPage (int p)
 void SequencerGrid::timerCallback()
 {
     learnRows();
+    const auto by = seq.transposed();
+    key.setButtonText ("Transpose " + juce::String (by > 0 ? "+" : "") + juce::String (by));
     const auto runs = seq.isRunning(), records = seq.recording.load(), on = seq.enabled.load();
     if (! runs && lastRuns) { seq.recording = false; }
     if (runs != lastRuns || records != lastRecords || on != lastOn)
@@ -118,16 +136,24 @@ void SequencerGrid::layOut()
     record.setBounds (b.removeFromLeft (76));
     b.removeFromLeft (4 * 44 + 24); // the patterns
     menu.setBounds (b.removeFromLeft (104));
-    more.setBounds (b.removeFromRight (34));
-    b.removeFromRight (76); // the count of steps
-    fewer.setBounds (b.removeFromRight (34));
+    more.setBounds (b.removeFromRight (28));
+    b.removeFromRight (64); // the count of steps
+    fewer.setBounds (b.removeFromRight (28));
+    b.removeFromRight (8);
+    higherKey.setBounds (b.removeFromRight (28));
+    key.setBounds (b.removeFromRight (98).reduced (2, 0));
+    lowerKey.setBounds (b.removeFromRight (28));
     up.setBounds (labels.getX(), grid.getY(), 26, 26);
     down.setBounds (labels.getX(), grid.getBottom() - 26, 26, 26);
     learnRows();
 }
 
 juce::Rectangle<int> SequencerGrid::patternTab (int i) const { return { record.getRight() + 14 + i * 44, bar.getY(), 40, bar.getHeight() }; }
-juce::Rectangle<int> SequencerGrid::pageTab (int i) const    { return { menu.getRight() + 14 + i * 58, bar.getY() + 2, 54, bar.getHeight() - 4 }; }
+juce::Rectangle<int> SequencerGrid::pageTab (int i) const    
+{
+    const auto from = menu.getRight() + 8, w = juce::jmin (58, (lowerKey.getX() - 4 - from) / (Sequencer::maxSteps / perPage));
+    return { from + i * w, bar.getY() + 2, w - 4, bar.getHeight() - 4 };
+}
 juce::Rectangle<int> SequencerGrid::laneTab (int i) const    { return labels.withY (laneArea.getY()).withHeight (laneHeight / 2).translated (0, i * laneHeight / 2); }
 
 int SequencerGrid::stepAt (int x, bool clamped) const

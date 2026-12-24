@@ -182,7 +182,7 @@ PartTabs::PartTabs (Song& k) : song (k), row (std::make_unique<Row> (*this))
     add.onClick = [this]
     {
         constexpr int linkItem = 50, unlinkItem = 51;
-        const auto canSplit = selected != nullptr && selected->lowKey() < selected->highKey();
+        const auto canSplit = selected != nullptr && ! selected->isDeaf() && selected->lowKey() < selected->highKey();
         juce::PopupMenu m;
         m.addItem (1, "Layer on the same keys");
         m.addItem (2, "Split, new sound on the left", canSplit);
@@ -190,7 +190,7 @@ PartTabs::PartTabs (Song& k) : song (k), row (std::make_unique<Row> (*this))
         m.addItem (linkItem, "Add another range for this sound, on the right", canSplit);
         if (selected != nullptr && selected->isLinked()) m.addItem (unlinkItem, "Make this range a sound of its own");
         // Copies of the selected sound, to be swapped for others one by one
-        const auto keys = selected == nullptr ? 0 : selected->highKey() - selected->lowKey() + 1;
+        const auto keys = selected == nullptr ? 0 : selected->isDeaf() ? 1 : selected->highKey() - selected->lowKey() + 1;
         const auto most = 1 + juce::jmin (song.room(), Keysplit::maxParts - (int) song.current().keysplit.parts().size());
         juce::PopupMenu zones;
         for (int n : { 2, 3, 4, 6, 8, 12, 16, 24, 32 }) zones.addItem (100 + n, juce::String (n) + " zones", n <= keys && n <= most);

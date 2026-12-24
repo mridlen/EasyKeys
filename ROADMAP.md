@@ -77,7 +77,7 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 - **Jam box** (asked 2026-12-24; it replaces the earlier "no drum machine", but EasyKeys is still not a DAW, so patterns aren't arranged
   into songs): a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
-  patterns; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
+  patterns, that can be transposed; sounds that no keyboard plays, only their sequencer; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
   sixteen kits each. And a stronger Analog Color, which could hardly be heard.
 
 ## Ideas mentioned, not scheduled

@@ -59,7 +59,7 @@ public:
         : part (p), mixer (m), colour (c), fader (p.param ("level"), c), pan (p.param ("pan"), "Pan", c),
           mute (p.param ("mute"), "Mute", theme::danger), solo (p.param ("solo"), "Solo", c),
           patterns (*p.sound().sequencer(), c),
-          watcher ({ &p.param ("low"), &p.param ("high") }, [this] { repaint(); })
+          watcher ({ &p.param ("low"), &p.param ("high"), &p.param ("noKeyboard") }, [this] { repaint(); })
     {
         for (auto* x : std::initializer_list<juce::Component*> { &fader, &pan, &mute, &solo, &patterns, &edit, &remove }) addAndMakeVisible (x);
         for (auto* x : std::initializer_list<juce::Component*> { &fader, &pan }) x->setViewportIgnoreDragFlag (true); // a finger on these moves them, not the page
@@ -92,7 +92,7 @@ public:
         g.setColour (theme::dim);
         g.setFont (theme::label (14.0f));
         const auto low = part.param ("low").text(), high = part.param ("high").text();
-        g.drawText (part.lowKey() == 0 && part.highKey() == 127 ? "All keys" : low == high ? low : low + " to " + high,
+        g.drawText (part.isDeaf() ? "No keyboard" : part.lowKey() == 0 && part.highKey() == 127 ? "All keys" : low == high ? low : low + " to " + high,
                     10, 33, getWidth() - 16, 18, juce::Justification::centredLeft);
     }
 
@@ -181,7 +181,7 @@ void PartMixer::timerCallback()
     const Strip* first = nullptr;
     for (auto& s : strips)
     {
-        if (! s->part.covers (note)) continue;
+        if (s->part.isDeaf() || ! s->part.covers (note)) continue;
         if (view.getViewArea().contains (s->getBounds())) return;
         if (first == nullptr) first = s.get();
     }

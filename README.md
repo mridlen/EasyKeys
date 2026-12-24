@@ -334,6 +334,10 @@ third stay in step.
   learn the pattern, *Play* and each sequencer can be on your keyboard's buttons
 - Thirty ready-made patterns under *Patterns...*: beats from house to bossa, each with a second one, one with less and a
   fill, and bass lines, chords and arpeggios
+- *Transpose* above the grid plays the patterns higher or lower, by semitones or octaves, without changing them. It is apart from
+  the octave and semitones of the keysplit, which are for what you play, so that you can play over a sequence in another octave
+- A sound can be left to its sequencer: *From > Keyboard > No keyboard* on the keysplit page. Nothing you play sounds it, except
+  while its sequencer records
 - Steps from quarters to thirty-seconds and triplets, with swing, note length and transposing. It follows the song's tempo, a MIDI
   clock, the backing track or the DAW. It is saved with the sound, and stays while you try other sounds with it
 
@@ -342,7 +346,7 @@ third stay in step.
 - Opens every connected MIDI keyboard by itself, including ones plugged in later, and numbers them: Keyboard 1, 2 and
   so on, in the order it first sees them. Click their names at the top left (or *Audio*) for the list, and *Set by
   playing* to number them by pressing a key on each in turn. Each part of a keysplit plays from any keyboard or from
-  one (*From* on the keysplit page), and from any MIDI channel or one: a keyboard each for an organ's manuals and a
+  one (*From* on the keysplit page), or from none at all, and from any MIDI channel or one: a keyboard each for an organ's manuals and a
   pedalboard, or a sound on a keyboard of its own. With several keyboards the keysplit page shows them one at a time
   (*All keyboards*, *1*, *2*...), and a sound added or split there plays from that keyboard. A song names the
   numbers, not the keyboards, so it plays the same with other keyboards; the screen, and a DAW, play every part by

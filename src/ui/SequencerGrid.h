@@ -31,6 +31,7 @@ public:
     juce::Point<int> middleOf (int step, int note) const;
     juce::Rectangle<int> patternTab (int i) const;
     void showMenu();
+    juce::TextButton& transposeButton (bool isUp) { return isUp ? higherKey : lowerKey; } // for tests
 
 private:
     void timerCallback() override;
@@ -49,7 +50,7 @@ private:
 
     Sequencer& seq;
     juce::Colour accent;
-    juce::TextButton play { "Play" }, record { "Record" }, menu { "Patterns..." }, fewer { "-" }, more { "+" }, up, down;
+    juce::TextButton play { "Play" }, record { "Record" }, menu { "Patterns..." }, fewer { "-" }, more { "+" }, lowerKey { "-" }, higherKey { "+" }, key, up, down;
     std::vector<int> rowNotes; // lowest first
     bool isDrums = false;
     int lowest = 48, focus = -1, firstStep = 0;

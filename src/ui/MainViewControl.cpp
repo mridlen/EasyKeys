@@ -230,6 +230,7 @@ juce::var MainView::control (const juce::var& r)
             o2->setProperty ("highKey", p->highKey());
             o2->setProperty ("keyboard", p->keyboard());
             o2->setProperty ("channel", p->channel());
+            o2->setProperty ("noKeyboard", p->isDeaf());
             o2->setProperty ("edited", p->isEdited());
             juce::Array<juce::var> links;
             for (auto* q : keysplit().linkedTo (*p)) links.add ((int) (std::find (parts.begin(), parts.end(), q) - parts.begin()) + 1);

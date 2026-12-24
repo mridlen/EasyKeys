@@ -50,6 +50,8 @@ public:
         channel, or one. The screen and the DAW play every part that listens to their channel. */
     int keyboard() const noexcept { return fromKeyboard->choiceIndex(); } // 0 for any
     int channel() const noexcept  { return fromChannel->choiceIndex(); }  // 0 for any
+    /** Nothing that is played reaches it: it is left to its sequencer, except while that records. */
+    bool isDeaf() const noexcept { return noKeyboard->isOn(); }
     bool hears (int fromKeyboard, const juce::MidiMessage&) const noexcept;
     /** Accepts the two ends in either order. */
     void setRange (int a, int b);
@@ -99,14 +101,14 @@ private:
     juce::uint64 seen = 0;
     int quietFor = 0;
 
-    Param *low, *high, *octave, *semitones, *level, *pan, *mute, *solo, *pedal, *fromKeyboard, *fromChannel;
+    Param *low, *high, *octave, *semitones, *level, *pan, *mute, *solo, *pedal, *fromKeyboard, *fromChannel, *noKeyboard;
 
     // For each key that is down, the note it started, so that the same note is ended even
     // if the range or the transposition has been changed in between. -1 when up.
     std::array<std::array<juce::int8, 128>, 16> sounding;
     std::array<std::array<juce::int8, 128>, 16> soundingFrom; // the keyboard it was struck on, 0 for none in particular
     int numHeld = 0;
-    bool pedalWasOn = true;
+    bool pedalWasOn = true, wasDeaf = false;
 
     juce::AudioBuffer<float> buffer;
     juce::MidiBuffer routed;

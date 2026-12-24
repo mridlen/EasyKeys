@@ -401,7 +401,7 @@ void MainView::showName()
 void MainView::dividePart (int pieces)
 {
     const auto k = splitView.shownKeyboard();
-    if (k > 0 && part->keyboard() != k) return; // not one on show
+    if (part->isDeaf() || (k > 0 && part->keyboard() != k)) return; // not one on show
     if (pieces - 1 > song.room() || ! keysplit().divide (*part, pieces)) return;
     partsChanged (*part);
     showSplit (true);
@@ -410,7 +410,7 @@ void MainView::dividePart (int pieces)
 void MainView::linkPart()
 {
     const auto k = splitView.shownKeyboard();
-    if (song.room() < 1 || (k > 0 && part->keyboard() != k)) return;
+    if (song.room() < 1 || part->isDeaf() || (k > 0 && part->keyboard() != k)) return;
     auto* p = keysplit().addLinked (*part);
     if (p == nullptr) return;
     partsChanged (*p);
@@ -425,8 +425,8 @@ Part* MainView::addPart (PartTabs::NewPart where)
     const auto copiesSound = where == PartTabs::NewPart::layer;
     // It plays from the keyboard on show, or else from where the one it came from does
     const auto shownKeyboard = splitView.shownKeyboard();
-    const auto oldIsShown = shownKeyboard == 0 || old->keyboard() == shownKeyboard;
-    if (! oldIsShown) where = PartTabs::NewPart::layer; // another keyboard's isn't cut in two
+    const auto oldIsShown = ! old->isDeaf() && (shownKeyboard == 0 || old->keyboard() == shownKeyboard);
+    if (! oldIsShown) where = PartTabs::NewPart::layer; // another keyboard's isn't cut in two, nor is that of a sound without one
     auto* p = where == PartTabs::NewPart::layer ? keysplit().addPart()
                                                 : keysplit().split (*old, where == PartTabs::NewPart::left);
     if (p == nullptr) return nullptr;
@@ -449,6 +449,7 @@ Part* MainView::addPart (PartTabs::NewPart where)
     if (where == PartTabs::NewPart::layer && oldIsShown) p->setRange (old->lowKey(), old->highKey());
     else if (where == PartTabs::NewPart::layer)          p->setRange (0, 127);
     for (auto* id : { "keyboard", "channel" }) p->param (id).set (old->param (id).get());
+    p->param ("noKeyboard").set (0.0f); // a new sound is to be played, over one that plays by itself too
     if (shownKeyboard > 0) p->param ("keyboard").set ((float) shownKeyboard / (float) keyboards::count);
 
     partsChanged (*p);

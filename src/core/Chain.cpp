@@ -212,7 +212,7 @@ Module* Chain::instrumentWithId (const juce::String& id) const
 void Chain::use (Module& m)
 {
     for (size_t i = 0; i < instruments.size(); ++i)
-        if (instruments[i].get() == &m) current = (int) i;
+        if (instruments[i].get() == &m) { current = (int) i; if (seq != nullptr) seq->forDrums = ! m.drumKeys().empty(); }
     if (instruments.size() < 2) return; // an audio input
     if (&m == &plugin()) plugin().wake(); else plugin().suspend();
     m.chosen(); // what is big is made only when it is played, such as the pipe organ

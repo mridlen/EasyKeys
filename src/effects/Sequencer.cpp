@@ -340,7 +340,7 @@ void Sequencer::record (int note, int velocity, double beat)
     if (stepTime (k + 1) - beat < beat - stepTime (k)) ++k;
     const auto length = (juce::int64) patternLength (playing);
     const auto index = (int) (((k - origin) % length + length) % length);
-    const auto written = note - juce::roundToInt (transpose->natural()); // so that it comes back as it was played
+    const auto written = note - transposed(); // so that it comes back as it was played
     if (setNote (playing, index, { written, velocity })) takes[(size_t) note] = { juce::jmax ((juce::int64) 0, k), index, playing, written };
     if (k > lastStep) skip[(size_t) note] = k; // it has just been heard, a little early
 }
@@ -423,7 +423,7 @@ void Sequencer::playStep (juce::int64 k, int at)
     shownStep.store (index, std::memory_order_relaxed);
     shownPattern.store (playing, std::memory_order_relaxed);
 
-    const auto up = juce::roundToInt (transpose->natural());
+    const auto up = transposed();
     const auto marked = flags (playing, index);
     for (int i = 0; i < notesAtOnce; ++i)
     {
@@ -478,7 +478,7 @@ void Sequencer::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
     wasPlaying = isOn;
 
     if (heard != 0)
-        strike (juce::jlimit (0, 127, (heard >> 8 & 0x7f) + juce::roundToInt (transpose->natural())), heard & 0x7f, beatNow + 0.3 * sr * beatsPerSample, false, 0); // for 0.3 s
+        strike (juce::jlimit (0, 127, (heard >> 8 & 0x7f) + transposed()), heard & 0x7f, beatNow + 0.3 * sr * beatsPerSample, false, 0); // for 0.3 s
 
     auto kMin = (juce::int64) std::floor (beatNow / len);
     while (stepTime (kMin) >= beatNow - 1.0e-9) --kMin;

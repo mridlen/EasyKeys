@@ -851,7 +851,9 @@ int main (int argc, char** argv)
                 view.loadSound (library.defaultSound (PatchLibrary::ladderName));
                 for (const auto& r : Sequencer::readyMade()) if (juce::String (r.name) == "Funk Bass") seq.useAll (r);
                 seq.setNote (0, 8, { 43, 60, 3, 50 });
-                view.show (seq); save ("sequencer-notes");
+                seq.setPatternLength (0, 64); seq.transposeBy (-12); view.show (seq); save ("sequencer-notes");
+                view.selectedPart().param ("noKeyboard").set (1.0f); view.showSplit (true); juce::MessageManager::getInstance()->runDispatchLoopUntil (300); save ("split-none"); view.showScreen (MainView::Screen::parts); save ("parts-none");
+                view.showSplit (false); view.selectedPart().param ("noKeyboard").set (0.0f);
                 seq.empty();
             }
             MidiClock clock; clock.follows = true;
