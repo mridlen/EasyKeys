@@ -12,17 +12,9 @@ How work goes in:
 
 ## Next
 
-### A full review of the tests: is there bloat, and is each one useful and practical?
-Asked 2026-12-23. PR #14 went through the tests for flakiness only; this one asks whether each test earns its place. Read
-all of `tests/` (about 12,000 lines) and, for every section, ask:
-- **Useful**: which real fault would it catch? Is it one that a player would notice, or that has happened before?
-- **Bloat**: is the same thing checked elsewhere, does it only repeat what the code says, or is it far longer than what it
-  proves? Can sections that differ only in the instrument share one?
-- **Practical**: how long does it take (in the release, ASAN and TSAN runs), does it break when a sound is changed on
-  purpose, and does its message say what went wrong?
-
-The list is in [docs/test-review.md](docs/test-review.md), with times, verdicts and gaps, and waits for the user's answer. Nothing
-is removed until the user has agreed to the list. The full ASAN and TSAN checks stay as they are.
+### What the tests don't cover yet
+From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
+saved (disk full, folder not writable), and a song file from a newer EasyKeys.
 
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
@@ -92,6 +84,8 @@ sound file before touching it.
   and up to eight players for each. A capo for the Modelled Guitar; ornaments of sixteen steps; the 16-Bit Console's tremolo on any one
   operator, and as fast as it says (with one key it was six times too slow); waves of the player's own in the Binaural Poly; and
   the Talking Synth tells *I have read* from *I read*.
+  Every test reviewed: each ready-made sound is played once, not two or three times, the instruments share one set of checks, and a synth that
+  becomes much heavier is noticed.
 - **PR #29**: eight new instruments, each with its ready-made sounds: the Modelled Mallets (52) and the Modelled Electric Piano (32),
   measured on real ones; the String Machine (31); Phase Distortion, in the style of the Casio CZ, with import of its presets (tried on 128 sounds of two real cartridges)
   (100); the Granular Synth (100); the Spectral Synth, in the ballpark of Absynth (102); the Hybrid Poly, in the style of the

@@ -1,7 +1,23 @@
 # Review of the tests
 
-A proposal. **Nothing has been removed or merged yet**, and nothing will be until the list is agreed. The full memory (ASAN)
-and thread (TSAN) checks stay as they are.
+**Agreed and done on 2026-12-23**, all eight proposals. The full memory (ASAN) and thread (TSAN) checks stay as they are.
+
+## What came of it
+
+- Sections add up to 25 minutes, not 32, and the suite takes 7 on the clock, not 9. Hyper Synth's own section went from 165 to 33 seconds.
+- 102,529 checks, not a million: the DX7 cartridges now count voices, not values.
+- `Tests.h` has one copy of the tools (`play`, `partOf`, `rmsOf`, `cyclesOf`, `hz`) and of what is asked of every instrument:
+  `inTune`, `letsGo`, `stable`, `costOf`, and `playSound`, which every ready-made sound goes through once.
+- Proven by breaking the Supersaw on purpose: notes that hang, a pitch that is off and a synth that got heavier are all noticed.
+- **Limits that moved.** "Stable however it is set" leaves the volume knob alone and allows a peak of 3, not 4 to 9 (more for five that are
+  loud by nature). A ready-made sound's peak may be 1.3 for one key and 1.5 for a chord, 2.2 on the Wavetable Synth, whose copies start anywhere
+  and may meet; it was 1.0 to 1.4, with another chord. Sounds that still ring after six seconds are followed for sixteen and must have died away.
+- **Processor load** is judged at two and a half times what the laptop took, by the time the thread itself worked, and allowing for a slower
+  machine. Not in the ASAN and TSAN runs, which slow everything down.
+- **Waits (8)**: only the one in "plugins" could go. Tapping a tempo takes the time that it takes, and that nothing is sent can only be seen by waiting a little.
+- **Damaged files (6)**: they are checked to give sounds that can be played or none. The reader has no reason to give why, so that isn't checked.
+
+What follows is the review as it was agreed.
 
 12,250 lines, 104 sections, about a million checks. The times are each section's own on the laptop, release build, four at a time:
 32 minutes altogether, 9 minutes on the clock.

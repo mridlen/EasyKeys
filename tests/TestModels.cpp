@@ -5,87 +5,20 @@
 namespace
 {
 using M = juce::MidiMessage;
-using Event = std::pair<double, M>;
-using Sound = std::array<std::vector<float>, 2>;
-
-double hz (double key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); }
 M on (int key, float v = 0.8f) { return M::noteOn (1, key, v); }
 M off (int key) { return M::noteOff (1, key); }
 
-Sound play (Chain& c, const std::vector<Event>& events, double total, double sr = 48000.0)
+/** What is asked of each: in the library and the menu, every sound as it should be, stable, not too heavy, and the same each time. */
+void common (Chain& c, Module& m, const LaterInstrument& what, const PatchLibrary& library, double most, float loudest = 3.0f)
 {
-    const int block = 256;
-    c.prepare (sr, block);
-    juce::AudioBuffer<float> b (2, block);
-    Sound x;
-    for (int at = 0; at < (int) (total * sr); at += block)
-    {
-        juce::MidiBuffer midi;
-        for (auto& [when, msg] : events)
-            if (const auto i = (int) (when * sr) - at; i >= 0 && i < block) midi.addEvent (msg, i);
-        c.render (b, midi);
-        for (int ch = 0; ch < 2; ++ch) x[(size_t) ch].insert (x[(size_t) ch].end(), b.getReadPointer (ch), b.getReadPointer (ch) + block);
-    }
-    return x;
-}
-double partOf (const std::vector<float>& x, double f, double from = 0.3, double sr = 48000.0, int n = 8192)
-{
-    std::complex<double> sum;
-    for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (from * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
-    return 4.0 * std::abs (sum) / n;
-}
-double rmsOf (const std::vector<float>& x, double from, double to, double sr = 48000.0)
-{
-    double sum = 0; for (auto i = (size_t) (from * sr); i < (size_t) (to * sr); ++i) sum += x[i] * x[i];
-    return std::sqrt (sum / ((to - from) * sr));
-}
-
-/** What is asked of each: in the library, loud enough and not too loud, silent when let go (or dying away, for what
-    rings on), stable however it is set, and the same each time. */
-void common (Chain& c, Module& m, const LaterInstrument& what, const PatchLibrary& library, int fewest)
-{
-    juce::Random rnd (21);
     c.use (m);
-    const auto& sounds = what.sounds();
     const juce::String name (what.name);
     check (&c.instrument() == &m && m.info.isInstrument && m.info.name == name && m.info.id == what.id, name + ": an instrument of its own");
     check (library.groupOf (name) == what.group && library.groups().contains (what.group), name + " is in the menu under " + what.group);
     check (library.entries()[(size_t) library.defaultSound (name)].name == name, name + " opens with the sound of its name");
-    int count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.modelled < 0 || e.instrument != name) continue;
-        ++count;
-        check (library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
-        for (const auto& [id, value] : sounds[(size_t) e.modelled].settings)
-            check (std::abs (m.param (id).natural() - (juce::String (id) == "volume" ? juce::jmin (m.param (id).spec.toNatural (1.0f), value + levelOf (what.id, e.name)) : value)) <= 0.01f * std::abs (value) + 0.011f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
-        const auto single = render (c, 1.5, 7.0, 48000, 256, { 57 }), chord = render (c, 1.5, 7.0, 48000, 256, { 48, 55, 60, 64 });
-        std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << chord.rms << " peak " << chord.peak << ", tail " << chord.tail << std::endl;
-        check (single.finite && chord.finite && single.rms > 0.004f && single.peak > 0.08f && single.peak < 1.0f && chord.peak < 1.3f, "level of " + e.name + said (single, chord));
-        if (chord.tail >= 1.0e-3f || single.tail >= 1.0e-3f)
-        {
-            // Bells ring on; but they do die away
-            const auto x = play (c, { { 0.0, on (57) }, { 1.0, off (57) } }, 16.0)[0];
-            check (rmsOf (x, 14, 16) < (juce::String (what.id) == "mallets" ? 0.75 : 0.05) * rmsOf (x, 2, 4), e.name + " rings, and dies away: " + juce::String (rmsOf (x, 2, 4), 5) + ", " + juce::String (rmsOf (x, 14, 16), 5));
-        }
-    }
-    check (count == (int) sounds.size() && count >= fewest, name + ": every sound is in the library: " + juce::String (count));
-    for (int k = 0; k < 40; ++k)
-    {
-        for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        m.param ("volume").reset();
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.5, rates[k % 3], 64, { 20 + k, 50 + k, 90 }, [&] (int) { if (rnd.nextInt (6) == 0) if (auto* p = m.params()[(size_t) rnd.nextInt ((int) m.params().size())]; p->spec.id != "volume") p->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 6.0f, name + ": stable however it is set: " + juce::String (q.peak));
-        if (q.peak >= 6.0f) for (auto* p : m.params()) std::cout << p->spec.id << "=" << p->natural() << " "; // to look into
-    }
-    m.apply ({});
-    {
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 });
-        std::cout << name << ", ten keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
-    }
+    soundsOf (library, c, name);
+    stable (c, m, { 40, loudest });
+    costOf (c, name + ", ten keys", { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 }, most);
     const auto once = play (c, { { 0.0, on (60) } }, 0.4), again = play (c, { { 0.0, on (60) } }, 0.4);
     check (once == again, name + " is the same each time it is played");
     if (auto* a = c.arpeggiator()) a->enabled = false;
@@ -96,13 +29,13 @@ struct Ready
     Chain c;
     const LaterInstrument& what;
     Module& m;
-    Ready (const char* id, const PatchLibrary& library, int fewest) : what (*laterInstrument (id)), m (*c.instrumentWithId (id)) { effectsOff (c); common (c, m, what, library, fewest); }
+    Ready (const char* id, const PatchLibrary& library, double most, float loudest = 3.0f) : what (*laterInstrument (id)), m (*c.instrumentWithId (id)) { effectsOff (c); common (c, m, what, library, most, loudest); }
 };
 } // namespace
 
 EK_TEST ("modelled mallets")
 {
-    Ready q ("mallets", library, 40);
+    Ready q ("mallets", library, 3);
     // Each is in tune, and has the overtones that its bars were measured to have
     struct { int which; double second; } bars[] { { 0, 3.95 }, { 1, 4.0 }, { 2, 3.02 }, { 6, 6.6 }, { 7, 2.02 } };
     for (const auto& b : bars)
@@ -138,7 +71,7 @@ EK_TEST ("modelled mallets")
 
 EK_TEST ("modelled electric piano")
 {
-    Ready q ("tines", library, 30);
+    Ready q ("tines", library, 5);
     const auto part = [&] (const std::vector<float>& x, int key, int n) { return partOf (x, hz (key) * n, 0.1, 48000, 4800); };
     for (int kind : { 0, 1, 2 })
         for (int key : { 40, 60, 76 })
@@ -173,7 +106,7 @@ EK_TEST ("modelled electric piano")
 
 EK_TEST ("string machine")
 {
-    Ready q ("strings", library, 30);
+    Ready q ("strings", library, 4);
     const Module::Settings plain { { "ensemble", 0 }, { "attack", 5 }, { "release", 60 }, { "violin", 0 }, { "noise", 0 }, { "tone", 1 } };
     q.m.apply (plain);
     for (int key : { 36, 60, 84 })
@@ -189,8 +122,8 @@ EK_TEST ("string machine")
         const auto x = play (q.c, all, 1.0)[0];
         int heard = 0; for (int k = 48; k < 84; ++k) heard += partOf (x, hz (k), 0.3, 48000, 32768) > 0.004;
         check (heard >= 34, "sixty-one keys at once: " + juce::String (heard) + " of 36 heard");
-        const auto from = juce::Time::getMillisecondCounterHiRes(); play (q.c, all, 2.0);
-        std::cout << "sixty-one keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 20.0 << "% of one core" << std::endl;
+        std::vector<int> keys; for (int k = 36; k < 97; ++k) keys.push_back (k);
+        costOf (q.c, "String Machine, sixty-one keys", keys, 6);
     }
     {
         // An octave is locked to the one below: the two never beat
@@ -209,7 +142,7 @@ EK_TEST ("string machine")
 
 EK_TEST ("phase distortion")
 {
-    Ready q ("phase", library, 100);
+    Ready q ("phase", library, 19);
     const auto part = [&] (const std::vector<float>& x, int key, int n) { return partOf (x, hz (key) * n, 0.3, 48000, 8192); };
     const auto tone = [&] (Module::Settings s, int key = 57)
     {
@@ -294,7 +227,7 @@ EK_TEST ("Casio CZ presets")
 
 EK_TEST ("granular synth")
 {
-    Ready q ("granular", library, 100);
+    Ready q ("granular", library, 12);
     const auto tone = [&] (Module::Settings s, int key = 60, double total = 1.2) { Module::Settings all { { "source", 12.0f + 1.0f }, { "place", 0.4f }, { "travel", 0 }, { "scatter", 0 }, { "loose", 0 }, { "spread", 0 }, { "attack", 2 } }; all.insert (all.end(), s.begin(), s.end()); q.m.apply (all); return play (q.c, { { 0.0, on (key) } }, total)[0]; };
     for (const auto key : { 48, 60, 72 }) { const auto x = tone ({}, key); check (std::abs (1200.0 * std::log2 (finePitchOf (x, hz (key), 48000) / hz (key))) < 20.0, "in tune at " + juce::String (key) + ": " + juce::String (finePitchOf (x, hz (key), 48000), 1)); }
     auto x = tone ({ { "pitch", 7 } });
@@ -328,7 +261,7 @@ EK_TEST ("granular synth")
 
 EK_TEST ("spectral synth")
 {
-    Ready q ("spectral", library, 100);
+    Ready q ("spectral", library, 20);
     enum { drawn, saw, square, triangle, sine };
     const auto tone = [&] (Module::Settings s, int key = 48) { Module::Settings all { { "apart", 0 }, { "spread", 0 }, { "cut", 18000 }, { "touchBright", 0 }, { "attack", 1 }, { "sustain", 1 }, { "follow", 0 } }; all.insert (all.end(), s.begin(), s.end()); q.m.apply (all); return play (q.c, { { 0.0, on (key) } }, 1.0)[0]; };
     const auto part = [&] (const std::vector<float>& x, double n, int key = 48) { return partOf (x, hz (key) * n); };
@@ -356,7 +289,7 @@ EK_TEST ("spectral synth")
 
 EK_TEST ("hybrid poly")
 {
-    Ready q ("hybrid", library, 100);
+    Ready q ("hybrid", library, 38);
     const Module::Settings plain { { "wave1", 0 }, { "level1", 1 }, { "level2", 0 }, { "level3", 0 }, { "cutoff", 20000 }, { "resonance", 0 }, { "sweepBy", 0 }, { "touchCut", 0 }, { "track", 0 }, { "drive", 0 }, { "drift", 0 }, { "spread", 0 }, { "loudA", 1 }, { "loudS", 1 } };
     const auto tone = [&] (Module::Settings s, int key = 60, double total = 1.0) { auto all = plain; for (const auto& x : s) { auto i = std::find_if (all.begin(), all.end(), [&] (const auto& y) { return juce::String (y.first) == x.first; }); if (i != all.end()) i->second = x.second; else all.push_back (x); } q.m.apply (all); return play (q.c, { { 0.0, on (key) } }, total)[0]; };
     const auto c4 = hz (60);
@@ -396,7 +329,7 @@ EK_TEST ("hybrid poly")
 
 EK_TEST ("block synth")
 {
-    Ready q ("blocks", library, 100);
+    Ready q ("blocks", library, 20);
     enum { nothing, sine, saw, pulse, morph, sync, bent, noise, low6, low12, low24, high12, band, notch, bell, phaser, drive, shaper, wrap, stairs, rectify, mix, ring, gain, higher, howMany };
     const auto c4 = hz (60);
     const auto at = [] (int semitones) { return ((float) semitones + 36.0f) / 72.0f; };
@@ -487,14 +420,12 @@ EK_GROUP ("modelled brass", "modelled woodwinds", "modelled strings")
         const auto many = play (q.c, { { 0.0, on (60) } }, 2.0);
         double apart = 0, all = 0; for (size_t i = 48000; i < 90000; ++i) { apart += std::pow (many[0][i] - many[1][i], 2); all += std::pow (many[0][i], 2); }
         check (apart > 0.05 * all, "eight players are spread out");
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (q.c, 3.0, 3.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 });
-        std::cout << "ten keys of eight players: " << (juce::Time::getMillisecondCounterHiRes() - from) / 30.0 << "% of one core" << std::endl;
+        costOf (q.c, q.m.info.name + ", ten keys of eight players", { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 }, 61);
     };
 
     if (section ("modelled brass"))
     {
-        Ready q ("brass", library, 30);
+        Ready q ("brass", library, 15, 9.0f);
         held (q, { { 55, 67, 80 }, { 53, 65, 77 }, { 41, 55, 70 }, { 40, 52, 66 }, { 34, 46, 60 }, { 38, 50, 63 }, { 30, 42, 55 } });
         // Measured on a real trumpet at the F below middle C's octave: softly its sixth is 22 dB below the first, loudly level with it
         q.m.apply (with ({ { "from", 0 }, { "touch", 1 } }));
@@ -514,7 +445,7 @@ EK_GROUP ("modelled brass", "modelled woodwinds", "modelled strings")
     }
     if (section ("modelled woodwinds"))
     {
-        Ready q ("winds", library, 30);
+        Ready q ("winds", library, 14);
         held (q, { { 60, 74, 90 }, { 74, 86, 98 }, { 55, 67, 82 }, { 67, 79, 91 }, { 55, 69, 81 }, { 50, 67, 86 }, { 38, 55, 72 }, { 58, 70, 86 }, { 52, 64, 78 }, { 34, 50, 67 }, { 56, 70, 84 }, { 49, 63, 80 }, { 44, 58, 75 }, { 36, 52, 68 } });
         // A clarinet is shut at one end: low down its even partials are nearly missing, and it overblows to the twelfth
         q.m.apply (with ({ { "instrument", 5 } }));
@@ -535,7 +466,7 @@ EK_GROUP ("modelled brass", "modelled woodwinds", "modelled strings")
     }
     if (section ("modelled strings"))
     {
-        Ready q ("bowed", library, 30);
+        Ready q ("bowed", library, 15);
         held (q, { { 55, 72, 91 }, { 48, 65, 81 }, { 36, 55, 74 }, { 28, 43, 58 } });
         // A violin's body is too small for its lowest string: measured, the second is far above the first
         q.m.apply (with ({}));

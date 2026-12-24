@@ -339,13 +339,6 @@ EK_TEST ("backing track")
         }
         return r;
     };
-    const auto cycles = [] (const std::vector<float>& x, double sr) // pitch, by counting; exact for a plain tone
-    {
-        int n = 0; size_t from = 0, to = 0;
-        for (size_t i = x.size() / 4; i < x.size(); ++i)
-            if (x[i - 1] < 0.0f && x[i] >= 0.0f) { if (from == 0) from = i; else { to = i; ++n; } }
-        return n == 0 ? 0.0 : n * sr / (double) (to - from);
-    };
     check (play (0.1).peak == 0.0f && ! t.isPlaying(), "no track, no sound");
     t.play(); check (! t.isPlaying(), "nothing to play");
 
@@ -357,7 +350,7 @@ EK_TEST ("backing track")
         t.play();
         auto r = play (1.0);
         check (std::abs (r.tail - 0.5f) < 0.01f && std::abs (out.getMagnitude (1, 0, block) - 0.25f) < 0.005f, "plays at its own level, in stereo" + what + ": " + juce::String (r.tail));
-        check (std::abs (cycles (r.left, 48000) - 200.0) < 1.0, "and pitch" + what);
+        check (std::abs (cyclesOf (r.left, 48000) - 200.0) < 1.0, "and pitch" + what);
         check (r.maxStep < 0.0140f, "without clicks" + what + ": " + juce::String (r.maxStep, 4)); // the tone alone has 0.0131
         check (std::abs (t.position() - 1.0) < 0.02, "knows where it is" + what + ": " + juce::String (t.position()));
         t.pause(); r = play (0.2);
@@ -412,7 +405,7 @@ EK_TEST ("backing track")
     check (std::abs (out.getMagnitude (1, 0, block) - 0.5f) < 0.01f, "mono is heard on both sides");
     s.stopped(); s.prepare (96000, block);
     auto r = play (0.5, 96000);
-    check (t.isPlaying() && std::abs (t.position() - 1.0) < 0.03 && std::abs (cycles (r.left, 96000) - 200.0) < 1.0, "carries on when the sound card changes: " + juce::String (t.position()));
+    check (t.isPlaying() && std::abs (t.position() - 1.0) < 0.03 && std::abs (cyclesOf (r.left, 96000) - 200.0) < 1.0, "carries on when the sound card changes: " + juce::String (t.position()));
     s.stopped(); s.prepare (48000, block);
     t.open (makeTone (folder.getChildFile ("short.wav"), 0.001, 1000.0, 48000.0)); t.loop = true; t.play();
     check (play (0.5).finite && t.isPlaying() && play (0.1).peak > 0.4f, "a tiny loop");
@@ -817,9 +810,9 @@ EK_TEST ("keysplits")
         k.parts()[(size_t) i]->soundName = "Part " + juce::String (i);
     }
     k.name = "Everything";
-    const auto start = juce::Time::getMillisecondCounterHiRes();
+    const auto start = workedMs();
     play (k, { on (80), on (84), on (87), on (91) }, 375);
-    std::cout << "up to nine layers, four notes: " << (juce::Time::getMillisecondCounterHiRes() - start) / 20.0 << "% of one core" << std::endl;
+    judgeCost ("up to nine layers, four notes", (workedMs() - start) / 20.0, 93);
 
     check (library.save ("Everything", k).wasOk(), "saves a keysplit");
     Keysplit copy;
@@ -2175,9 +2168,10 @@ EK_TEST ("songs and layouts")
     check (s.saveState()->toString() == before, "is identical after a round trip");
     std::cout << "saving its session: " << lap() << " ms" << std::endl;
     for (int i = 0; i < 5; ++i) play (s, { off (50 + i) }, 1);
-    play (s, {}, 1500); s.sync(); lap();
+    play (s, {}, 1500); s.sync();
+    const auto resting = workedMs();
     play (s, {}, 375);
-    std::cout << "a full song at rest: " << lap() / 20.0 << "% of one core" << std::endl;
+    judgeCost ("a full song at rest", (workedMs() - resting) / 20.0, 0.5);
 
     check (! s.loadState (*juce::parseXML ("<Song><Layout name='x'/></Song>")) && s.saveState()->toString() == before, "a damaged song changes nothing");
     Keysplit old;

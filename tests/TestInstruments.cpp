@@ -186,13 +186,12 @@ EK_TEST ("FM synth")
         const auto& e = library.entries()[(size_t) i];
         if (e.fm < 0) continue;
         check (library.load (i, c) && &c.instrument() == &fm, "loads " + e.name);
-        const auto start = juce::Time::getMillisecondCounterHiRes();
         const auto r = render (c, 2.0, 8.0);
-        const auto cpu = (juce::Time::getMillisecondCounterHiRes() - start) / 80.0;
+        if (e.fm == 0) costOf (c, "FM synth, ten keys", { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 }, 4);
         float low = 100, high = 0;
         for (int n : { 36, 48, 60, 72, 84 }) { const auto p = render (c, 0.6, 0.8, 48000, 256, { n }).peak; low = juce::jmin (low, p); high = juce::jmax (high, p); }
         std::cout << e.name.paddedRight (' ', 18) << " chord peak " << juce::String (r.peak, 2) << " rms " << juce::String (r.rms, 3)
-                  << " single " << juce::String (low, 2) << ".." << juce::String (high, 2) << " tail " << juce::String (r.tail, 5) << " cpu " << juce::String (cpu, 1) << "%" << std::endl;
+                  << " single " << juce::String (low, 2) << ".." << juce::String (high, 2) << " tail " << juce::String (r.tail, 5) << std::endl;
         check (r.finite && r.peak > 0.25f && r.peak < 0.95f, e.name + " has a sensible level");
         check (r.tail < 2.0e-3f, e.name + " dies away");
     }
@@ -206,12 +205,6 @@ EK_TEST ("3-osc analog")
     auto& m = c.ladder();
     c.use (m);
     const auto cents = [] (double a, double b) { return a <= 0.0 ? 1.0e6 : 1200.0 * std::log2 (a / b); };
-    const auto cycles = [] (const float* x, int n, double sr) // of something close to a sine
-    {
-        int count = 0, from = 0, to = 0;
-        for (int i = 1; i < n; ++i) if (x[i - 1] < 0.0f && x[i] >= 0.0f) { if (from == 0) from = i; else { to = i; ++count; } }
-        return count == 0 ? 0.0 : count * sr / (double) (to - from);
-    };
     const auto pure = [&] // one triangle
     {
         m.apply ({ { "wave1", 0 }, { "level2", 0 }, { "level3", 0 }, { "drift", 0 }, { "touch", 0 }, { "contour", 0 }, { "track", 1 }, { "cutoff", 600 }, { "resonance", 0 }, { "loudSustain", 1 } });
@@ -233,8 +226,7 @@ EK_TEST ("3-osc analog")
     };
     const auto on = [] (int k, float v = 0.8f) { return M::noteOn (1, k, v); };
     const auto off = [] (int k) { return M::noteOff (1, k); };
-    const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69.0) / 12.0); };
-    const auto pitchAt = [&] (const std::vector<float>& x, double t, double sr = 48000.0) { return cycles (x.data() + (int) (t * sr), (int) (0.15 * sr), sr); };
+    const auto pitchAt = [&] (const std::vector<float>& x, double t, double sr = 48000.0) { return cyclesOf (x.data() + (int) (t * sr), (int) (0.15 * sr), sr); };
 
     pure();
     for (double sr : { 44100.0, 48000.0, 96000.0 })
@@ -315,43 +307,10 @@ EK_TEST ("3-osc analog")
     std::cout << "largest sample step: steady " << calm << ", while changing things " << busy << std::endl;
     check (busy < calm * 3.0f, "changing things is click-free");
 
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.ladder < 0) continue;
-        check (library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
-        for (const auto& [id, value] : ladderSounds()[(size_t) e.ladder].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 1.0e-3f, e.name + " sets " + id);
-        const auto key = e.category == "3-Osc basses" ? 48 : 67;
-        const auto r = render (c, 1.0, 9.0, 48000, 256, { key });
-        double early = 0; for (size_t k = 2400; k < 26400; ++k) early += r.left[k] * r.left[k];
-        const auto rms = std::sqrt (early / 24000.0);
-        std::cout << e.name << ": rms " << rms << " peak " << r.peak << std::endl;
-        const auto dies = m.param ("loudSustain").get() == 0.0f; // then its start counts for more
-        const auto swells = m.param ("loudAttack").natural() > 1000.0f; // still coming in, where it is measured
-        check (r.finite && rms > (dies || swells ? 0.015 : 0.03) && r.peak > (dies ? 0.15f : 0.05f) && rms < 0.3 && r.peak < 1.0f && r.tail < 1.0e-4f, "level of " + e.name);
-    }
+    soundsOf (library, c, PatchLibrary::ladderName);
 
-    for (float v : { 0.0f, 1.0f })
-        for (double sr : { 44100.0, 192000.0 })
-        {
-            for (auto* p : m.params()) p->set (v);
-            for (auto* id : { "loudRelease", "filterRelease", "loudAttack" }) m.param (id).set (0.1f);
-            const auto r = render (c, 0.6, 1.5, sr, 64);
-            check (r.finite && r.peak < 8.0f && r.tail < 1.0e-3f, "stable at " + juce::String (v) + ", peak " + juce::String (r.peak));
-        }
-    juce::Random rnd (9);
-    for (int k = 0; k < 40; ++k)
-    {
-        for (auto* p : m.params()) p->set (rnd.nextFloat());
-        check (render (c, 0.2, 0.3, 48000, 256, { 20 + k * 2 }).finite, "stable however it is set");
-    }
+    stable (c, m, { 60, 5.0f, { "loudRelease", "filterRelease", "loudAttack" } });
     // Chords
-    const auto partOf = [] (const std::vector<float>& x, double f, double from, double sr) // how much of one pitch there is
-    {
-        std::complex<double> sum; const auto n = 9600;
-        for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (from * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
-        return 4.0 * std::abs (sum) / n;
-    };
     pure(); m.param ("voices").set (1.0f); m.param ("spread").set (0.0f);
     x = play ({ { 0, on (60) }, { 0.01, on (64) }, { 0.02, on (67) }, { 0.5, off (64) } }, 1.6);
     for (int key : { 60, 64, 67 }) check (partOf (x, hz (key), 0.2, 48000) > 0.04, "a chord has note " + juce::String (key));
@@ -392,14 +351,10 @@ EK_TEST ("3-osc analog")
     const auto fifth = render (c, 1.5, 2.5, 48000, 256, { 48, 55, 60, 64, 67 });
     std::cout << "brass section, five keys: rms " << fifth.rms << " peak " << fifth.peak << std::endl;
     check (fifth.rms < 0.4 && fifth.peak < 1.5f, "level of a chord");
-    const auto chordBegan = juce::Time::getMillisecondCounterHiRes();
-    render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
-    std::cout << "3-osc analog, eight notes: " << (juce::Time::getMillisecondCounterHiRes() - chordBegan) / 50.0 << "% of one core" << std::endl;
+    costOf (c, "3-osc analog, eight notes", { 36, 43, 48, 52, 55, 60, 64, 67 }, 41);
 
     library.load (library.indexOf ("Screamer", "3-Osc leads"), c);
-    const auto began = juce::Time::getMillisecondCounterHiRes();
-    render (c, 5.0, 5.0, 48000, 256, { 60 });
-    std::cout << "3-osc analog, one note: " << (juce::Time::getMillisecondCounterHiRes() - began) / 50.0 << "% of one core" << std::endl;
+    costOf (c, "3-osc analog, one note", { 60 }, 8);
 }
 
 EK_TEST ("tonewheel organ")
@@ -410,13 +365,6 @@ EK_TEST ("tonewheel organ")
     check (worst < 2.1, "the wheels are in tune, as nearly as they were: " + juce::String (worst) + " cents");
     for (int key = 0; key < 128; ++key) for (int b = 0; b < 9; ++b) check (juce::isPositiveAndBelow (OrganModule::wheelFor (key, b), 91), "every key has wheels");
 
-    const auto cycles = [] (const std::vector<float>& x, double sr)
-    {
-        int n = 0; size_t from = 0, to = 0;
-        for (size_t i = x.size() / 4; i < x.size(); ++i)
-            if (x[i - 1] < 0.0f && x[i] >= 0.0f) { if (from == 0) from = i; else { to = i; ++n; } }
-        return n == 0 ? 0.0 : n * sr / (double) (to - from);
-    };
     Chain c; effectsOff (c);
     auto& o = c.organ();
     c.use (o);
@@ -427,7 +375,7 @@ EK_TEST ("tonewheel organ")
     {
         o.setDrawbars (juce::String::repeatedString ("0", b) + "8" + juce::String::repeatedString ("0", 8 - b));
         const auto r = render (c, 1.0, 1.0, 48000, 256, { 60 });
-        check (std::abs (cents (cycles (r.left, 48000), 261.626 * ratios[b])) < 16.0, "drawbar " + juce::String (b + 1) + " sounds at its pitch"); // the fifth is 14 cents from 5, and belongs there
+        check (std::abs (cents (cyclesOf (r.left, 48000), 261.626 * ratios[b])) < 16.0, "drawbar " + juce::String (b + 1) + " sounds at its pitch"); // the fifth is 14 cents from 5, and belongs there
     }
     o.setDrawbars ("888000000");
     check (o.drawbars() == "888000000", "drawbars read back");
@@ -435,7 +383,7 @@ EK_TEST ("tonewheel organ")
     check (r.peak > 0.1f && r.tail < 1.0e-5f, "stops when let go: " + juce::String (r.tail, 7));
     o.setDrawbars ("008000000");
     for (auto rate : { 44100.0, 96000.0 })
-        check (std::abs (cents (cycles (render (c, 1.0, 1.0, rate, 64, { 69 }).left, rate), 440.0)) < 3.0, "in tune at " + juce::String (rate));
+        check (std::abs (cents (cyclesOf (render (c, 1.0, 1.0, rate, 64, { 69 }).left, rate), 440.0)) < 3.0, "in tune at " + juce::String (rate));
     o.setDrawbars ("888000000");
 
     // Percussion is for the first key of a phrase only
@@ -493,9 +441,7 @@ EK_TEST ("tonewheel organ")
             check (r.finite && r.peak < 12.0f && r.tail < 1.0e-3f, "stable at " + juce::String (x) + ", peak " + juce::String (r.peak));
         }
     library.load (library.indexOf ("Full Gospel", "Drawbar organs"), c);
-    auto began = juce::Time::getMillisecondCounterHiRes();
-    render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 72, 76 });
-    std::cout << "all drawbars, ten keys, speaker: " << (juce::Time::getMillisecondCounterHiRes() - began) / 50.0 << "% of one core" << std::endl;
+    costOf (c, "tonewheel organ, all drawbars, ten keys", { 36, 43, 48, 52, 55, 60, 64, 67, 72, 76 }, 9);
 
     // The speaker by itself
     RotarySpeaker sp;
@@ -540,7 +486,6 @@ EK_TEST ("electric clav")
         return sr * cycles / (best + 0.5 * (a - b) / (a - 2 * most + b));
     };
     const auto cents = [] (double a, double b) { return 1200.0 * std::log2 (a / b); };
-    const auto hz = [] (int key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
     m.param ("age").set (0.0f);
     for (auto rate : { 44100.0, 48000.0, 96000.0 })
         for (int key = 29; key <= 88; key += rate == 48000.0 ? 1 : 12)
@@ -653,27 +598,10 @@ EK_TEST ("wavetable synth")
     Chain c; effectsOff (c);
     auto& m = c.wave();
     c.use (m);
-    const auto partOf = [] (const std::vector<float>& x, double f, double sr)
-    {
-        std::complex<double> sum; const auto n = 16384;
-        for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (0.3 * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
-        return 4.0 * std::abs (sum) / n;
-    };
-    const auto hz = [] (int key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 33, 57, 69, 88, 100 })
-        {
-            m.apply ({ { "wave1", 0.5f } }); // a saw
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * (hz (key) > 500 ? 1.03 : 1.5), sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            // Anything between the harmonics would be a whistle that doesn't belong
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.002, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 33, 57, 69, 88, 100 }, [&] { m.apply ({ { "wave1", 0.5f } }); }, { 0.05, 0.05, 0.002 });
 
     // The vowel filter puts the sound where a mouth would
-    const auto band = [&] (const std::vector<float>& x, double lo, double hi) { double sum = 0; for (double f = std::ceil (lo / 55.0) * 55.0; f < hi; f += 55.0) sum += std::pow (partOf (x, f, 48000), 2); return std::sqrt (sum); };
+    const auto band = [&] (const std::vector<float>& x, double lo, double hi) { double sum = 0; for (double f = std::ceil (lo / 55.0) * 55.0; f < hi; f += 55.0) sum += std::pow (partOf (x, f), 2); return std::sqrt (sum); };
     m.apply ({ { "wave1", 0.5f }, { "filterType", 4 }, { "cutoff", 130 }, { "resonance", 0.5f } });
     const auto oo = render (c, 1.0, 1.0, 48000, 256, { 33 }).left;
     m.param ("cutoff").set (0.9f);
@@ -685,21 +613,10 @@ EK_TEST ("wavetable synth")
     for (int mode : { 0, 1 })
     {
         m.apply ({ { "wave1", 0.5f }, { "voices", (float) mode } });
-        const auto r = render (c, 0.5, 1.5);
-        check (r.peak > 0.1f && r.tail == 0.0f, "stops when let go: " + juce::String (r.tail));
-        const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-        check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        letsGo (c);
     }
 
-    juce::Random rnd (31);
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "loudRelease", "loudAttack" }) m.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto r = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
-        check (r.finite && r.peak < 9.0f, "stable however it is set: " + juce::String (r.peak));
-    }
+    stable (c, m, { 60, 5.0f, { "loudRelease", "loudAttack" } });
 
     // Changing what can't glide, on a calm sound
     m.apply ({ { "wave1", 0.05f }, { "octave1", 1 } });
@@ -715,21 +632,9 @@ EK_TEST ("wavetable synth")
     std::cout << "largest sample step: steady " << calm << ", while changing things " << busy << std::endl;
     check (busy < calm * 3.0f, "changing things is click-free");
 
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.wave < 0) continue;
-        check (library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
-        for (const auto& [id, value] : waveSounds()[(size_t) e.wave].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
-        const auto isChords = m.param ("voices").isOn();
-        const auto one = render (c, 2.0, 5.5, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 2.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.4f && one.tail < 1.0e-3f, "level of " + e.name + said (one, four)); // the copies start anywhere, and may meet
-    }
+    soundsOf (library, c, PatchLibrary::waveName);
     library.load (library.indexOf ("Huge Saws", "Wave leads"), c);
-    const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
-    render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
-    std::cout << "wavetable synth, eight notes of fourteen waves: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 50.0 << "% of one core" << std::endl;
+    costOf (c, "wavetable synth, eight notes of fourteen waves", { 36, 43, 48, 52, 55, 60, 64, 67 }, 96);
 }
 
 EK_TEST ("supersaw")
@@ -748,30 +653,14 @@ EK_TEST ("supersaw")
     auto& m = c.supersaw();
     c.use (m);
     check (&c.instrument() == &m && m.info.isInstrument, "an instrument of its own");
-    const auto partOf = [] (const std::vector<float>& x, double f, double sr)
-    {
-        std::complex<double> sum; const auto n = 16384;
-        for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (0.3 * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
-        return 4.0 * std::abs (sum) / n;
-    };
-    const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
     // Free-running saws in tune with each other can cancel; started alike they can't, much
     const Module::Settings plain { { "detune", 0 }, { "lowCut", 0 }, { "cutoff", 20000 }, { "touch", 0 }, { "freeRun", 0 } };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 33, 57, 69, 88, 100 })
-        {
-            m.apply (plain);
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * (hz (key) > 500 ? 1.03 : 1.5), sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 33, 57, 69, 88, 100 }, [&] { m.apply (plain); });
     {
         m.apply ({ { "detune", 0.5f }, { "lowCut", 0 }, { "cutoff", 20000 }, { "mix", 1 } });
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 81 }).left;
         const auto outer = hz (81) * std::exp2 (SupersawModule::detuneOf (0.5f, 6, 7) / 12.0);
-        check (partOf (x, outer, 48000) > 0.2 * partOf (x, hz (81), 48000) && partOf (x, hz (81) * 1.1, 48000) < 0.05 * partOf (x, hz (81), 48000), "detuned saws sound around the note, not elsewhere");
+        check (partOf (x, outer) > 0.2 * partOf (x, hz (81)) && partOf (x, hz (81) * 1.1) < 0.05 * partOf (x, hz (81)), "detuned saws sound around the note, not elsewhere");
     }
 
     // Wide, or all in the middle
@@ -804,10 +693,7 @@ EK_TEST ("supersaw")
     for (int mode : { 0, 1, 2 })
     {
         m.apply ({ { "voices", (float) mode } });
-        const auto r = render (c, 0.5, 1.5);
-        check (r.peak > 0.1f && r.tail == 0.0f, "stops when let go: " + juce::String (r.tail));
-        const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-        check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        letsGo (c);
     }
 
     // A gate on the beat: sixteenths at 120 and then at 150 beats a minute
@@ -830,34 +716,11 @@ EK_TEST ("supersaw")
     check (std::abs (at120 - 8) <= 1 && std::abs (at150 - 10) <= 1, "the gate follows the tempo: " + juce::String (at120) + ", " + juce::String (at150));
     m.clock.tempo = 120.0;
 
-    juce::Random rnd (37);
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "loudRelease", "loudAttack" }) m.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto r = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
-        check (r.finite && r.peak < 9.0f, "stable however it is set: " + juce::String (r.peak));
-    }
+    stable (c, m, { 60, 3.0f, { "loudRelease", "loudAttack" } });
 
-    int count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.supersaw < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::supersawName && library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
-        for (const auto& [id, value] : supersawSounds()[(size_t) e.supersaw].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
-        const auto isChords = m.param ("voices").choiceIndex() == 0;
-        const auto one = render (c, 2.0, 5.5, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 2.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) supersawSounds().size() && count >= 20, "every sound is in the library");
+    soundsOf (library, c, PatchLibrary::supersawName);
     library.load (library.indexOf ("Euphoria", "Supersaw leads"), c);
-    const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
-    render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
-    std::cout << "supersaw, eight notes of nine saws: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 50.0 << "% of one core" << std::endl;
+    costOf (c, "supersaw, eight notes of nine saws", { 36, 43, 48, 52, 55, 60, 64, 67 }, 46);
 }
 
 // These share their tools. Each is a section of its own, and only one is run at a time.
@@ -869,72 +732,33 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     auto& m = c.bassLine();
     c.use (m);
     check (&c.instrument() == &m && m.info.isInstrument, "an instrument of its own");
-    const auto partOf = [] (const std::vector<float>& x, double f, double sr, double from = 0.3)
-    {
-        std::complex<double> sum; const auto n = sr > 50000 ? 16384 : 8192; // fine enough to part the lowest notes
-        for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (from * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
-        return 4.0 * std::abs (sum) / n;
-    };
-    const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
     // What happens when, as samples from the start
-    using Event = std::pair<double, juce::MidiMessage>;
-    const auto play = [&] (std::vector<Event> events, double total, double sr = 48000.0)
-    {
-        const int block = 256;
-        c.prepare (sr, block);
-        juce::AudioBuffer<float> b (2, block);
-        std::vector<float> x;
-        for (int at = 0; at < (int) (total * sr); at += block)
-        {
-            juce::MidiBuffer midi;
-            for (auto& [when, msg] : events)
-                if (const auto i = (int) (when * sr) - at; i >= 0 && i < block) midi.addEvent (msg, i);
-            c.render (b, midi);
-            x.insert (x.end(), b.getReadPointer (0), b.getReadPointer (0) + block);
-        }
-        return x;
-    };
-    const auto rmsOf = [] (const std::vector<float>& x, double from, double to, double sr = 48000.0)
-    {
-        double sum = 0; for (auto i = (size_t) (from * sr); i < (size_t) (to * sr); ++i) sum += x[i] * x[i];
-        return std::sqrt (sum / ((to - from) * sr));
-    };
+    const auto play = [&] (const std::vector<Event>& events, double total, double sr = 48000.0) { return ::play (c, events, total, sr)[0]; };
     using M = juce::MidiMessage;
-    juce::Random rnd (41);
-    int count = 0;
 
     if (section ("bass line"))
     {
 
     const Module::Settings plain { { "cutoff", 8000 }, { "resonance", 0 }, { "envMod", 0 }, { "loudDecay", 10000 } };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 36, 48, 60, 76 })
-        {
-            m.apply (plain);
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 36, 48, 60, 76 }, [&] { m.apply (plain); });
 
     // One note at a time: the newest
     m.apply (plain);
     {
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
-        check (partOf (x, hz (55), 48000) > 5 * partOf (x, hz (48), 48000), "plays the newest key only");
+        check (partOf (x, hz (55)) > 5 * partOf (x, hz (48)), "plays the newest key only");
     }
 
     // Held into the next key, it slides there without starting again; let go first, it starts again
     m.apply ({ { "cutoff", 8000 }, { "resonance", 0 }, { "envMod", 0 }, { "loudDecay", 300 }, { "slide", 60 } });
     const auto legato = play ({ { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.5, M::noteOn (1, 60, 0.6f) }, { 0.6, M::noteOff (1, 48) }, { 1.2, M::noteOff (1, 60) } }, 1.5);
     const auto apart = play ({ { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.45, M::noteOff (1, 48) }, { 0.5, M::noteOn (1, 60, 0.6f) }, { 1.2, M::noteOff (1, 60) } }, 1.5);
-    check (partOf (legato, hz (60), 48000, 0.75) > 5 * partOf (legato, hz (48), 48000, 0.75), "it slides to the new key");
+    check (partOf (legato, hz (60), 0.75) > 5 * partOf (legato, hz (48), 0.75), "it slides to the new key");
     check (rmsOf (apart, 0.52, 0.6) > 3 * rmsOf (legato, 0.52, 0.6), "and goes on without starting again: " + juce::String (rmsOf (apart, 0.52, 0.6)) + ", " + juce::String (rmsOf (legato, 0.52, 0.6)));
     {
         // halfway, mid-slide, it is somewhere between
-        const auto at = [&] (double key) { return partOf (legato, hz (key), 48000, 0.5); };
-        check (at (48) < 0.6 * partOf (legato, hz (48), 48000, 0.2), "the slide takes a little while, not a jump");
+        const auto at = [&] (double key) { return partOf (legato, hz (key), 0.5); };
+        check (at (48) < 0.6 * partOf (legato, hz (48), 0.2), "the slide takes a little while, not a jump");
     }
 
     // Struck hard, accented: louder and brighter, and in a row brighter still
@@ -950,25 +774,15 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         check (edge (7) > 1.15 * edge (0), "accents in a row climb: " + juce::String (edge (0)) + ", " + juce::String (edge (7)));
     }
 
-    const auto r = render (c, 0.5, 1.5);
-    check (r.peak > 0.05f && r.tail == 0.0f, "stops when let go: " + juce::String (r.tail));
+    letsGo (c);
 
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) m.params()[(size_t) rnd.nextInt ((int) m.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 4.0f, "stable however it is set: " + juce::String (q.peak));
-    }
+    stable (c, m);
 
-    count = 0;
     for (int i = 0; i < (int) library.entries().size(); ++i)
     {
         const auto& e = library.entries()[(size_t) i];
         if (e.bassLine < 0) continue;
-        ++count;
         check (e.instrument == PatchLibrary::bassLineName && library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
-        for (const auto& [id, value] : bassLineSounds()[(size_t) e.bassLine].settings) check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
         std::vector<Event> line;
         const int keys[] { 36, 36, 48, 36, 39, 36, 43, 41 };
         for (int n = 0; n < 16; ++n) { line.push_back ({ n * 0.125, M::noteOn (1, keys[n % 8], (juce::uint8) (n % 4 == 0 ? 127 : 90)) }); line.push_back ({ n * 0.125 + 0.09, M::noteOff (1, keys[n % 8]) }); }
@@ -978,10 +792,8 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         std::cout << e.category << ": " << e.name << ": line rms " << level << " peak " << peak << std::endl;
         check (finite && level > 0.03 && level < 0.3 && peak < 1.3f && rmsOf (x, 2.7, 3.0) == 0.0, "level of " + e.name);
     }
-    check (count == (int) bassLineSounds().size() && count >= 15, "every sound is in the library");
-    const auto busyFrom = juce::Time::getMillisecondCounterHiRes();
-    render (c, 10.0, 10.0, 48000, 256, { 36 });
-    std::cout << "bass line, one note: " << (juce::Time::getMillisecondCounterHiRes() - busyFrom) / 100.0 << "% of one core" << std::endl;
+    soundsOf (library, c, PatchLibrary::bassLineName);
+    costOf (c, "bass line, one note", { 36 }, 7);
     }
 
     if (section ("mono synth"))
@@ -990,20 +802,11 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     c.use (mono);
     check (&c.instrument() == &mono && mono.info.isInstrument, "an instrument of its own");
     const Module::Settings bare { { "cutoff", 16000 }, { "resonance", 0 }, { "envelope", 0 }, { "sustain", 1 }, { "keyFollow", 0 }, { "touch", 0 } };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 36, 48, 60, 76 })
-        {
-            mono.apply (bare);
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 36, 48, 60, 76 }, [&] { mono.apply (bare); });
     {
         mono.apply (bare);
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
-        check (partOf (x, hz (55), 48000) > 5 * partOf (x, hz (48), 48000), "plays the newest key only");
+        check (partOf (x, hz (55)) > 5 * partOf (x, hz (48)), "plays the newest key only");
     }
     {
         // A square has no even harmonics; narrowed, it does
@@ -1011,7 +814,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             mono.apply ({ { "cutoff", 16000 }, { "resonance", 0 }, { "envelope", 0 }, { "sustain", 1 }, { "saw", 0 }, { "pulse", 1 }, { "pulseWidth", width } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-            return partOf (x, 2 * hz (57), 48000) / partOf (x, hz (57), 48000);
+            return partOf (x, 2 * hz (57)) / partOf (x, hz (57));
         };
         const auto square = second (0.0f), narrow = second (1.0f);
         check (square < 0.05 && narrow > 0.3, "the pulse width changes the sound: " + juce::String (square) + ", " + juce::String (narrow));
@@ -1020,7 +823,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             mono.apply ({ { "cutoff", 16000 }, { "resonance", 0 }, { "envelope", 0 }, { "sustain", 1 }, { "saw", 0 }, { "sub", 1 }, { "subType", (float) type } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 69 }).left;
             const auto below = type == 0 ? 2.0 : 4.0;
-            check (partOf (x, hz (69) / below, 48000) > 3 * partOf (x, hz (69), 48000), "the sub is " + juce::String (below) + " times lower");
+            check (partOf (x, hz (69) / below) > 3 * partOf (x, hz (69)), "the sub is " + juce::String (below) + " times lower");
         }
     }
 
@@ -1033,7 +836,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
                                 : std::vector<Event> { { 0.0, M::noteOn (1, 48, 0.6f) }, { 0.49, M::noteOff (1, 48) }, { 0.5, M::noteOn (1, 60, 0.6f) }, { 1.2, M::noteOff (1, 60) } }, 1.5);
         };
         const auto joined = glideOf (true), apart = glideOf (false);
-        check (partOf (joined, hz (60), 48000, 0.5) < 0.5 * partOf (apart, hz (60), 48000, 0.5) && partOf (joined, hz (60), 48000, 1.0) > 0.7 * partOf (apart, hz (60), 48000, 1.0),
+        check (partOf (joined, hz (60), 0.5) < 0.5 * partOf (apart, hz (60), 0.5) && partOf (joined, hz (60), 1.0) > 0.7 * partOf (apart, hz (60), 1.0),
                "joined notes glide, others don't");
         const auto attackOf = [&] (int trigger)
         {
@@ -1071,40 +874,27 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     for (int by : { 0, 1 })
     {
         mono.apply ({ { "loudBy", (float) by } });
-        const auto q = render (c, 0.5, 1.5);
-        check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+        letsGo (c);
     }
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : mono.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "release", "attack" }) mono.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) mono.params()[(size_t) rnd.nextInt ((int) mono.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 4.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
+    stable (c, mono, { 60, 3.0f, { "release", "attack" } });
     for (int i = 0; i < (int) library.entries().size(); ++i)
     {
         const auto& e = library.entries()[(size_t) i];
         if (e.mono < 0) continue;
-        ++count;
         check (e.instrument == PatchLibrary::monoName && library.load (i, c) && &c.instrument() == &mono, "loads " + e.name);
-        for (const auto& [id, value] : monoSynthSounds()[(size_t) e.mono].settings) check (std::abs (mono.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (mono.param (id).natural()));
         std::vector<Event> line;
         const int keys[] { 45, 45, 57, 45, 48, 45, 52, 50 };
         for (int n = 0; n < 16; ++n) { line.push_back ({ n * 0.125, M::noteOn (1, keys[n % 8], (juce::uint8) 100) }); line.push_back ({ n * 0.125 + 0.09, M::noteOff (1, keys[n % 8]) }); }
         const auto x = play (line, 4.0);
-        const auto held = render (c, 2.0, 4.0, 48000, 256, { 57 });
-        const auto level = juce::jmax (rmsOf (x, 0.0, 2.0), rmsOf (held.left, 0.0, 2.0));
-        float peak = held.peak; bool finite = held.finite; for (auto v : x) { peak = juce::jmax (peak, std::abs (v)); finite = finite && std::isfinite (v); }
+        
+        const auto level = rmsOf (x, 0.0, 2.0);
+        float peak = 0; bool finite = true; for (auto v : x) { peak = juce::jmax (peak, std::abs (v)); finite = finite && std::isfinite (v); }
         std::cout << e.category << ": " << e.name << ": rms " << level << " peak " << peak << std::endl;
-        check (finite && level > 0.03 && level < 0.3 && peak < 1.3f && rmsOf (x, 3.6, 4.0) < 1.0e-3 && held.tail < 1.0e-3f, "level of " + e.name);
+        check (finite && level > 0.01 && level < 0.3 && peak < 1.3f && rmsOf (x, 3.6, 4.0) < 1.0e-3, "level of " + e.name);
     }
-    check (count == (int) monoSynthSounds().size() && count >= 18, "every sound is in the library");
+    soundsOf (library, c, PatchLibrary::monoName);
     {
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 10.0, 10.0, 48000, 256, { 36 });
-        std::cout << "mono synth, one note: " << (juce::Time::getMillisecondCounterHiRes() - from) / 100.0 << "% of one core" << std::endl;
+        costOf (c, "mono synth, one note", { 36 }, 7);
     }
     }
 
@@ -1123,19 +913,19 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         // One key plays both oscillators; of several, the first has the lowest and the second the highest
         playing ({ { "level2", 0 } });
         auto x = render (c, 1.0, 1.0, 48000, 256, { 52, 48, 55 }).left;
-        check (partOf (x, hz (48), 48000) > 10 * partOf (x, hz (55), 48000) && partOf (x, hz (48), 48000) > 10 * partOf (x, hz (52), 48000), "the first oscillator has the lowest key");
+        check (partOf (x, hz (48)) > 10 * partOf (x, hz (55)) && partOf (x, hz (48)) > 10 * partOf (x, hz (52)), "the first oscillator has the lowest key");
         playing ({ { "level1", 0 } });
         x = render (c, 1.0, 1.0, 48000, 256, { 52, 55, 48 }).left;
-        check (partOf (x, hz (55), 48000) > 10 * partOf (x, hz (48), 48000) && partOf (x, hz (55), 48000) > 10 * partOf (x, hz (52), 48000), "the second has the highest");
+        check (partOf (x, hz (55)) > 10 * partOf (x, hz (48)) && partOf (x, hz (55)) > 10 * partOf (x, hz (52)), "the second has the highest");
         playing ({});
         x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
-        check (partOf (x, hz (48), 48000) > 0.05 && partOf (x, hz (55), 48000) > 0.05, "so two keys are two notes");
+        check (partOf (x, hz (48)) > 0.05 && partOf (x, hz (55)) > 0.05, "so two keys are two notes");
         playing ({ { "twoNotes", 0 } });
         x = render (c, 1.0, 1.0, 48000, 256, { 48, 55 }).left;
-        check (partOf (x, hz (55), 48000) > 10 * partOf (x, hz (48), 48000), "or only the newest, when that is switched off");
+        check (partOf (x, hz (55)) > 10 * partOf (x, hz (48)), "or only the newest, when that is switched off");
         playing ({});
         x = play ({ { 0.0, M::noteOn (1, 48, 0.8f) }, { 0.0, M::noteOn (1, 55, 0.8f) }, { 0.5, M::noteOff (1, 48) }, { 1.5, M::noteOff (1, 55) } }, 1.5);
-        check (partOf (x, hz (48), 48000, 1.0) < 0.05 * partOf (x, hz (55), 48000, 1.0), "the key that is left gets both");
+        check (partOf (x, hz (48), 1.0) < 0.05 * partOf (x, hz (55), 1.0), "the key that is left gets both");
     }
     for (double sr : { 44100.0, 48000.0, 96000.0 })
         for (int key : { 24, 48, 60, 76 })
@@ -1143,19 +933,19 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             {
                 playing ({ { "level2", 0 }, { "wave1", (float) w }, { "width1", 0.4f } });
                 const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-                const auto right = partOf (x, hz (key), sr);
-                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                const auto right = partOf (x, hz (key), 0.3, sr);
+                double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, 0.3, sr));
                 check (right > 0.03 && worst < right * 0.01, "in tune and without whistles, key " + juce::String (key) + " at " + juce::String (sr) + ": " + juce::String (right) + ", " + juce::String (worst / right, 6));
             }
     {
         // Synced, the second oscillator keeps to the pitch of the first whatever its tuning, and cleanly
         playing ({ { "level1", 0 }, { "tune2", 7.3f }, { "sync", 1 } });
         auto x = render (c, 1.0, 1.0, 48000, 256, { 69 }).left;
-        double worst = 0; for (double between : { 1.37, 1.52, 2.37, 3.44, 4.6 }) worst = juce::jmax (worst, partOf (x, 440.0 * between, 48000));
-        check (partOf (x, 440.0, 48000) > 0.02 && worst < 0.01 * partOf (x, 440.0, 48000), "sync: " + juce::String (partOf (x, 440.0, 48000)) + ", " + juce::String (worst, 6));
+        double worst = 0; for (double between : { 1.37, 1.52, 2.37, 3.44, 4.6 }) worst = juce::jmax (worst, partOf (x, 440.0 * between));
+        check (partOf (x, 440.0) > 0.02 && worst < 0.01 * partOf (x, 440.0), "sync: " + juce::String (partOf (x, 440.0)) + ", " + juce::String (worst, 6));
         playing ({ { "level1", 0 }, { "level2", 0 }, { "ring", 1 }, { "tune2", 7 } });
         x = render (c, 1.0, 1.0, 48000, 256, { 60 }).left;
-        check (partOf (x, hz (67) - hz (60), 48000) > 3 * partOf (x, hz (60), 48000), "the ring modulator gives the difference");
+        check (partOf (x, hz (67) - hz (60)) > 3 * partOf (x, hz (60)), "the ring modulator gives the difference");
     }
     {
         // The filters: each lets the bass through and not the top, the early one more of it, and each can sing
@@ -1164,7 +954,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             playing ({ { "level2", 0 }, { "cutoff", 300 }, { "filterType", (float) type } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
-            above[type] = (float) (partOf (x, 1100, 48000) / partOf (x, 110, 48000));
+            above[type] = (float) (partOf (x, 1100) / partOf (x, 110));
             playing ({ { "level1", 0 }, { "level2", 0 }, { "noise", 0.02f }, { "cutoff", 700 }, { "resonance", 1 }, { "filterType", (float) type } });
             const auto q = render (c, 1.0, 1.0, 48000, 256, { 45 });
             check (q.finite && q.peak < 1.5f && std::abs (pitchOf (q.left, 48000) - 700.0) < 70.0, "filter " + juce::String (type) + " sings: " + juce::String (pitchOf (q.left, 48000)) + ", " + juce::String (q.peak));
@@ -1173,7 +963,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         playing ({ { "highPass", 2000 } });
         const auto thin = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
         playing ({});
-        check (partOf (thin, 110, 48000) < 0.1 * partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, 110, 48000), "the high-pass takes the bass away");
+        check (partOf (thin, 110) < 0.1 * partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, 110), "the high-pass takes the bass away");
     }
     {
         // Started by the LFO, the envelope opens once a turn
@@ -1198,34 +988,12 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     for (int by : { 0, 1 })
     {
         duo.apply ({ { "loudBy", (float) by } });
-        const auto q = render (c, 0.5, 1.5);
-        check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
+        letsGo (c);
     }
-    for (int k = 0; k < 60; ++k)
+    stable (c, duo);
+    soundsOf (library, c, PatchLibrary::duoName);
     {
-        for (auto* p : duo.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k }, [&] (int) { if (rnd.nextInt (6) == 0) duo.params()[(size_t) rnd.nextInt ((int) duo.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 4.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.duo < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::duoName && library.load (i, c) && &c.instrument() == &duo, "loads " + e.name);
-        for (const auto& [id, value] : duoSynthSounds()[(size_t) e.duo].settings) check (std::abs (duo.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (duo.param (id).natural()));
-        const auto single = render (c, 2.0, 5.5, 48000, 256, { 57 }), pair = render (c, 2.0, 5.5, 48000, 256, { 50, 62 });
-        std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", two keys rms " << pair.rms << " peak " << pair.peak << std::endl;
-        check (single.finite && pair.finite && isHeard (single) && single.rms < 0.25f && pair.peak < 1.3f && single.peak < 1.3f, "level of " + e.name + said (single, pair));
-        check (single.tail < 1.0e-3f && pair.tail < 1.0e-3f, e.name + " stops");
-    }
-    check (count == (int) duoSynthSounds().size() && count >= 20, "every sound is in the library");
-    {
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 10.0, 10.0, 48000, 256, { 36 });
-        std::cout << "duophonic synth: " << (juce::Time::getMillisecondCounterHiRes() - from) / 100.0 << "% of one core" << std::endl;
+        costOf (c, "duophonic synth", { 36 }, 9);
     }
     }
 
@@ -1250,31 +1018,31 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
                     {
                         clear ({ { "wave1", (float) w }, { "shape1", shape } });
                         const auto x = play1 (key, sr);
-                        const auto right = partOf (x, hz (key), sr);
-                        double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
+                        const auto right = partOf (x, hz (key), 0.3, sr);
+                        double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, 0.3, sr));
                         check ((right > 0.03 || (w == 2 && shape < -90)) && worst < juce::jmax (0.02, right) * 0.012, "wave " + juce::String (w) + " bent to " + juce::String (shape) + ", key " + juce::String (key) + " at " + juce::String (sr) + ": " + juce::String (right) + ", " + juce::String (worst, 6));
                     }
         clear ({ { "shape1", 0 } });
         const auto triangle = play1 (57);
         clear ({ { "shape1", 100 } });
         const auto sawn = play1 (57);
-        check (partOf (triangle, 440, 48000) < 0.02 * partOf (triangle, 220, 48000) && partOf (sawn, 440, 48000) > 0.35 * partOf (sawn, 220, 48000), "a triangle bends into a saw");
+        check (partOf (triangle, 440) < 0.02 * partOf (triangle, 220) && partOf (sawn, 440) > 0.35 * partOf (sawn, 220), "a triangle bends into a saw");
 
         // 100% is ten octaves, or one for the fine kind; a route from the keyboard can undo it
         clear ({ { "from1", AtomicModule::sWheel }, { "to1", AtomicModule::dPitch }, { "amount1", 10 }, { "offset1", 0 } });
         auto x = play ({ { 0.0, M::controllerEvent (1, 1, 127) }, { 0.01, M::noteOn (1, 57, 0.8f) } }, 1.0);
-        check (partOf (x, 440, 48000) > 20 * partOf (x, 220, 48000), "a tenth of the wheel is an octave");
+        check (partOf (x, 440) > 20 * partOf (x, 220), "a tenth of the wheel is an octave");
         clear ({ { "from1", AtomicModule::sKey }, { "to1", AtomicModule::dPitch }, { "amount1", -100 } });
         check (std::abs (pitchOf (play1 (48), 48000) - hz (60)) < 2.0 && std::abs (pitchOf (play1 (72), 48000) - hz (60)) < 2.0, "every key the same note");
         clear ({ { "level1", 0 }, { "level2", 1 }, { "semi2", 7 }, { "sync", 2 } });
         x = play1 (57);
-        check (partOf (x, 220, 48000) > 0.02 && partOf (x, 220 * 1.4983, 48000) < 0.05 * partOf (x, 220, 48000), "hard sync keeps to the first oscillator");
+        check (partOf (x, 220) > 0.02 && partOf (x, 220 * 1.4983) < 0.05 * partOf (x, 220), "hard sync keeps to the first oscillator");
         clear ({ { "wave1", 0 }, { "shape1", 0 }, { "wave2", 0 }, { "shape2", 0 }, { "fm", 0.03125f } });
         x = play1 (57); // an index of 1: Bessel's 0.44 and 0.77 either side
-        check (partOf (x, 440, 48000) > 0.1 * partOf (x, 220, 48000), "FM adds what was not there");
+        check (partOf (x, 440) > 0.1 * partOf (x, 220), "FM adds what was not there");
         clear ({ { "level1", 0 }, { "ring", 1 }, { "wave1", 0 }, { "shape1", 0 }, { "wave2", 0 }, { "shape2", 0 }, { "semi2", 7 } });
         x = play1 (57);
-        check (partOf (x, 220 * 2.4983, 48000) > 0.05 && partOf (x, 220, 48000) < 0.01, "ring gives the sum and the difference");
+        check (partOf (x, 220 * 2.4983) > 0.05 && partOf (x, 220) < 0.01, "ring gives the sum and the difference");
 
         // Every filter: heard, finite and of a sensible level, however resonant; the low-passes let less through above
         for (int type = 0; type < AtomicModule::numFilterTypes; ++type)
@@ -1300,7 +1068,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         check (std::abs (rung - 440.0) < 12.0, "a comb rings at the key: " + juce::String (rung));
         clear ({ { "out1", 0 }, { "series", 1 }, { "filter1", AtomicModule::clean2 }, { "cutoff1", 300 }, { "filter2", 0 }, { "out2", 1 }, { "balance1", 0 } });
         x = play1 (45);
-        check (partOf (x, 110, 48000) > 0.02 && partOf (x, 1760, 48000) < 0.02 * partOf (x, 110, 48000), "one filter into the other");
+        check (partOf (x, 110) > 0.02 && partOf (x, 1760) < 0.02 * partOf (x, 110), "one filter into the other");
 
         // The first envelope: a sustain that falls away, and one that goes round until the key is let go
         clear ({ { "fade1", 300 }, { "decay1", 10 } });
@@ -1311,7 +1079,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         check (q.rms > 0.01f && q.tail < 1.0e-4f, "however it goes round, the loudness stops with the key: " + juce::String (q.tail));
         clear ({ { "from1", AtomicModule::sPressure }, { "to1", AtomicModule::dVolume }, { "amount1", -100 } });
         x = play ({ { 0.0, M::noteOn (1, 60, 0.8f) }, { 0.3, M::channelPressureChange (1, 127) } }, 0.9);
-        check (partOf (x, hz (60), 48000, 0.6) < 1.0e-3, "pressure can move the volume");
+        check (partOf (x, hz (60), 0.6) < 1.0e-3, "pressure can move the volume");
         for (int kind = 0; kind <= 6; ++kind)
             for (float a : { 0.0f, 1.0f })
             {
@@ -1320,32 +1088,11 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
                 check (d.finite && d.rms > 0.03f && d.rms < 0.6f && d.peak < 1.8f, "drive " + juce::String (kind) + " at " + juce::String (a) + ": rms " + juce::String (d.rms) + " peak " + juce::String (d.peak));
             }
     }
-    for (int k = 0; k < 90; ++k)
-    {
-        for (auto* p : atom.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.5, rates[k % 3], 64, { 20 + k, 60 }, [&] (int) { if (rnd.nextInt (6) == 0) atom.params()[(size_t) rnd.nextInt ((int) atom.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 8.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.atomic < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::atomicName && library.load (i, c) && &c.instrument() == &atom, "loads " + e.name);
-        for (const auto& [id, value] : atomicSounds()[(size_t) e.atomic].settings) check (std::abs (atom.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (atom.param (id).natural()));
-        const auto single = render (c, 2.0, 7.0, 48000, 256, { 57 }), pair = render (c, 2.0, 7.0, 48000, 256, { 48, 60, 64, 67 });
-        std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << pair.rms << " peak " << pair.peak << std::endl;
-        check (single.finite && pair.finite && isHeard (single) && single.rms < 0.25f && single.peak > 0.08f && pair.peak < 1.4f && single.peak < 1.3f, "level of " + e.name + said (single, pair));
-        check (single.tail < 1.0e-3f && pair.tail < 1.0e-3f, e.name + " stops: " + juce::String (pair.tail));
-    }
-    check (count == (int) atomicSounds().size() && count >= 24, "every sound is in the library");
+    stable (c, atom, { 90, 3.0f });
+    soundsOf (library, c, PatchLibrary::atomicName);
     {
         check (library.load (library.indexOf ("Event Horizon", "Atomic Galaxy pads"), c), "a pad to time");
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 40, 43, 48, 52, 55, 60, 64 });
-        std::cout << "atomic galaxy: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core, eight notes" << std::endl;
+        costOf (c, "atomic galaxy", { 36, 40, 43, 48, 52, 55, 60, 64 }, 41);
     }
     }
 
@@ -1355,16 +1102,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     c.use (poly);
     check (&c.instrument() == &poly && poly.info.isInstrument, "an instrument of its own");
     const Module::Settings onlyA { { "bSaw", 0 }, { "bLevel", 0 }, { "bTune", 0 }, { "cutoff", 18000 }, { "resonance", 0 }, { "envAmount", 0 }, { "vintage", 0 }, { "touch", 0 } };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 36, 48, 60, 76 })
-        {
-            poly.apply (onlyA);
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 36, 48, 60, 76 }, [&] { poly.apply (onlyA); });
     {
         // A synced two octaves up, to B a fourth down, comes round with B, without whistles
         const auto synced = [&] (bool on)
@@ -1373,15 +1111,15 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             return render (c, 1.0, 1.0, 48000, 256, { 50 }).left;
         };
         const auto with = synced (true), without = synced (false);
-        const auto right = partOf (with, hz (45), 48000);
-        check (right > 0.004 && partOf (without, hz (45), 48000) < 0.1 * right, "sync makes A come round with B: " + juce::String (right) + ", without " + juce::String (partOf (without, hz (45), 48000)));
-        double worst = 0; for (double between = 1.37; between < 40.0; between += 1.0) worst = juce::jmax (worst, partOf (with, hz (45) * between, 48000));
+        const auto right = partOf (with, hz (45));
+        check (right > 0.004 && partOf (without, hz (45)) < 0.1 * right, "sync makes A come round with B: " + juce::String (right) + ", without " + juce::String (partOf (without, hz (45))));
+        double worst = 0; for (double between = 1.37; between < 40.0; between += 1.0) worst = juce::jmax (worst, partOf (with, hz (45) * between));
         check (worst < right * 0.02, "and without whistles: " + juce::String (worst / right, 6));
 
         // The envelope bends A down to its note
         poly.apply ({ { "bLevel", 0 }, { "bTune", 0 }, { "pmEnv", 0.6f }, { "pmFreqA", 1 }, { "filterDecay", 200 }, { "filterSustain", 0 }, { "cutoff", 18000 }, { "envAmount", 0 }, { "vintage", 0 } });
         const auto x = render (c, 1.5, 1.5, 48000, 256, { 57 }).left;
-        check (partOf (x, hz (57), 48000, 0.0) < 0.3 * partOf (x, hz (57), 48000, 1.0), "poly mod sweeps A's pitch");
+        check (partOf (x, hz (57), 0.0) < 0.3 * partOf (x, hz (57), 1.0), "poly mod sweeps A's pitch");
     }
     {
         // Seven keys at once: five voices let the first two go, ten keep them
@@ -1389,7 +1127,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             poly.apply ({ { "voicing", (float) voicing }, { "bLevel", 0 }, { "cutoff", 18000 }, { "envAmount", 0 }, { "vintage", 0 } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 45, 52, 55, 59, 62, 66, 69 }).left;
-            return partOf (x, hz (45), 48000) / partOf (x, hz (69), 48000);
+            return partOf (x, hz (45)) / partOf (x, hz (69));
         };
         const auto inFive = first (0), inTen = first (1);
         check (inFive < 0.1 && inTen > 0.3, "five voices, or ten: " + juce::String (inFive) + ", " + juce::String (inTen));
@@ -1402,38 +1140,13 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     for (int voicing : { 0, 1, 2 })
     {
         poly.apply ({ { "voicing", (float) voicing } });
-        const auto q = render (c, 0.5, 1.5);
-        check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
-        const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-        check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        letsGo (c);
     }
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : poly.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "loudRelease", "loudAttack" }) poly.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) poly.params()[(size_t) rnd.nextInt ((int) poly.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.poly < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::polyName && library.load (i, c) && &c.instrument() == &poly, "loads " + e.name);
-        for (const auto& [id, value] : vintagePolySounds()[(size_t) e.poly].settings) check (std::abs (poly.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (poly.param (id).natural()));
-        const auto isUnison = poly.param ("voicing").choiceIndex() == 2;
-        const auto one = render (c, 2.0, 5.5, 48000, 256, { isUnison ? 45 : 60 }), four = render (c, 2.0, 5.5);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) vintagePolySounds().size() && count >= 20, "every sound is in the library");
+    stable (c, poly, { 60, 3.0f, { "loudRelease", "loudAttack" } });
+    soundsOf (library, c, PatchLibrary::polyName);
     {
         library.load (library.indexOf ("Ten Voice Choir", "Vintage Poly pads"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74 });
-        std::cout << "vintage poly, ten notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "vintage poly, ten notes", { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74 }, 62);
     }
     }
 
@@ -1445,20 +1158,13 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     check (FmMatrixModule::depthOf (0.0f) == 0.0f && FmMatrixModule::ratioOf (2, 0.0f) == 1.0f && FmMatrixModule::ratioOf (3, 0.5f) == 3.0f && FmMatrixModule::ratioOf (0, 0.0f) == 0.25f,
            "ratios and depths");
     const Module::Settings pure { { "op1sustain", 1 }, { "op1touch", 0 }, { "touch", 0 } };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 36, 48, 60, 76, 100 })
-        {
-            fx.apply (pure);
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * 2.5, sr) < right * 0.01, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-        }
+    inTune (c, { 24, 36, 48, 60, 76, 100 }, [&] { fx.apply (pure); });
     for (int wave = 1; wave < 8; ++wave)
     {
         fx.apply ({ { "op1sustain", 1 }, { "op1wave", (float) wave } });
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 100 }).left;
-        double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (100) * between < 19000) worst = juce::jmax (worst, partOf (x, hz (100) * between, 48000));
-        const auto loudest = juce::jmax (partOf (x, hz (100), 48000), partOf (x, 2 * hz (100), 48000)); // bumps start an octave up
+        double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (100) * between < 19000) worst = juce::jmax (worst, partOf (x, hz (100) * between));
+        const auto loudest = juce::jmax (partOf (x, hz (100)), partOf (x, 2 * hz (100))); // bumps start an octave up
         check (worst < loudest * 0.01, "wave " + juce::String (wave) + " has no whistles at the top: " + juce::String (worst, 6));
     }
     {
@@ -1466,65 +1172,39 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             fx.apply (s);
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-            return partOf (x, 2 * hz (57), 48000) / partOf (x, hz (57), 48000);
+            return partOf (x, 2 * hz (57)) / partOf (x, hz (57));
         };
         const auto plain = overtone ({ { "op1sustain", 1 } }), changed = overtone ({ { "op1sustain", 1 }, { "op2sustain", 1 }, { "mod12", 0.4f } }),
                    itself = overtone ({ { "op1sustain", 1 }, { "mod11", 0.6f } });
         check (plain < 0.01 && changed > 0.1 && itself > 0.1, "one operator changes another, or itself: " + juce::String (plain) + ", " + juce::String (changed) + ", " + juce::String (itself));
         fx.apply ({ { "op1sustain", 1 }, { "out1", 0 }, { "op2sustain", 1 }, { "op2coarse", 3 }, { "out2", 1 } });
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (x, 2 * hz (57), 48000) > 10 * partOf (x, hz (57), 48000), "what is heard is chosen, at its own ratio");
+        check (partOf (x, 2 * hz (57)) > 10 * partOf (x, hz (57)), "what is heard is chosen, at its own ratio");
         for (int key : { 40, 64 })
         {
             fx.apply ({ { "op1sustain", 1 }, { "op1fixed", 1 }, { "op1hz", 1000 } });
             const auto y = render (c, 1.0, 1.0, 48000, 256, { key }).left;
-            check (partOf (y, 1000, 48000) > 0.05, "a fixed pitch stays, whatever the key");
+            check (partOf (y, 1000) > 0.05, "a fixed pitch stays, whatever the key");
         }
         // The wheel deepens all of it, through a route
         const auto withWheel = [&] (int value)
         {
             fx.apply ({ { "op1sustain", 1 }, { "op2sustain", 1 }, { "mod12", 0.25f }, { "route1from", 4 }, { "route1to", 7 }, { "route1amount", 100 } });
             const auto y = play ({ { 0.0, M::controllerEvent (1, 1, value) }, { 0.01, M::noteOn (1, 57, 0.8f) }, { 1.0, M::noteOff (1, 57) } }, 1.3);
-            return partOf (y, 3 * hz (57), 48000) / partOf (y, hz (57), 48000);
+            return partOf (y, 3 * hz (57)) / partOf (y, hz (57));
         };
         check (withWheel (127) > 2.0 * withWheel (0), "routes move it: " + juce::String (withWheel (0)) + ", " + juce::String (withWheel (127)));
     }
     for (int mode : { 0, 1, 2 })
     {
         fx.apply ({ { "voices", (float) mode }, { "op2sustain", 1 }, { "mod12", 0.3f }, { "mod22", 0.3f } });
-        const auto q = render (c, 0.5, 1.5);
-        check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
-        const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-        check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        letsGo (c);
     }
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : fx.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (int n = 1; n <= 6; ++n) { fx.param ("op" + juce::String (n) + "release").set (0.1f); fx.param ("op" + juce::String (n) + "attack").set (0.1f); }
-        fx.param ("volume").reset(); // six operators at full over four notes are loud by design; this is about staying stable
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) fx.params()[(size_t) rnd.nextInt ((int) fx.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.fmMatrix < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::fmMatrixName && library.load (i, c) && &c.instrument() == &fx, "loads " + e.name);
-        for (const auto& [id, value] : fmMatrixSounds()[(size_t) e.fmMatrix].settings) check (std::abs (fx.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (fx.param (id).natural()));
-        const auto isChords = fx.param ("voices").choiceIndex() == 0;
-        const auto one = render (c, 2.0, 7.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 7.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) fmMatrixSounds().size() && count >= 24, "every sound is in the library");
+    stable (c, fx, { 60, 5.0f, { "op1release", "op1attack", "op2release", "op2attack", "op3release", "op3attack", "op4release", "op4attack", "op5release", "op5attack", "op6release", "op6attack" } });
+    soundsOf (library, c, PatchLibrary::fmMatrixName);
     {
         library.load (library.indexOf ("Tine Piano", "FM Matrix keys"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
-        std::cout << "fm matrix, eight notes of four operators: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "fm matrix, eight notes of four operators", { 36, 43, 48, 52, 55, 60, 64, 67 }, 45);
     }
     }
 
@@ -1560,37 +1240,28 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         all.insert (all.end(), more.begin(), more.end());
         gp.apply (all);
     };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 36, 48, 60, 76 })
-        {
-            gp.apply (plainOne);
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 36, 48, 60, 76 }, [&] { gp.apply (plainOne); });
     {
         // Layer II sounds with layer I, a fifth up here
         sines ({ { "twoLevel", 0.8f }, { "twoTune", 7 } });
         auto x = render (c, 1.0, 1.0, 48000, 256, { 48 }).left;
-        const auto one = partOf (x, hz (48), 48000), two = partOf (x, hz (55), 48000);
+        const auto one = partOf (x, hz (48)), two = partOf (x, hz (55));
         sines ({ { "twoTune", 7 } });
         x = render (c, 1.0, 1.0, 48000, 256, { 48 }).left;
-        check (one > 0.03 && two > 0.03 && partOf (x, hz (55), 48000) < 0.01 * two, "two layers: " + juce::String (one) + ", " + juce::String (two));
+        check (one > 0.03 && two > 0.03 && partOf (x, hz (55)) < 0.01 * two, "two layers: " + juce::String (one) + ", " + juce::String (two));
 
         // The high-pass filter takes the low notes away
         sines ({});
-        const auto open = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+        const auto open = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48));
         sines ({ { "oneHigh", 2000 } });
-        const auto cut = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+        const auto cut = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48));
         check (cut < 0.05 * open, "high-pass: " + juce::String (cut / open));
 
         // The filter envelope opens the low-pass, then closes it again
         gp.apply ({ { "twoLevel", 0 }, { "oneLow", 200 }, { "oneStart", 0 }, { "onePeak", 1 }, { "oneAttack", 1 }, { "oneDecay", 150 }, { "drift", 0 } });
         x = render (c, 1.5, 1.5, 48000, 256, { 45 }).left;
-        check (partOf (x, hz (45) * 10, 48000, 0.0) > 3 * partOf (x, hz (45) * 10, 48000, 1.0), "the filter envelope sweeps: " + juce::String (partOf (x, hz (45) * 10, 48000, 0.0))
-               + ", " + juce::String (partOf (x, hz (45) * 10, 48000, 1.0)));
+        check (partOf (x, hz (45) * 10, 0.0) > 3 * partOf (x, hz (45) * 10, 1.0), "the filter envelope sweeps: " + juce::String (partOf (x, hz (45) * 10, 0.0))
+               + ", " + juce::String (partOf (x, hz (45) * 10, 1.0)));
     }
     {
         // Struck harder: brighter and louder
@@ -1598,7 +1269,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto brightness = [&] (int strength)
         {
             const auto x = play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) strength) } }, 1.0);
-            return partOf (x, hz (45) * 8, 48000) / partOf (x, hz (45), 48000);
+            return partOf (x, hz (45) * 8) / partOf (x, hz (45));
         };
         const auto soft = brightness (30), hard = brightness (127);
         check (hard > 3 * soft, "harder is brighter: " + juce::String (soft) + ", " + juce::String (hard));
@@ -1612,7 +1283,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto after = [&] (M message)
         {
             const auto x = play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 100) }, { 0.2, message } }, 1.0);
-            return partOf (x, hz (45) * 8, 48000, 0.5) / partOf (x, hz (45), 48000, 0.5);
+            return partOf (x, hz (45) * 8, 0.5) / partOf (x, hz (45), 0.5);
         };
         gp.apply (pressed);
         const auto none = after (M::aftertouchChange (1, 60, 127)), all = after (M::channelPressureChange (1, 127)), one = after (M::aftertouchChange (1, 45, 127));
@@ -1630,35 +1301,35 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         check (swelled > 3 * unpressed, "pressure swells: " + juce::String (swelled / unpressed));
         sines ({ { "pressPitch", 2 } });
         const auto x = play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) 100) }, { 0.1, M::channelPressureChange (1, 127) } }, 1.0);
-        check (partOf (x, hz (59), 48000, 0.5) > 10 * partOf (x, hz (57), 48000, 0.5), "and bends it up");
+        check (partOf (x, hz (59), 0.5) > 10 * partOf (x, hz (57), 0.5), "and bends it up");
     }
     {
         // The ribbon bends every note, as far as its range, and springs back; the pitch wheel too
         sines ({});
         gp.param ("ribbon").set (1.0f);
         auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (x, hz (69), 48000) > 10 * partOf (x, hz (57), 48000), "the ribbon bends up an octave");
+        check (partOf (x, hz (69)) > 10 * partOf (x, hz (57)), "the ribbon bends up an octave");
         sines ({ { "ribbonRange", 5 } });
         gp.param ("ribbon").set (0.0f);
         x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (x, hz (52), 48000) > 10 * partOf (x, hz (57), 48000), "or down as far as it is set");
+        check (partOf (x, hz (52)) > 10 * partOf (x, hz (57)), "or down as far as it is set");
         sines ({ { "bendRange", 12 } });
         x = play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) 100) }, { 0.1, M::pitchWheel (1, 16383) } }, 1.0);
-        check (partOf (x, hz (69), 48000, 0.5) > 10 * partOf (x, hz (57), 48000, 0.5), "and the pitch wheel");
+        check (partOf (x, hz (69), 0.5) > 10 * partOf (x, hz (57), 0.5), "and the pitch wheel");
     }
     {
         // The ring modulator: a sine times a sine is their sum and their difference
         sines ({ { "ringDepth", 1 }, { "ringKeys", 1 }, { "ringSpeed", 261.63f * 1.5f } });
         auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (x, 550, 48000) > 0.02 && partOf (x, 110, 48000) > 0.02 && partOf (x, 220, 48000) < 0.05 * partOf (x, 550, 48000), "ring modulation follows the keys: "
-               + juce::String (partOf (x, 550, 48000)) + ", " + juce::String (partOf (x, 220, 48000)));
+        check (partOf (x, 550) > 0.02 && partOf (x, 110) > 0.02 && partOf (x, 220) < 0.05 * partOf (x, 550), "ring modulation follows the keys: "
+               + juce::String (partOf (x, 550)) + ", " + juce::String (partOf (x, 220)));
         sines ({ { "ringDepth", 1 }, { "ringSpeed", 100 } });
         x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (x, 320, 48000) > 0.02 && partOf (x, 120, 48000) > 0.02 && partOf (x, 220, 48000) < 0.05 * partOf (x, 320, 48000), "or is set in hertz");
+        check (partOf (x, 320) > 0.02 && partOf (x, 120) > 0.02 && partOf (x, 220) < 0.05 * partOf (x, 320), "or is set in hertz");
         sines ({ { "ringDepth", 1 }, { "ringSpeed", 100 }, { "ringDecay", 300 } });
         x = render (c, 1.5, 1.5, 48000, 256, { 57 }).left;
-        check (partOf (x, 320, 48000, 1.0) < 0.1 * partOf (x, 320, 48000, 0.0) && partOf (x, 220, 48000, 1.0) > 1.5 * partOf (x, 220, 48000, 0.0),
-               "and its envelope fades it: " + juce::String (partOf (x, 320, 48000, 0.0)) + " to " + juce::String (partOf (x, 320, 48000, 1.0)));
+        check (partOf (x, 320, 1.0) < 0.1 * partOf (x, 320, 0.0) && partOf (x, 220, 1.0) > 1.5 * partOf (x, 220, 0.0),
+               "and its envelope fades it: " + juce::String (partOf (x, 320, 0.0)) + " to " + juce::String (partOf (x, 320, 1.0)));
     }
     {
         // Nine keys at once: eight voices let the first go
@@ -1666,44 +1337,20 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             sines ({});
             const auto x = render (c, 1.0, 1.0, 48000, 256, keys).left;
-            return partOf (x, hz (45), 48000) / partOf (x, hz (keys.back()), 48000);
+            return partOf (x, hz (45)) / partOf (x, hz (keys.back()));
         };
         const auto eight = first ({ 45, 47, 49, 51, 53, 55, 58, 60 }), nine = first ({ 45, 47, 49, 51, 53, 55, 58, 60, 62 });
         check (eight > 0.3 && nine < 0.1, "eight voices: " + juce::String (eight) + ", " + juce::String (nine));
     }
     {
         gp.apply ({});
-        const auto q = render (c, 0.5, 2.0);
-        check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
-        const auto twelve = render (c, 1.0, 3.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-        check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        letsGo (c, {}, 2.0);
     }
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : gp.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "oneLoudRelease", "oneLoudAttack", "twoLoudRelease", "twoLoudAttack" }) gp.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) gp.params()[(size_t) rnd.nextInt ((int) gp.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.grand < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::grandName && library.load (i, c) && &c.instrument() == &gp, "loads " + e.name);
-        for (const auto& [id, value] : grandPolySounds()[(size_t) e.grand].settings) check (std::abs (gp.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (gp.param (id).natural()));
-        const auto one = render (c, 2.0, 8.0, 48000, 256, { 60 }), four = render (c, 2.0, 8.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) grandPolySounds().size() && count >= 24, "every sound is in the library");
+    stable (c, gp, { 60, 3.0f, { "oneLoudRelease", "oneLoudAttack", "twoLoudRelease", "twoLoudAttack" } });
+    soundsOf (library, c, PatchLibrary::grandName);
     {
         library.load (library.indexOf ("Grand Strings", "Grand Poly pads"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
-        std::cout << "grand poly, eight notes of two layers: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "grand poly, eight notes of two layers", { 36, 43, 48, 52, 55, 60, 64, 67 }, 61);
     }
     }
 
@@ -1719,16 +1366,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         all.insert (all.end(), more.begin(), more.end());
         ml.apply (all);
     };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 36, 48, 60, 76 })
-        {
-            lead ({});
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.05 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 36, 48, 60, 76 }, [&] { lead ({}); });
     {
         // Oscillator 2, 17 semitones up and synced, comes round with 1, without whistles
         const auto synced = [&] (bool on)
@@ -1737,9 +1375,9 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             return render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
         };
         const auto with = synced (true), without = synced (false);
-        const auto right = partOf (with, hz (45), 48000);
-        check (right > 0.004 && partOf (without, hz (45), 48000) < 0.1 * right, "sync makes 2 come round with 1: " + juce::String (right));
-        double worst = 0; for (double between = 1.37; between < 40.0; between += 1.0) worst = juce::jmax (worst, partOf (with, hz (45) * between, 48000));
+        const auto right = partOf (with, hz (45));
+        check (right > 0.004 && partOf (without, hz (45)) < 0.1 * right, "sync makes 2 come round with 1: " + juce::String (right));
+        double worst = 0; for (double between = 1.37; between < 40.0; between += 1.0) worst = juce::jmax (worst, partOf (with, hz (45) * between));
         check (worst < right * 0.02, "and without whistles: " + juce::String (worst / right, 6));
 
         // FM: a sine bent by a sine grows overtones
@@ -1747,20 +1385,20 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             lead ({ { "wave1", 3 }, { "wave2", 3 }, { "mix", 1 }, { "fm", amount } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-            return partOf (x, hz (57) * 2, 48000) / partOf (x, hz (57), 48000);
+            return partOf (x, hz (57) * 2) / partOf (x, hz (57));
         };
         const auto plainSine = bentBy (0.0f), bent = bentBy (0.6f);
         check (plainSine < 0.01 && bent > 0.1, "FM: " + juce::String (plainSine) + ", " + juce::String (bent));
 
         // The kinds of filter: high-pass takes the low notes away, the notch one pitch
         lead ({ { "wave1", 3 } });
-        const auto open = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+        const auto open = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48));
         lead ({ { "wave1", 3 }, { "filterType", 2 }, { "cutoff", 2000 } });
-        const auto highPassed = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+        const auto highPassed = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48));
         lead ({ { "wave1", 3 }, { "filterType", 4 }, { "cutoff", (float) hz (48) } });
-        const auto notched = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+        const auto notched = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48));
         lead ({ { "wave1", 3 }, { "filterType", 3 }, { "cutoff", (float) hz (48) } });
-        const auto banded = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48), 48000);
+        const auto banded = partOf (render (c, 1.0, 1.0, 48000, 256, { 48 }).left, hz (48));
         check (highPassed < 0.05 * open && notched < 0.1 * open && banded > 0.5 * open, "filters: " + juce::String (highPassed / open) + ", " + juce::String (notched / open)
                + ", " + juce::String (banded / open));
     }
@@ -1770,7 +1408,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto brightness = [&] (std::vector<Event> events)
         {
             const auto x = play (events, 1.0);
-            return partOf (x, hz (45) * 8, 48000, 0.5) / partOf (x, hz (45), 48000, 0.5);
+            return partOf (x, hz (45) * 8, 0.5) / partOf (x, hz (45), 0.5);
         };
         ml.apply (dark);
         const auto still = brightness ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 127) } });
@@ -1789,7 +1427,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             ml.apply ({ { "mode", (float) playing }, { "cutoff", 200 }, { "filterEnv", 100 }, { "filterDecay", 80 }, { "filterSustain", 0 }, { "vibrato", 0 } });
             const auto x = play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 100) }, { 0.5, M::noteOn (1, 52, (juce::uint8) 100) } }, 1.0);
-            return partOf (x, hz (52) * 8, 48000, 0.5);
+            return partOf (x, hz (52) * 8, 0.5);
         };
         const auto again = restruck (1), smooth = restruck (2);
         check (again > 3 * smooth, "one note starts again, legato slides on: " + juce::String (again) + ", " + juce::String (smooth));
@@ -1800,7 +1438,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             lead ({ { "wave1", 3 }, { "unison", together ? 1.0f : 0.0f }, { "unisonDetune", 0 } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 45, 49, 53, 58, 62 }).left;
-            return partOf (x, hz (45), 48000) / partOf (x, hz (62), 48000);
+            return partOf (x, hz (45)) / partOf (x, hz (62));
         };
         const auto apart = first (false), together = first (true);
         check (apart > 0.3 && together < 0.1, "unison: " + juce::String (apart) + ", " + juce::String (together));
@@ -1809,38 +1447,13 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         for (bool together : { false, true })
         {
             ml.apply ({ { "mode", (float) playing }, { "unison", together ? 1.0f : 0.0f } });
-            const auto q = render (c, 0.5, 1.5);
-            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
-            const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+            letsGo (c);
         }
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : ml.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "loudRelease", "loudAttack" }) ml.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) ml.params()[(size_t) rnd.nextInt ((int) ml.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.morph < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::morphName && library.load (i, c) && &c.instrument() == &ml, "loads " + e.name);
-        for (const auto& [id, value] : morphLeadSounds()[(size_t) e.morph].settings) check (std::abs (ml.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (ml.param (id).natural()));
-        const auto isChords = ml.param ("mode").choiceIndex() == 0;
-        const auto one = render (c, 2.0, 6.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 6.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) morphLeadSounds().size() && count >= 20, "every sound is in the library");
+    stable (c, ml, { 60, 3.0f, { "loudRelease", "loudAttack" } });
+    soundsOf (library, c, PatchLibrary::morphName);
     {
         library.load (library.indexOf ("Morph Pad", "Morph Lead pads"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74, 77, 79 });
-        std::cout << "morph lead, twelve notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "morph lead, twelve notes", { 36, 43, 48, 52, 55, 60, 64, 67, 71, 74, 77, 79 }, 78);
     }
     }
 
@@ -1856,16 +1469,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         all.insert (all.end(), more.begin(), more.end());
         hs.apply (all);
     };
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 36, 48, 60, 76 })
-        {
-            hyper ({});
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.03 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 36, 48, 60, 76 }, [&] { hyper ({}); }, { 0.03, 0.05, 0.01 });
     {
         // The HyperSaw: in tune, however far apart its saws
         hyper ({ { "osc1Model", 1 }, { "osc1Shape", 0.4f } });
@@ -1877,7 +1481,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             hyper (more);
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
-            return partOf (x, hz (45) * 4, 48000) / partOf (x, hz (45), 48000);
+            return partOf (x, hz (45) * 4) / partOf (x, hz (45));
         };
         const auto start = bright ({ { "osc1Model", 2 }, { "osc1Shape", 0 } }), end = bright ({ { "osc1Model", 2 }, { "osc1Shape", 1 } });
         check (std::abs (std::log (start / end)) > std::log (2.0), "the wavetable sweeps: " + juce::String (start) + ", " + juce::String (end));
@@ -1885,7 +1489,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         check (high > 3 * low, "grains sing higher: " + juce::String (low) + ", " + juce::String (high));
         hyper ({ { "osc1Model", 3 }, { "osc1Formant", 17 } });
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
-        check (partOf (x, hz (45) * 1.5, 48000) < 0.05 * partOf (x, hz (45), 48000) + 0.05 * partOf (x, hz (45) * 6, 48000), "and stay on the note");
+        check (partOf (x, hz (45) * 1.5) < 0.05 * partOf (x, hz (45)) + 0.05 * partOf (x, hz (45) * 6), "and stay on the note");
     }
     {
         // Two filters: in a row a low-pass and a high-pass leave nothing, side by side both; one for each oscillator
@@ -1900,7 +1504,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto twoAt = [&] (int routed)
         {
             hyper ({ { "osc2Level", 0.8f }, { "osc2Semi", 19 }, { "cutoff1", 60 }, { "type2", 0 }, { "cutoff2", 18000 }, { "routing", (float) routed } });
-            return partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, hz (64), 48000);
+            return partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, hz (64));
         };
         const auto alone = twoAt (2), shared = twoAt (0);
         check (alone > 10 * shared, "one filter for each oscillator: " + juce::String (alone) + ", " + juce::String (shared));
@@ -1911,14 +1515,14 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             hyper ({ { "cutoff1", 250 }, { "route1From", 6 }, { "route1To", 6 }, { "route1Amount", 100 } });
             const auto x = play (events, 1.0);
-            return partOf (x, hz (45) * 8, 48000, 0.5) / partOf (x, hz (45), 48000, 0.5);
+            return partOf (x, hz (45) * 8, 0.5) / partOf (x, hz (45), 0.5);
         };
         const auto still = brightness ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 100) } });
         const auto wheeled = brightness ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 100) }, { 0.1, M::controllerEvent (1, 1, 127) } });
         check (wheeled > 3 * still, "the wheel opens the filters: " + juce::String (still) + ", " + juce::String (wheeled));
         hyper ({ { "osc1Model", 2 }, { "route3From", 9 }, { "route3To", 0 }, { "route3Amount", 50 } });
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 72 }).left;
-        check (partOf (x, hz (78), 48000) > 5 * partOf (x, hz (72), 48000), "the key moves the pitch");
+        check (partOf (x, hz (78)) > 5 * partOf (x, hz (72)), "the key moves the pitch");
     }
     {
         // Four voices to a key: five keys are more than sixteen voices hold
@@ -1926,7 +1530,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             hyper ({ { "osc1Model", 2 }, { "unison", (float) perKey }, { "unisonDetune", 0 } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 45, 49, 53, 58, 62 }).left;
-            return partOf (x, hz (45), 48000) / partOf (x, hz (62), 48000);
+            return partOf (x, hz (45)) / partOf (x, hz (62));
         };
         const auto alone = first (0), four = first (3);
         check (alone > 0.3 && four < 0.1, "unison: " + juce::String (alone) + ", " + juce::String (four));
@@ -1968,7 +1572,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             hyper ({ { "osc1Level", 0 }, { "osc1Semi", 7 }, { "osc2Model", 0 }, { "osc2Level", 0.8f }, { "fm", amount } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
-            return partOf (x, hz (33), 48000) / partOf (x, hz (45), 48000);
+            return partOf (x, hz (33)) / partOf (x, hz (45));
         };
         const auto plain = below (0), bent = below (0.6f);
         check (bent > 0.1 && bent > 10 * plain, "FM: " + juce::String (plain) + ", " + juce::String (bent));
@@ -1977,7 +1581,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto third = [&] (float wave)
         {
             hyper ({ { "osc1Level", 0 }, { "osc3Wave", wave }, { "osc3Semi", 12 }, { "osc3Level", 0.8f } });
-            return partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, hz (57), 48000);
+            return partOf (render (c, 1.0, 1.0, 48000, 256, { 45 }).left, hz (57));
         };
         const auto none = third (0), sine = third (3);
         check (sine > 0.05 && none < 0.001, "the third oscillator: " + juce::String (none) + ", " + juce::String (sine));
@@ -1987,7 +1591,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             hyper ({ { "osc1Model", 0 }, { "type1", type }, { "cutoff1", 300 } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
-            return partOf (x, hz (45) * 8, 48000) / partOf (x, hz (45), 48000);
+            return partOf (x, hz (45) * 8) / partOf (x, hz (45));
         };
         const auto six = through (5), twelve = through (6), eighteen = through (7), full = through (0);
         check (six > 2 * twelve && twelve > 2 * eighteen && eighteen > 2 * full, "ladders: " + juce::String (six) + ", " + juce::String (twelve) + ", " + juce::String (eighteen) + ", " + juce::String (full));
@@ -2020,14 +1624,14 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         check (falling < 0.1 * level && rising > 2.0 * late ({ { "loudSustain", 0.2f } }), "sustain slopes: " + juce::String (level) + ", " + juce::String (falling) + ", " + juce::String (rising));
         hyper ({ { "osc1Model", 0 }, { "cutoff1", 200 }, { "route1From", 10 }, { "route1To", 6 }, { "route1Amount", 100 }, { "env3Attack", 1 }, { "env3Decay", 600 }, { "env3Sustain", 0 } });
         const auto x = play ({ { 0.0, M::noteOn (1, 45, (juce::uint8) 100) } }, 1.3);
-        const auto early = partOf (x, hz (45) * 8, 48000, 0.0) / partOf (x, hz (45), 48000, 0.0), after = partOf (x, hz (45) * 8, 48000, 1.0) / partOf (x, hz (45), 48000, 1.0);
+        const auto early = partOf (x, hz (45) * 8, 0.0) / partOf (x, hz (45), 0.0), after = partOf (x, hz (45) * 8, 1.0) / partOf (x, hz (45), 1.0);
         check (early > 5 * after, "envelope 3 closes the filter: " + juce::String (early) + ", " + juce::String (after));
     }
     {
         // Eight voices to a key: three keys are more than sixteen voices hold
         hyper ({ { "osc1Model", 2 }, { "unison", 7 }, { "unisonDetune", 0 } });
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 45, 53, 62 }).left;
-        check (partOf (x, hz (45), 48000) < 0.1 * partOf (x, hz (62), 48000), "eight to a key");
+        check (partOf (x, hz (45)) < 0.1 * partOf (x, hz (62)), "eight to a key");
     }
     {
         // The EQ lifts and cuts where it is set, and drive keeps a level
@@ -2035,7 +1639,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         {
             more.push_back ({ "osc1Model", 0 });
             hyper (more);
-            return partOf (render (c, 1.0, 1.0, 48000, 256, { 33 }).left, f, 48000);
+            return partOf (render (c, 1.0, 1.0, 48000, 256, { 33 }).left, f);
         };
         const auto lowPlain = band ({}, hz (33)), lowUp = band ({ { "eqLow", 12 } }, hz (33));
         const auto highPlain = band ({}, hz (33) * 128), highDown = band ({ { "eqHigh", -12 } }, hz (33) * 128);
@@ -2071,40 +1675,13 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         for (int perKey : { 0, 3, 7 })
         {
             hs.apply ({ { "mode", (float) playing }, { "unison", (float) perKey } });
-            const auto q = render (c, 0.5, 1.5);
-            check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
-            const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-            check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+            letsGo (c);
         }
-    for (int k = 0; k < 60; ++k)
-    {
-        for (auto* p : hs.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "loudRelease", "loudAttack" }) hs.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k, 50 + k, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) hs.params()[(size_t) rnd.nextInt ((int) hs.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 9.0f, "stable however it is set: " + juce::String (q.peak));
-    }
-    count = 0;
-    Chain fresh; // the LFOs never stop, and where the tests above left them changes how a sound ends
-    auto& own = fresh.hyperSynth();
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.hyper < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::hyperName && library.load (i, fresh) && &fresh.instrument() == &own, "loads " + e.name);
-        for (const auto& [id, value] : hyperSynthSounds()[(size_t) e.hyper].settings) check (std::abs (own.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (own.param (id).natural()));
-        const auto isChords = own.param ("mode").choiceIndex() == 0;
-        const auto one = render (fresh, 2.0, 8.0, 48000, 256, { isChords ? 60 : 45 }), four = render (fresh, 2.0, 8.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) hyperSynthSounds().size() && count >= 20, "every sound is in the library");
+    stable (c, hs, { 60, 7.0f, { "loudRelease", "loudAttack" } });
+    soundsOf (library, c, PatchLibrary::hyperName);
     {
         library.load (library.indexOf ("Trance Pad", "Hyper Synth pads"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67 });
-        std::cout << "hyper synth, eight notes of nine saws with effects: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "hyper synth, eight notes of nine saws with effects", { 36, 43, 48, 52, 55, 60, 64, 67 }, 103);
     }
     }
 
@@ -2132,16 +1709,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto open = render (c, 0.5, 1.5);
         check (open.peak > 0.05f && open.tail == 0.0f, "left open it plays, and still stops: " + juce::String (open.tail));
     }
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 48, 76 })
-        {
-            patch ({ { "mix2Amount", 0 }, { "cutoff", 18000 }, { "filterMod1Amount", 0 } });
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.02 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 48, 76 }, [&] { patch ({ { "mix2Amount", 0 }, { "cutoff", 18000 }, { "filterMod1Amount", 0 } }); }, { 0.02, 0.05, 0.01 });
     {
         // An input switched to an oscillator: VCO 2 an octave down, into VCO 1's pitch, makes sidebands
         const auto side = [&] (float amount)
@@ -2149,7 +1717,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             patch ({ { "mix1From", PS::vco1Saw }, { "mix2Amount", 0 }, { "cutoff", 18000 }, { "filterMod1Amount", 0 }, { "vco2Semi", -12 }, { "vco2Keys", 1 },
                      { "vco1Fm1From", PS::vco2Sine }, { "vco1Fm1Amount", amount } });
             const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-            return partOf (x, hz (57) * 1.5, 48000) / partOf (x, hz (57), 48000);
+            return partOf (x, hz (57) * 1.5) / partOf (x, hz (57));
         };
         const auto plain = side (0), swept = side (40);
         check (swept > 10 * plain + 0.05, "an oscillator into another's pitch: " + juce::String (plain) + ", " + juce::String (swept));
@@ -2163,7 +1731,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         // The ring modulator gives sum and difference, not the inputs
         patch ({ { "mix1Amount", 0 }, { "mix2Amount", 0 }, { "mix5Amount", 1 }, { "ringA", PS::vco2Sine }, { "ringB", PS::vco2Sine }, { "cutoff", 18000 }, { "filterMod1Amount", 0 } });
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (x, hz (57) * 2, 48000) > 10 * partOf (x, hz (57), 48000), "the ring modulator squares a sine: an octave up");
+        check (partOf (x, hz (57) * 2) > 10 * partOf (x, hz (57)), "the ring modulator squares a sine: an octave up");
     }
     {
         // Sample and hold: stepped noise into the pitch makes the pitch jump; by the keys, it holds still
@@ -2176,7 +1744,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             {
                 double best = 0, at = hz (57); // partOf listens to 8192 samples from where it is told
                 for (int q = -40; q <= 40; ++q)
-                    if (const auto f = hz (57) * std::exp2 (q / 48.0), p = partOf (x, f, 48000, part * 0.2); p > best) { best = p; at = f; }
+                    if (const auto f = hz (57) * std::exp2 (q / 48.0), p = partOf (x, f, part * 0.2); p > best) { best = p; at = f; }
                 heard.push_back (at);
             }
             return std::log2 (*std::max_element (heard.begin(), heard.end()) / *std::min_element (heard.begin(), heard.end())) * 12.0;
@@ -2191,38 +1759,13 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     for (int playing : { 0, 1, 2 })
     {
         patch ({ { "mode", (float) playing } });
-        const auto q = render (c, 0.5, 1.5);
-        check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
-        const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-        check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        letsGo (c);
     }
-    for (int k = 0; k < 80; ++k)
-    {
-        for (auto* p : ps.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-        for (auto* id : { "adsrRelease", "adsrAttack", "arRelease", "arAttack" }) ps.param (id).set (0.1f);
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k % 60, 50 + k % 40, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) ps.params()[(size_t) rnd.nextInt ((int) ps.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 9.0f, "stable however it is patched: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.patch < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::patchName && library.load (i, c) && &c.instrument() == &ps, "loads " + e.name);
-        for (const auto& [id, value] : patchSynthSounds()[(size_t) e.patch].settings) check (std::abs (ps.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (ps.param (id).natural()));
-        const auto isChords = ps.param ("mode").choiceIndex() == 0;
-        const auto one = render (c, 2.0, 8.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 8.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) patchSynthSounds().size() && count >= 18, "every sound is in the library");
+    stable (c, ps, { 80, 3.0f, { "adsrRelease", "adsrAttack", "arRelease", "arAttack" } });
+    soundsOf (library, c, PatchLibrary::patchName);
     {
         library.load (library.indexOf ("Slow Sweep Pad", "Patch Synth pads"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60 });
-        std::cout << "patch synth, six notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "patch synth, six notes", { 36, 43, 48, 52, 55, 60 }, 55);
     }
     }
 
@@ -2246,21 +1789,12 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         pinned (unwired);
         check (render (c, 1.0, 1.0).peak < 1.0e-6f, "and nothing is heard with no pins");
     }
-    for (double sr : { 44100.0, 48000.0, 96000.0 })
-        for (int key : { 24, 48, 76 })
-        {
-            pinned ({ { "osc2SquareToFilter", 0 }, { "cutoff", 18000 }, { "trapezoidToCutoff", 0 } });
-            const auto x = render (c, 1.0, 1.0, sr, 256, { key }).left;
-            const auto right = partOf (x, hz (key), sr);
-            check (right > 0.02 && partOf (x, hz (key) * 1.5, sr) < right * 0.05, "key " + juce::String (key) + " is in tune at " + juce::String (sr) + ": " + juce::String (right));
-            double worst = 0; for (double between = 1.37; between < 9.0; between += 1.0) if (hz (key) * between < 0.4 * sr && hz (key) > 200) worst = juce::jmax (worst, partOf (x, hz (key) * between, sr));
-            check (worst < right * 0.01, "no whistles at key " + juce::String (key) + ": " + juce::String (worst / right, 6));
-        }
+    inTune (c, { 24, 48, 76 }, [&] { pinned ({ { "osc2SquareToFilter", 0 }, { "cutoff", 18000 }, { "trapezoidToCutoff", 0 } }); }, { 0.02, 0.05, 0.01 });
     {
         // The ring modulator: a sine times itself is an octave up
         pinned (with ({ { "osc1SineToRingA", 1 }, { "osc1SineToRingB", 1 }, { "ringToEnvelope", 1 }, { "envelopeToOut1", 1 } }));
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (x, hz (57) * 2, 48000) > 10 * partOf (x, hz (57), 48000), "the ring modulator squares a sine: an octave up");
+        check (partOf (x, hz (57) * 2) > 10 * partOf (x, hz (57)), "the ring modulator squares a sine: an octave up");
 
         // The filter sings with nothing going into it, at the key it follows
         pinned (with ({ { "filterToOut1", 1 }, { "resonance", 1 }, { "keyFollow", 1 }, { "cutoff", 440 } })); // where it is at middle C
@@ -2308,44 +1842,13 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
     for (int playing : { 0, 1, 2 })
     {
         pinned ({ { "mode", (float) playing } });
-        const auto q = render (c, 0.5, 1.5);
-        check (q.peak > 0.05f && q.tail == 0.0f, "stops when let go: " + juce::String (q.tail));
-        const auto twelve = render (c, 1.0, 2.0, 48000, 256, { 40, 43, 47, 50, 53, 57, 60, 64, 67, 71, 74, 77 });
-        check (twelve.finite && twelve.tail == 0.0f, "nothing hangs");
+        letsGo (c);
     }
-    for (int k = 0; k < 80; ++k)
-    {
-        for (auto* p : pn.params()) p->set (k < 2 ? (float) k : rnd.nextFloat() < 0.75f && p->spec.id.contains ("To") ? 0.0f : rnd.nextFloat());
-        const double rates[] { 44100, 48000, 192000 };
-        const auto q = render (c, 0.25, 0.8, rates[k % 3], 64, { 20 + k % 60, 50 + k % 40, 60, 64 }, [&] (int) { if (rnd.nextInt (6) == 0) pn.params()[(size_t) rnd.nextInt ((int) pn.params().size())]->set (rnd.nextFloat()); });
-        check (q.finite && q.peak < 9.0f, "stable however it is pinned: " + juce::String (q.peak));
-    }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.pin < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::pinName && library.load (i, c) && &c.instrument() == &pn, "loads " + e.name);
-        const auto& settings = pinSynthSounds()[(size_t) e.pin].settings;
-        for (size_t k = 0; k < settings.size(); ++k)
-        {
-            const auto& [id, value] = settings[k];
-            if (std::any_of (settings.begin() + (std::ptrdiff_t) k + 1, settings.end(), [&] (const auto& later) { return juce::String (later.first) == id; })) continue; // the last of one id is what counts
-            check (std::abs (pn.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id + ": " + juce::String (pn.param (id).natural()));
-        }
-        const auto isChords = pn.param ("mode").choiceIndex() == 0, isDrone = pn.param ("drone").isOn();
-        const auto one = render (c, 2.0, 8.0, 48000, 256, { isChords ? 60 : 45 }), four = render (c, 2.0, 8.0);
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << ", tail " << one.tail << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f, "level of " + e.name + said (one, four));
-        check (isDrone ? one.tail > 0.005f : one.tail < 1.0e-3f && four.tail < 1.0e-3f, e.name + (isDrone ? " goes on" : " stops"));
-    }
-    check (count == (int) pinSynthSounds().size() && count >= 20, "every sound is in the library");
+    stable (c, pn, { 80, 5.0f, {}, [] (Param& p, juce::Random& r) { return p.spec.id.contains ("To") && r.nextFloat() < 0.75f ? 0.0f : r.nextFloat(); } });
+    soundsOf (library, c, PatchLibrary::pinName);
     {
         library.load (library.indexOf ("Pinned Strings", "Pin Synth pads"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52 });
-        std::cout << "pin synth, four notes: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "pin synth, four notes", { 36, 43, 48, 52 }, 34);
     }
     {
         // Each way the stick moves can be connected to a controller, from the stick itself
@@ -2394,11 +1897,11 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             }
         organWith ({ { PipeOrganModule::stopId (2, 1).toRawUTF8(), 1 } }); // Open Diapason 8 on Manual I
         const auto x = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        const auto right = partOf (x, hz (57), 48000);
-        check (right > 3 * partOf (x, hz (56), 48000) && right > 3 * partOf (x, hz (58), 48000), "an eight-foot stop plays the key");
+        const auto right = partOf (x, hz (57));
+        check (right > 3 * partOf (x, hz (56)) && right > 3 * partOf (x, hz (58)), "an eight-foot stop plays the key");
         organWith ({ { PipeOrganModule::stopId (2, 0).toRawUTF8(), 1 } }); // Double Open Diapason 16
         const auto y = render (c, 1.0, 1.0, 48000, 256, { 57 }).left;
-        check (partOf (y, hz (45), 48000, 0.25) > partOf (y, hz (57), 48000, 0.25), "a sixteen-foot stop an octave down");
+        check (partOf (y, hz (45), 0.25) > partOf (y, hz (57), 0.25), "a sixteen-foot stop an octave down");
     }
     {
         // The keys play one manual; a coupler brings in another
@@ -2417,7 +1920,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto manual = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
         organWith ({ { PipeOrganModule::stopId (3, 1).toRawUTF8(), 1 }, { PipeOrganModule::stopId (2, 1).toRawUTF8(), 1 }, { "keys", 3 } });
         const auto pedal = render (c, 1.0, 1.0, 48000, 256, { 45 }).left;
-        check (partOf (pedal, hz (33), 48000) > 3 * partOf (manual, hz (33), 48000) && partOf (manual, hz (45), 48000) > 3 * partOf (pedal, hz (45), 48000) * 0.5,
+        check (partOf (pedal, hz (33)) > 3 * partOf (manual, hz (33)) && partOf (manual, hz (45)) > 3 * partOf (pedal, hz (45)) * 0.5,
                "the keys play the pedal's sixteen-foot Bourdon, or the manual's Diapason");
         // Moved to another division while a key is down, nothing is left sounding
         organWith ({ { PipeOrganModule::stopId (2, 1).toRawUTF8(), 1 }, { PipeOrganModule::stopId (0, 1).toRawUTF8(), 1 } });
@@ -2444,6 +1947,7 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         const auto x = play ({ { 0.0, M::controllerEvent (1, 64, 127) }, { 0.05, M::noteOn (1, 60, (juce::uint8) 100) }, { 0.3, M::noteOff (1, 60) }, { 1.0, M::controllerEvent (1, 64, 0) } }, 2.0);
         check (rmsOf (x, 0.6, 0.9) > 0.01 && rmsOf (x, 1.5, 2.0) == 0.0, "held by the sustain pedal");
     }
+    juce::Random rnd (41);
     for (int k = 0; k < 30; ++k)
     {
         for (auto* p : po.params()) p->set (k < 2 ? (float) k : (rnd.nextInt (4) == 0 ? 1.0f : 0.0f));
@@ -2456,25 +1960,11 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         });
         check (q.finite && q.peak < 10.0f && q.tail == 0.0f, "stable however it is drawn, and every pipe stops: " + juce::String (q.peak) + ", " + juce::String (q.tail));
     }
-    count = 0;
-    for (int i = 0; i < (int) library.entries().size(); ++i)
-    {
-        const auto& e = library.entries()[(size_t) i];
-        if (e.pipe < 0) continue;
-        ++count;
-        check (e.instrument == PatchLibrary::pipeName && library.load (i, c) && &c.instrument() == &po, "loads " + e.name);
-        for (const auto& [id, value] : pipeOrganSounds()[(size_t) e.pipe].settings) check (std::abs (po.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.01f, e.name + " sets " + id);
-        const auto one = render (c, 2.0, 8.0, 48000, 256, { 60 }), four = render (c, 2.0, 8.0, 48000, 256, { 43, 60, 64, 67 });
-        std::cout << e.category << ": " << e.name << ": one note rms " << one.rms << " peak " << one.peak << ", chord rms " << four.rms << " peak " << four.peak << std::endl;
-        check (one.finite && four.finite && isHeard (one) && one.rms < 0.3f && four.peak < 1.3f && one.tail < 1.0e-3f && four.tail < 1.0e-3f, "level of " + e.name + said (one, four));
-    }
-    check (count == (int) pipeOrganSounds().size() && count >= 20, "every registration is in the library");
+    soundsOf (library, c, PatchLibrary::pipeName);
     check (library.groupOf (PatchLibrary::pipeName) == "Organs and keys", "with the organs");
     {
         library.load (library.indexOf ("Full Organ", "Pipe organs"), c);
-        const auto from = juce::Time::getMillisecondCounterHiRes();
-        render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 55, 60, 64, 67, 72 });
-        std::cout << "pipe organ, full organ, eight keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
+        costOf (c, "pipe organ, full organ, eight keys", { 36, 43, 48, 55, 60, 64, 67, 72 }, 117);
     }
     }
 }

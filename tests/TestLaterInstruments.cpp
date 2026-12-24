@@ -7,73 +7,16 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
           "modelled bass", "talking synth", "tape and amplifier", "binaural poly")
 {
     using M = juce::MidiMessage;
-    using Event = std::pair<double, M>;
-    using Sound = std::array<std::vector<float>, 2>;
-    const auto hz = [] (double key) { return 440.0 * std::pow (2.0, (key - 69) / 12.0); };
-    const auto play = [] (Chain& c, std::vector<Event> events, double total, double sr = 48000.0)
-    {
-        const int block = 256;
-        c.prepare (sr, block);
-        juce::AudioBuffer<float> b (2, block);
-        Sound x;
-        for (int at = 0; at < (int) (total * sr); at += block)
-        {
-            juce::MidiBuffer midi;
-            for (auto& [when, msg] : events)
-                if (const auto i = (int) (when * sr) - at; i >= 0 && i < block) midi.addEvent (msg, i);
-            c.render (b, midi);
-            for (int ch = 0; ch < 2; ++ch) x[(size_t) ch].insert (x[(size_t) ch].end(), b.getReadPointer (ch), b.getReadPointer (ch) + block);
-        }
-        return x;
-    };
-    const auto partOf = [] (const std::vector<float>& x, double f, double from = 0.3, double sr = 48000.0, int n = 8192)
-    {
-        std::complex<double> sum;
-        for (int i = 0; i < n; ++i) sum += (0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / n)) * x[(size_t) (from * sr) + (size_t) i] * std::polar (1.0, -juce::MathConstants<double>::twoPi * f * i / sr);
-        return 4.0 * std::abs (sum) / n;
-    };
-    const auto rmsOf = [] (const std::vector<float>& x, double from, double to, double sr = 48000.0)
-    {
-        double sum = 0; for (auto i = (size_t) (from * sr); i < (size_t) (to * sr); ++i) sum += x[i] * x[i];
-        return std::sqrt (sum / ((to - from) * sr));
-    };
     const auto on = [] (int key, float v = 0.8f) { return M::noteOn (1, key, v); };
 
-    /** What is asked of each: in the library, loud enough and not too loud, silent when let go, and stable. */
-    const auto common = [&] (Chain& c, Module& m, const char* name, int PatchLibrary::Entry::* which, const auto& sounds, int fewest = 20)
+    /** What is asked of each: in the library, every sound as it should be, stable, not too heavy, and the same each time. */
+    const auto common = [&] (Chain& c, Module& m, const char* name, double most)
     {
-        juce::Random rnd (21);
         c.use (m);
         check (&c.instrument() == &m && m.info.isInstrument && m.info.name == name, juce::String (name) + ": an instrument of its own");
-        int count = 0;
-        for (int i = 0; i < (int) library.entries().size(); ++i)
-        {
-            const auto& e = library.entries()[(size_t) i];
-            if (e.*which < 0 || e.instrument != name) continue;
-            ++count;
-            check ( library.load (i, c) && &c.instrument() == &m, "loads " + e.name);
-            for (const auto& [id, value] : sounds[(size_t) (e.*which)].settings)
-                check (std::abs (m.param (id).natural() - value) <= 0.01f * std::abs (value) + 0.011f, e.name + " sets " + id + ": " + juce::String (m.param (id).natural()));
-            const auto single = render (c, 1.5, 7.0, 48000, 256, { 57 }), chord = render (c, 1.5, 7.0, 48000, 256, { 48, 55, 60, 64 });
-            std::cout << e.category << ": " << e.name << ": rms " << single.rms << " peak " << single.peak << ", chord rms " << chord.rms << " peak " << chord.peak << std::endl;
-            check (single.finite && chord.finite && single.rms > 0.004f && single.peak > 0.08f && single.peak < 1.0f && chord.peak < 1.4f, "level of " + e.name + said (single, chord));
-            check (single.tail < 1.0e-3f && chord.tail < 1.0e-3f, e.name + " stops: " + juce::String (juce::jmax (single.tail, chord.tail)));
-        }
-        check (count == (int) sounds.size() && count >= fewest, juce::String (name) + ": every sound is in the library");
-        for (int k = 0; k < 40; ++k)
-        {
-            for (auto* p : m.params()) p->set (k < 2 ? (float) k : rnd.nextFloat());
-            const double rates[] { 44100, 48000, 192000 };
-            m.param ("volume").reset(); // all but the volume, or the limit would say little
-            const auto q = render (c, 0.25, 0.5, rates[k % 3], 64, { 20 + k, 50 + k, 90 }, [&] (int) { if (rnd.nextInt (6) == 0) if (auto* p = m.params()[(size_t) rnd.nextInt ((int) m.params().size())]; p->spec.id != "volume") p->set (rnd.nextFloat()); });
-            check (q.finite && q.peak < 3.0f, juce::String (name) + ": stable however it is set: " + juce::String (q.peak));
-        }
-        m.apply ({});
-        {
-            const auto from = juce::Time::getMillisecondCounterHiRes();
-            render (c, 5.0, 5.0, 48000, 256, { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 });
-            std::cout << name << ", ten keys: " << (juce::Time::getMillisecondCounterHiRes() - from) / 50.0 << "% of one core" << std::endl;
-        }
+        soundsOf (library, c, name);
+        stable (c, m, { 40 });
+        costOf (c, juce::String (name) + ", ten keys", { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 }, most);
         // Set back, and played as it was, it sounds as it did
         const auto once = play (c, { { 0.0, on (60) } }, 0.4), again = play (c, { { 0.0, on (60) } }, 0.4);
         check (once == again, juce::String (name) + " is the same each time it is played");
@@ -84,7 +27,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
     {
         Chain c; effectsOff (c);
         auto& m = c.computerChip();
-        common (c, m, PatchLibrary::computerChipName, &PatchLibrary::Entry::computerChip, computerChipSounds());
+        common (c, m, PatchLibrary::computerChipName, 42);
         const auto set = [&] (Module::Settings more)
         {
             Module::Settings all { { "sustain1", 1 }, { "sustain2", 1 }, { "sustain3", 1 }, { "filtered1", 0 }, { "filtered2", 0 }, { "filtered3", 0 }, { "touch", 0 }, { "tune3", 0 } };
@@ -178,7 +121,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
     {
         Chain c; effectsOff (c);
         auto& m = c.console8();
-        common (c, m, PatchLibrary::console8Name, &PatchLibrary::Entry::console8, console8Sounds());
+        common (c, m, PatchLibrary::console8Name, 22);
         // A pulse has no harmonic where its width divides the turn
         m.apply ({ { "duty1", 2 }, { "sustain", 1 } });
         auto x = play (c, { { 0.0, on (57) } }, 0.6)[0];
@@ -222,7 +165,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
     {
         Chain c; effectsOff (c);
         auto& m = c.console16();
-        common (c, m, PatchLibrary::console16Name, &PatchLibrary::Entry::console16, console16Sounds());
+        common (c, m, PatchLibrary::console16Name, 36);
         const Module::Settings plain { { "algorithm", 7 }, { "feedback", 0 }, { "grit", 0 }, { "level1", 0.9f }, { "level2", 0 }, { "level3", 0 }, { "level4", 0 }, { "sustain1", 1 }, { "sustain2", 1 }, { "sustain3", 1 }, { "sustain4", 1 } };
         const auto set = [&] (Module::Settings more) { auto all = plain; all.insert (all.end(), more.begin(), more.end()); m.apply (all); };
         set ({});
@@ -303,7 +246,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
     {
         Chain c; effectsOff (c);
         auto& m = c.piano();
-        common (c, m, PatchLibrary::pianoName, &PatchLibrary::Entry::modelled, pianoSounds());
+        common (c, m, PatchLibrary::pianoName, 24);
         m.apply ({ { "stretch", 0 }, { "unison", 0 }, { "condition", 0 } });
         for (int key : { 28, 40, 60, 76, 93 })
         {
@@ -362,7 +305,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
     {
         Chain c; effectsOff (c);
         auto& m = c.guitar();
-        common (c, m, PatchLibrary::guitarName, &PatchLibrary::Entry::modelled, guitarSounds());
+        common (c, m, PatchLibrary::guitarName, 15);
         for (int kind = 0; kind < 4; ++kind)
             for (int key : { 40, 52, 64, 76 })
             {
@@ -443,7 +386,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
     {
         Chain c; effectsOff (c);
         auto& m = c.bass();
-        common (c, m, PatchLibrary::bassName, &PatchLibrary::Entry::modelled, bassSounds(), 15);
+        common (c, m, PatchLibrary::bassName, 10);
         for (int kind = 0; kind < 3; ++kind)
             for (int key : { 28, 36, 48, 55 })
             {
@@ -504,7 +447,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
 
         Chain c; effectsOff (c);
         auto& m = c.voice();
-        common (c, m, PatchLibrary::voiceName, &PatchLibrary::Entry::modelled, voiceSounds());
+        common (c, m, PatchLibrary::voiceName, 7);
         for (const auto& e : library.entries()) if (e.instrument == PatchLibrary::voiceName && ! e.isUser()) { check (library.load (library.indexOf (e.name, e.category), c) && m.words() == voiceSounds()[(size_t) e.modelled].words, e.name + " brings its words"); }
         effectsOff (c);
 
@@ -656,7 +599,7 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
     {
         Chain c; effectsOff (c);
         auto& m = c.binaural();
-        common (c, m, PatchLibrary::binauralName, &PatchLibrary::Entry::binaural, binauralSounds());
+        common (c, m, PatchLibrary::binauralName, 111);
         const auto set = [&] (Module::Settings more)
         {
             Module::Settings all { { "super", 0 }, { "mix", 0 }, { "cutoff", 18000 }, { "resonance", 0 }, { "envelope", 0 }, { "keyFollow", 0 }, { "touch", 0 }, { "tune2", 0 }, { "drift", 0 }, { "sustain2", 1 }, { "spread", 0 } };

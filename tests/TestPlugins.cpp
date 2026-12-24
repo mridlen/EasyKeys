@@ -187,9 +187,8 @@ EK_TEST ("plugins")
     run (0.0001, { on (TestPlugin::isSlow) });
     run (0.0001, { on (69) });
     check (b.getMagnitude (0, 256) == 0.0f, "when it is late there is silence");
-    juce::Thread::sleep (500);
-    PluginLink::patient = true;
-    check (run (0.2) > 0.5f, "but no note is lost");
+    PluginLink::patient = true; // the next piece waits until it is ready again
+    check (until ([&] { return run (0.05) > 0.5f; }), "but no note is lost");
     run (0.2, { off (69) });
     run (0.0001, { on (TestPlugin::crashes) });
     check (until ([&] { return m.remedy() == Module::Remedy::restartPlugin; }) && m.status().contains ("stopped working"), "a crash is noticed: " + m.status());
