@@ -25,6 +25,27 @@ Asked 2026-12-25. On the Supersaw's *Sound* page, the filter's Cutoff, Resonance
 - **Test**: "every knob is whole on every panel" never has a backing track, so it missed this. Run it with one too, and fix whichever other
   panels it finds.
 
+### A full code review
+Asked 2026-12-25. Many synthesizers and features came quickly, so slow down and go over all of it: bugs, use of memory and processor,
+deprecated calls, and whatever else turns up. The tests had their review on 2026-12-23; this one is of the program: about 66,000 lines in `src`,
+half of them instruments, and our changes to what is in `third_party`.
+- **First a report, then the fixes**, as with the tests: findings in `docs/code-review.md`, worst first, each with its place, what goes wrong and
+  how sure it is. The user picks; the fixes go up in batches small enough to check. Best with no new features going in meanwhile.
+- **Order**, by what would hurt most on stage:
+  1. The sound's own thread: `src/core`, `AudioHost`. No waiting, no memory taken, no files; what is shared with the screen; what happens
+     when sounds, effects and songs change while playing. Look for the cause of "the muting bug" and "backing track echoes" below.
+  2. Songs, sounds and settings: saving, loading, older files, damaged or strange ones, imports (`PresetImport.cpp` is the largest file), and
+     the control by other programs.
+  3. The instruments, then the effects: hanging notes, clicks, tuning at every sample rate, and NaN (`jlimit` lets one through).
+  4. The screen, the external plugins, the VST3, and the build with its CI.
+- **Memory and processor**: measure each instrument and effect at rest and playing, and a large song; big buffers only when needed; nothing
+  drawn or computed for what is off, silent or hidden. Compare before and after.
+- **Deprecations and versions**: every compiler warning, ours and in what we build on; JUCE and the other libraries, which are held at fixed versions; the
+  CI's actions and machines.
+- **The same thing written many times**: envelopes, filters, LFOs, voices and glide across the instruments. Share them only where the sound
+  stays the same, sample for sample.
+- **Not to change**: how saved songs and sounds sound, and the full ASAN and TSAN checks. A bug that is fixed gets a test that fails without the fix.
+
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
 saved (disk full, folder not writable), and a song file from a newer EasyKeys.
