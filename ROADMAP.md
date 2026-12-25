@@ -35,6 +35,21 @@ sequencer page. Today that takes a trip to the keysplit page: *From > Keyboard >
 - It is called "Keyboard: On" and "Keyboard: Off" (decided 2026-12-25): it says how it is now, and is lit while on.
 - While the sequencer records, the keys are heard even with the keyboard off, as now; the button's tooltip should say so.
 
+### Tap tempo that is good enough to find a backing track's tempo
+Asked 2026-12-25: Tap isn't accurate enough to find a song's tempo while its backing track plays; more taps could go into it.
+- **Today** (`MainView::tapTempo`): only the last six taps count, and of those really the first and the last, as it divides the time
+  between them by the beats. It sets the tempo from the third tap on, and a pause of two seconds starts again. The tempo is a whole
+  number, 40 to 240. Taps on the screen count when the finger comes up; a pedal's are timed up to 10 ms late, when the screen looks.
+- **How far off**: simulated at 120 BPM, with taps that stray by 20 ms (an assumed spread), one time in twenty it is off by more
+  than 2.7 BPM. A line fitted through all taps brings that to 0.5 with 16 taps and to 0.2 with 32.
+- **To do**: keep every tap of a run, and fit a line through them. Leave out a stray tap, and allow for a missed one. Time each tap when
+  the finger goes down, or when the pedal's message arrives. Show the number of taps and a finer tempo while tapping.
+- **Fractions of a BPM**: more taps alone won't keep the song with a recording, as the tempo is rounded: half a BPM off at 120 is
+  0.75 s after three minutes. The song's tempo needs decimals (0.1 or finer); saved songs and learned knobs must keep their tempos.
+- **With a backing track playing**: time the taps by the track's own position. The song's first beat is the start of the track, so one
+  that begins with silence or a pickup also needs its first beat set, which the taps can give.
+- **Could follow**: working the tempo out from the recording itself, with Tap to choose between half and double.
+
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
 saved (disk full, folder not writable), and a song file from a newer EasyKeys.
