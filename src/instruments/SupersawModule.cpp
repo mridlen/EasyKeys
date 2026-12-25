@@ -1,5 +1,4 @@
 #include "SupersawModule.h"
-#include <complex>
 #include <numeric>
 
 namespace ek
@@ -92,27 +91,6 @@ SupersawModule::SupersawModule() : Module ({ "supersaw", "Supersaw", "Detuned sa
 
 std::vector<Page> SupersawModule::panel()
 {
-    Graph filter;
-    filter.type = Graph::Type::curve;
-    filter.curve = [this] (float x)
-    {
-        const auto hz = 20.0f * std::pow (900.0f, x);
-        const std::complex<float> s (0.0f, hz / cutoff->natural());
-        const auto k = 2.0f - 1.95f * resonance->get();
-        const auto low = [&] (float kk) { return 1.0f / (s * s + kk * s + 1.0f); };
-        std::complex<float> h;
-        switch (filterType->choiceIndex())
-        {
-            case 0:  h = low (1.4f) * low (k); break;
-            case 1:  h = low (k); break;
-            case 2:  h = k * s * low (k); break;
-            default: h = s * s * low (k); break;
-        }
-        return juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (std::abs (h), -60.0f) + 36.0f) / 60.0f);
-    };
-    filter.dragX = "cutoff";
-    filter.dragY = "resonance";
-    filter.watched = { "cutoff", "resonance", "filterType" };
     const auto envelopeGraph = [] (const juce::String& id)
     {
         Graph g;
@@ -131,7 +109,7 @@ std::vector<Page> SupersawModule::panel()
                                 { { "detune", "Detune" }, { "mix", "Sides" }, { "width", "Width" }, { "lowCut", "Thin out" } } } },
               { "Oscillator 2", 1.0f, { { { "wave2", "" } }, { { "octave2", "" } }, { { "tune2", "Tune" }, { "level2", "Level" } } } },
               { "Sub and noise", 0.6f, { {}, {}, { { "sub", "Sub" }, { "noise", "Noise" } } } } },
-            { { "Filter", 1.1f, { { { "filterType", "" } }, { { "cutoff", "Cutoff" }, { "resonance", "Resonance" }, { "envelope", "Envelope" }, { "track", "Key track" } } }, filter },
+            { { "Filter", 1.1f, { { { "filterType", "" } }, { { "cutoff", "Cutoff" }, { "resonance", "Resonance" }, { "envelope", "Envelope" }, { "track", "Key track" } } } },
               { "Filter envelope", 1.0f, { knobs ("filter") }, envelopeGraph ("filter") },
               { "Loudness envelope", 1.0f, { knobs ("loud") }, envelopeGraph ("loud") } } } },
         { "Movement", {

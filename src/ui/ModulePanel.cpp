@@ -84,11 +84,19 @@ public:
     /** Height without the graph, which takes whatever is left. */
     int fixedHeight() const
     {
-        if (! grid.empty()) return gridTop + (int) grid.size() * cellHeight + 6;
+        if (! grid.empty()) return gridTop + (int) grid.size() * cellHeight() + 6;
         int h = padding * 2 + titleHeight;
         for (const auto& l : lines) h += lineHeight (l) + lineGap;
         return h;
     }
+
+    /** The least it can do with: a picture of the sound may go when there is no room for it, but not what is written or played in. */
+    int leastHeight() const { return fixedHeight() + (graph != nullptr && ! isPicture() ? leastGraph + lineGap : 0); }
+
+    int linesOfKnobs() const { return grid.empty() ? (int) std::count_if (lines.begin(), lines.end(), hasKnob) : (int) grid.size(); }
+
+    int knobHeight = Knob::height;  // less where a page is too full for the window
+    bool lastLineLow = false;       // level with the knobs of its neighbours, which have a graph above them
 
     void paint (juce::Graphics& g) override
     {
@@ -114,7 +122,7 @@ public:
                 g.setColour (isNumber ? accent : theme::dim);
                 g.setFont (isNumber ? theme::label (22.0f, true) : theme::label (14.5f));
                 if (c.graph != nullptr) g.drawText (c.text, r.reduced (2, 0).withHeight (graphNameHeight), juce::Justification::centredLeft);
-                else                    g.drawText (c.text, r.withHeight (2 * dialCentre), isNumber ? juce::Justification::centredLeft : juce::Justification::centred);
+                else                    g.drawText (c.text, r.withHeight (2 * dialCentre()), isNumber ? juce::Justification::centredLeft : juce::Justification::centred);
             }
         }
     }
@@ -126,11 +134,19 @@ public:
         r.removeFromTop (titleHeight);
         if (graph)
         {
-            graph->setBounds (r.removeFromTop (juce::jmax (40, getHeight() - fixedHeight() - lineGap)));
-            r.removeFromTop (lineGap);
+            // The knobs first: the picture has what they leave, and goes if that is nothing to look at
+            const auto left = getHeight() - fixedHeight() - lineGap;
+            graph->setVisible (! isPicture() || left >= leastPicture);
+            if (graph->isVisible())
+            {
+                graph->setBounds (r.removeFromTop (juce::jmax (isPicture() ? leastPicture : leastGraph, left)));
+                r.removeFromTop (lineGap);
+            }
         }
         for (auto& l : lines)
         {
+            if (lastLineLow && graph == nullptr && lines.size() > 1 && &l == &lines.back())
+                r.removeFromTop (juce::jmax (0, r.getHeight() - lineHeight (l) - lineGap));
             auto row = r.removeFromTop (lineHeight (l));
             r.removeFromTop (lineGap);
             if (l.empty()) continue;
@@ -159,7 +175,8 @@ public:
 private:
     using Line = std::vector<std::unique_ptr<juce::Component>>;
     static bool hasKnob (const Line& l) { return std::any_of (l.begin(), l.end(), [] (auto& c) { return dynamic_cast<Knob*> (c.get()) != nullptr; }); }
-    static int lineHeight (const Line& l) { return hasKnob (l) ? Knob::height : 30; }
+    int lineHeight (const Line& l) const { return hasKnob (l) ? knobHeight : 30; }
+    bool isPicture() const { return dynamic_cast<GraphView*> (graph.get()) != nullptr; }
     static int ideal (juce::Component& c)
     {
         if (auto* s = dynamic_cast<Switch*> (&c)) return s->idealWidth();
@@ -200,8 +217,8 @@ private:
         const auto upTo = [this] (size_t n) { return std::accumulate (columns.begin(), columns.begin() + (std::ptrdiff_t) juce::jmin (n, columns.size()), 0.0f); };
         const auto scale = (float) (getWidth() - 2 * gridPadding) / upTo (columns.size());
         const auto left = gridPadding + juce::roundToInt (scale * upTo (column)), right = gridPadding + juce::roundToInt (scale * upTo (column + (size_t) span));
-        const auto spare = (rowHeight() - cellHeight) / 2; // what is in a row stays together in the middle of it
-        return { left, rowTop (row) + spare, right - left, cellHeight - 3 };
+        const auto spare = (rowHeight() - cellHeight()) / 2; // what is in a row stays together in the middle of it
+        return { left, rowTop (row) + spare, right - left, cellHeight() - 3 };
     }
 
     void layGrid()
@@ -215,7 +232,7 @@ private:
                 column += (size_t) c.span;
                 if (c.graph != nullptr) c.graph->setBounds (r.reduced (2, 0).withTrimmedTop (graphNameHeight).withTrimmedBottom (3));
                 const auto stacked = c.controls.size() > 1;
-                auto top = r.getY() + (stacked ? 2 : dialCentre - controlHeight / 2);
+                auto top = r.getY() + (stacked ? 2 : dialCentre() - controlHeight / 2);
                 for (auto& k : c.controls)
                 {
                     if (dynamic_cast<Knob*> (k.get()) != nullptr) { k->setBounds (r); continue; }
@@ -229,8 +246,10 @@ private:
     }
 
     static constexpr int padding = 9, titleHeight = 24, lineGap = 6;
-    static constexpr int gridTop = 28, gridPadding = 8, cellHeight = Knob::height + 3, controlHeight = 30, graphNameHeight = 17,
-                         dialCentre = (Knob::height - 20) / 2; // where a knob's dial has its middle, for what is beside it
+    static constexpr int gridTop = 28, gridPadding = 8, controlHeight = 30, graphNameHeight = 17,
+                         leastPicture = 24, leastGraph = 40;
+    int cellHeight() const { return knobHeight + 3; }
+    int dialCentre() const { return (knobHeight - 20) / 2; } // where a knob's dial has its middle, for what is beside it
     juce::Colour accent;
     std::vector<Line> lines;
     const std::vector<float> columns;
@@ -375,6 +394,19 @@ void ModulePanel::resized()
     if (rows.empty() || getWidth() <= 0) return;
     auto area = getLocalBounds().withTrimmedTop (headerHeight);
 
+    // A page too full for the window, as when a backing track's bar is there too, has smaller knobs: all of them alike
+    int least = gap * ((int) rows.size() - 1), knobLines = 0;
+    for (auto& row : rows)
+    {
+        int h = 0, lines = 0;
+        for (auto& s : row) { s->knobHeight = Knob::height; h = juce::jmax (h, s->leastHeight()); lines = juce::jmax (lines, s->linesOfKnobs()); }
+        least += h;
+        knobLines += lines;
+    }
+    if (const auto over = least - area.getHeight(); over > 0 && knobLines > 0)
+        for (auto& row : rows)
+            for (auto& s : row) s->knobHeight = juce::jmax (Knob::height - 20, Knob::height - (over + knobLines - 1) / knobLines);
+
     // Rows get the height they need; what remains is shared by rows that contain a graph
     std::vector<int> heights, gridLines;
     int graphRows = 0, gridRows = 0, used = gap * ((int) rows.size() - 1);
@@ -383,6 +415,7 @@ void ModulePanel::resized()
         int h = 0;
         bool hasGraph = false;
         for (auto& s : row) { h = juce::jmax (h, s->fixedHeight()); hasGraph |= s->graph != nullptr; }
+        for (auto& s : row) s->lastLineLow = hasGraph;
         int lines = 0; // of a grid, which grow with the window, but not so far that they fall apart
         for (auto& s : row) lines = juce::jmax (lines, s->gridRows());
         gridLines.push_back (lines);
@@ -393,7 +426,7 @@ void ModulePanel::resized()
     }
     // A matrix alone on its page has all of it, so that its cells are big enough to touch
     const auto alone = rows.size() == 1 && std::any_of (rows[0].begin(), rows[0].end(), [] (auto& s) { return s->isMatrix; });
-    const auto spare = graphRows > 0 ? juce::jlimit (50, alone ? juce::jmax (260, area.getHeight()) : 260, (area.getHeight() - used) / graphRows) : 0;
+    const auto spare = graphRows > 0 ? juce::jlimit (0, alone ? juce::jmax (260, area.getHeight()) : 260, (area.getHeight() - used) / graphRows) : 0;
 
     if (graphRows == 0 && gridRows > 0)
         for (size_t i = 0; i < rows.size(); ++i)
