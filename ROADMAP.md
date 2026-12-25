@@ -32,8 +32,7 @@ sequencer page. Today that takes a trip to the keysplit page: *From > Keyboard >
 - The setting is there already (the part's `noKeyboard`), so the button and that menu show and change the same thing.
 - Switched back on, the sound plays from the keyboard and channel it had before. The button should change only `noKeyboard`, as the
   menu's "No keyboard" also puts the choice of keyboard back to "Any keyboard".
-- **Its name is open.** The user's idea: "Turn off keyboard", which becomes "Set Keyboard" once clicked. Suggested instead: a button that
-  stays lit, "Keyboard: On" and "Keyboard: Off", which says how it is now and goes with the "No keyboard" used elsewhere.
+- It is called "Keyboard: On" and "Keyboard: Off" (decided 2026-12-25): it says how it is now, and is lit while on.
 - While the sequencer records, the keys are heard even with the keyboard off, as now; the button's tooltip should say so.
 
 ### What the tests don't cover yet
