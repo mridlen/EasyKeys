@@ -13,7 +13,7 @@ How work goes in:
 ## Next
 
 ### The code review's fixes
-Asked 2026-12-25. The report is [docs/code-review.md](docs/code-review.md): 22 numbered findings, worst first, and six proposed batches. **The user picks
+Asked 2026-12-25. The report is [docs/code-review.md](docs/code-review.md): 23 numbered findings, worst first, and six proposed batches. **The user picks
 which to do.** The fixes go up in batches small enough to check, best with no new features meanwhile.
 - **Not to change**: how saved songs and sounds sound, and the full ASAN and TSAN checks. A bug that is fixed gets a test that fails without the fix.
 - **The same thing written many times** is shared only where the sound stays the same, sample for sample.

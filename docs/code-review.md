@@ -30,6 +30,7 @@ without the fix, and the fixes go up in small batches. Proposed batches are at t
 | 8 | A note played within 10 ms of choosing another instrument is lost: it goes to the old one, which is then silenced | `Chain::render` | Proven |
 | 9 | Opening a song's layout sends every remembered controller again in order of number, data entry (6, 38) and its selectors (98 to 101) too, which can set the wrong thing in a plugin | `Song::activate` | By reading |
 | 10 | Sharing out the keys between several sounds, when there is no room for all of them, leaves the first pieces behind | `Keysplit::divide` | By reading |
+| 23 | The FM synth's feedback starts from whatever was in memory, for the first note of each voice. It fades in from nothing, so it can hardly be heard, but the same note isn't quite the same twice. Its sums also overflow with some patches, which works, but isn't promised to | `third_party/msfa`: `Dx7Note`, `fb_buf_`; `fm_op_kernel.cc` | Proven |
 
 ## The sound's own thread
 
@@ -110,4 +111,4 @@ SANITIZERS
 3. **The Guitar and Bass at other sample rates**: 4. At 48 kHz they stay as they are; at 96 they get louder, so songs made there will sound different. Hence a batch of its own.
 4. **Less memory and rest when idle**: 15, 16, 17, 18. Number 15 is the largest change of all, but the best for songs with many layouts.
 5. **Plugins follow the song's tempo**: 5 and 7.
-6. **Tidying**: 10, 19, 20, 21, and 22 if wanted.
+6. **Tidying**: 10, 23, 19, 20, 21, and 22 if wanted.
