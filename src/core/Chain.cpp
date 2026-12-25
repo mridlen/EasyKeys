@@ -397,10 +397,10 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     if (source.info.id == "vocoder") static_cast<VocoderModule&> (source).listenTo (voices);
     if (arp != nullptr) arp->run (midi, buffer.getNumSamples(), voices);
     if (seq != nullptr) seq->run (midi, buffer.getNumSamples(), voices);
-    if (voices.beat >= 0.0) // for an instrument with an LFO that follows the tempo
+    if (voices.hasBeat()) // for an instrument with an LFO that follows the tempo
     {
         source.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
-        source.clock.beat.store (voices.beat, std::memory_order_relaxed);
+        source.clock.beat.store (voices.beatForWaves(), std::memory_order_relaxed);
     }
     source.process (buffer, midi);
     if (! isFinite (buffer)) { buffer.clear(); source.reset(); }
@@ -413,10 +413,10 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
         // includes what the one before it still remembers from when it had another neighbour.
         if (isDucking) { auto ramp = duck; ramp.applyGain (buffer, buffer.getNumSamples()); }
         auto& e = *effects[(size_t) slot (playingOrder, i)];
-        if (voices.beat >= 0.0) // only a song has a clock, and catching up keeps the last
+        if (voices.hasBeat()) // only a song has a clock, and catching up keeps the last
         {
             e.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
-            e.clock.beat.store (voices.beat, std::memory_order_relaxed);
+            e.clock.beat.store (voices.beatForWaves(), std::memory_order_relaxed);
         }
         if (e.info.id == "vocoder-effect") static_cast<VocoderEffect&> (e).listenTo (voices, instruments.size() > 1);
         e.process (buffer, midi);

@@ -306,7 +306,11 @@ are effects go in the same row.
   start from
 - A tempo for each song, with *Tap* and a click that marks the first beat of each bar. Arpeggiators follow it,
   and it starts again when the backing track is started from the beginning. *Tap* can be connected to a pedal.
-  The delay and the tremolo can follow it too
+  Every tap counts, so the longer you tap the closer it comes; a stray one is left out. *Decimal BPM* in the tempo box
+  allows tenths, to stay with a recording that isn't at a whole tempo. Tap along with a backing track, beginning on the
+  first of a bar, and the song's first beat is found too, for one that starts with silence or a pickup; *First beat* in
+  the tempo box sets it by hand.
+  The delay and the tremolo can follow the tempo too
 - MIDI clock, from *MIDI clock* in the tempo box: sends the song's tempo to drum machines, sequencers and
   effects, in time with what is heard, with Start, Stop and Continue as the backing track starts and stops, or
   from *Play*, or *Start* in the tempo box. Or follows a clock that comes in, its tempo and its Start and Stop
@@ -336,7 +340,7 @@ third stay in step.
   fill, and bass lines, chords and arpeggios
 - *Transpose* above the grid plays the patterns higher or lower, by semitones or octaves, without changing them. It is apart from
   the octave and semitones of the keysplit, which are for what you play, so that you can play over a sequence in another octave
-- A sound can be left to its sequencer: *From > Keyboard > No keyboard* on the keysplit page. Nothing you play sounds it, except
+- A sound can be left to its sequencer: *Keyboard: On* above the grid switches it off, as does *From > Keyboard > No keyboard* on the keysplit page. Nothing you play sounds it, except
   while its sequencer records
 - Steps from quarters to thirty-seconds and triplets, with swing, note length and transposing. It follows the song's tempo, a MIDI
   clock, the backing track or the DAW. It is saved with the sound, and stays while you try other sounds with it

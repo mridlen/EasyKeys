@@ -80,6 +80,10 @@ public:
     std::function<juce::String (int)> nameOfKey;
     std::function<std::vector<int>()> drumKeys; // lowest row first; empty for an instrument with notes
 
+    /** Whether the sound also plays from the keyboard, and to change that, from the panel. Whoever shows it sets them. */
+    std::function<bool()> playsFromKeyboard;
+    std::function<void (bool)> playFromKeyboard;
+
     /** How far its notes are moved. A drum machine's never are, as they would be other drums. */
     int transposed() const noexcept { return forDrums.load (std::memory_order_relaxed) ? 0 : juce::roundToInt (transpose->natural()); }
     void transposeBy (int semitones) { transpose->set (positionOf (*transpose, juce::jlimit (-24.0f, 24.0f, (float) (semitones + juce::roundToInt (transpose->natural()))))); }

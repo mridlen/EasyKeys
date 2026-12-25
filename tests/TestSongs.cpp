@@ -1991,11 +1991,10 @@ EK_TEST ("set lists")
         waitFor ([&] { return s.current().name == "Two 3"; });
         check (s.current().name == "Two 3", "or for each change, if it says itself whether it is down");
 
-        // Against the time that truly passed, as a busy machine oversleeps
-        const auto firstTap = juce::Time::getMillisecondCounterHiRes();
-        for (int i = 0; i < 4; ++i) { if (i > 0) juce::Thread::sleep (400); view.tapTempo(); }
-        const auto tapped = (float) (60000.0 * 3.0 / (juce::Time::getMillisecondCounterHiRes() - firstTap));
-        check (std::abs (s.tempo.natural() - tapped) <= 4.0f && tapped > 100.0f, "tapped at " + juce::String (tapped, 1) + " beats a minute: " + s.tempo.text());
+        // The times are given, so that it doesn't matter how evenly this machine sleeps
+        const auto lastTap = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 4; ++i) view.tapTempo (lastTap - 400.0 * (3 - i));
+        check (s.tempo.natural() == 150.0f, "tapped at 150 beats a minute: " + s.tempo.text());
 
         auto* arp = view.selectedPart().chain.arpeggiator();
         view.show (*arp);

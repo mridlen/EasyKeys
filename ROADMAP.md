@@ -75,10 +75,14 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## In review
 
-- **Jam box** (asked 2026-12-24; it replaces the earlier "no drum machine", but EasyKeys is still not a DAW, so patterns aren't arranged
-  into songs): a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
-  patterns, that can be transposed; sounds that no keyboard plays, only their sequencer; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
-  sixteen kits each. And a stronger Analog Color, which could hardly be heard.
+- **PR #33** (asked 2026-12-25):
+  - The sequencer, the arpeggiator and the click no longer drop a step that falls between two blocks of sound: at 44.1 kHz and
+    120 BPM that was one in 256. Listen to "Jam - Acid riff" again, in case there is a second cause.
+  - Tooltips come up at what they belong to, and whole.
+  - "<", ">" and the arrow keys stay with the sounds that were searched for.
+  - *Keyboard: On* and *Keyboard: Off* on the sequencer page.
+  - Tap uses every tap, *Decimal BPM* allows tenths, and tapping along with a backing track finds its first beat. Could follow:
+    working the tempo out from the recording itself, with Tap to choose between half and double.
 
 ## Ideas mentioned, not scheduled
 - **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
@@ -92,6 +96,9 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## Done
 
+- **PR #32**: the jam box: a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
+  patterns, that can be transposed; sounds that no keyboard plays, only their sequencer; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
+  sixteen kits each. And a stronger Analog Color, which could hardly be heard.
 - **PR #31**: effects that color: characters for the Compressor (Glue, Smooth, Tube and Punch, with Color and Ignore lows) and the
   Analog Color.
 - **PR #30**: Modelled Brass (36 sounds), Modelled Woodwinds (38) and Modelled Strings (40), measured on recordings from VSCO 2

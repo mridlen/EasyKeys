@@ -152,7 +152,7 @@ juce::var MainView::control (const juce::var& r)
         else if (name.equalsIgnoreCase ("part")) t.module = part;
         else if (name.equalsIgnoreCase ("song"))
         {
-            t.params = { &song.tempo, &song.beatsInBar, &song.click, &song.clickLevel, &song.level, &song.keysLevel };
+            t.params = { &song.tempo, &song.decimalTempo, &song.beatsInBar, &song.click, &song.clickLevel, &song.level, &song.keysLevel };
             t.name = "Song";
             return t;
         }

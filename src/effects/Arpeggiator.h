@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Module.h"
+#include "../core/StepsDue.h"
 #include "../instruments/VocoderModule.h" // for VoiceFeed, which brings the song's clock
 
 namespace ek
@@ -95,6 +96,7 @@ private:
     int offIn = -1; // samples from the start of the block until the notes end; -1 for no end set
     juce::int64 lastStep = 0, step = 0;
     double ownBeat = 0.0; // without a song
+    StepsDue due;
     double tempoNow = 120.0, beatsPerSample = 0.0, beatNow = 0.0; // in this block, at its start
     int lastPick = -1;
     bool holding = false; // Hold is on, and the layout is the one played

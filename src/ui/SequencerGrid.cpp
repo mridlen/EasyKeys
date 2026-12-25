@@ -14,7 +14,7 @@ SequencerGrid::SequencerGrid (Sequencer& s, juce::Colour c) : seq (s), accent (c
 {
     up.setButtonText (juce::String::charToString ((juce::juce_wchar) 0x25b2));
     down.setButtonText (juce::String::charToString ((juce::juce_wchar) 0x25bc));
-    for (auto* b : { &play, &record, &menu, &fewer, &more, &lowerKey, &key, &higherKey, &up, &down }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (*b); }
+    for (auto* b : { &play, &record, &keyboard, &menu, &fewer, &more, &lowerKey, &key, &higherKey, &up, &down }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (*b); }
     play.setTooltip ("Starts and stops every sequencer of the song");
     play.onClick = [this]
     {
@@ -31,6 +31,10 @@ SequencerGrid::SequencerGrid (Sequencer& s, juce::Colour c) : seq (s), accent (c
         seq.recording = true;
         if (! seq.isRunning()) seq.wish = Sequencer::Wish::play;
     };
+    keyboard.setTooltip ("Off, only the sequencer plays this sound, and the keyboard is free for others. Recording hears the keys all the same");
+    keyboard.setColour (juce::TextButton::buttonOnColourId, accent.withAlpha (0.4f));
+    keyboard.setColour (juce::TextButton::textColourOnId, theme::text);
+    keyboard.onClick = [this] { if (seq.playFromKeyboard) seq.playFromKeyboard (! seq.playsFromKeyboard()); timerCallback(); };
     menu.setTooltip ("Ready-made beats and lines, and copying and clearing");
     menu.onClick = [this] { showMenu(); };
     fewer.setTitle ("Fewer steps"); more.setTitle ("More steps");
@@ -95,6 +99,13 @@ void SequencerGrid::showPage (int p)
 void SequencerGrid::timerCallback()
 {
     learnRows();
+    keyboard.setVisible (seq.playsFromKeyboard != nullptr);
+    if (seq.playsFromKeyboard)
+    {
+        const auto plays = seq.playsFromKeyboard();
+        keyboard.setToggleState (plays, juce::dontSendNotification);
+        keyboard.setButtonText (plays ? "Keyboard: On" : "Keyboard: Off");
+    }
     const auto by = seq.transposed();
     key.setButtonText ("Transpose " + juce::String (by > 0 ? "+" : "") + juce::String (by));
     const auto runs = seq.isRunning(), records = seq.recording.load(), on = seq.enabled.load();
@@ -131,11 +142,13 @@ void SequencerGrid::layOut()
     r.removeFromBottom (6);
     grid = r;
     auto b = bar;
-    play.setBounds (b.removeFromLeft (70));
+    play.setBounds (b.removeFromLeft (60));
     b.removeFromLeft (6);
-    record.setBounds (b.removeFromLeft (76));
+    record.setBounds (b.removeFromLeft (68));
+    b.removeFromLeft (6);
+    keyboard.setBounds (b.removeFromLeft (104));
     b.removeFromLeft (4 * 44 + 24); // the patterns
-    menu.setBounds (b.removeFromLeft (104));
+    menu.setBounds (b.removeFromLeft (92));
     more.setBounds (b.removeFromRight (28));
     b.removeFromRight (64); // the count of steps
     fewer.setBounds (b.removeFromRight (28));
@@ -148,7 +161,7 @@ void SequencerGrid::layOut()
     learnRows();
 }
 
-juce::Rectangle<int> SequencerGrid::patternTab (int i) const { return { record.getRight() + 14 + i * 44, bar.getY(), 40, bar.getHeight() }; }
+juce::Rectangle<int> SequencerGrid::patternTab (int i) const { return { keyboard.getRight() + 14 + i * 44, bar.getY(), 40, bar.getHeight() }; }
 juce::Rectangle<int> SequencerGrid::pageTab (int i) const
 {
     const auto from = menu.getRight() + 8, w = juce::jmin (58, (lowerKey.getX() - 4 - from) / (Sequencer::maxSteps / perPage));

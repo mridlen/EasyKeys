@@ -127,8 +127,6 @@ PatchBrowser::PatchBrowser (PatchLibrary& l) : library (l)
     list.getViewport()->setScrollBarThickness (9);
     list.getViewport()->setScrollOnDragMode (juce::Viewport::ScrollOnDragMode::nonHover);
     addAndMakeVisible (list);
-    tooltips.setMillisecondsBeforeTipAppears (500);
-    addChildComponent (tooltips); // for the sounds list only
     download.setWantsKeyboardFocus (false);
     download.onClick = [this] { if (onDownload) onDownload(); };
     addChildComponent (download);
@@ -178,6 +176,14 @@ bool PatchBrowser::lists (int entry) const
     return instruments.getSelectedId() <= 1 || library.entries()[(size_t) entry].instrument == instruments.getText();
 }
 
+bool PatchBrowser::finds (int entry) const
+{
+    if (! lists (entry)) return false;
+    const auto& e = library.entries()[(size_t) entry];
+    const auto text = e.name + " " + e.category;
+    return std::all_of (searched.begin(), searched.end(), [&] (auto& w) { return text.containsIgnoreCase (w); });
+}
+
 void PatchBrowser::chooseInstrument()
 {
     if (const auto id = instruments.getSelectedId(); id >= pluginsId) // an action, not a choice
@@ -199,17 +205,12 @@ void PatchBrowser::rebuild()
 {
     rows.clear();
     const auto& all = library.entries();
-    const auto words = juce::StringArray::fromTokens (search.getText().trim(), true);
+    searched = juce::StringArray::fromTokens (search.getText().trim(), true);
 
-    if (! words.isEmpty())
+    if (! searched.isEmpty())
     {
         for (size_t i = 0; i < all.size(); ++i)
-        {
-            if (! lists ((int) i)) continue;
-            const auto text = all[i].name + " " + all[i].category;
-            if (std::all_of (words.begin(), words.end(), [&] (auto& w) { return text.containsIgnoreCase (w); }))
-                rows.push_back ({ (int) i, all[i].category, 0 });
-        }
+            if (finds ((int) i)) rows.push_back ({ (int) i, all[i].category, 0 });
     }
     else
     {

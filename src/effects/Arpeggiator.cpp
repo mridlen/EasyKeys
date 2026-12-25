@@ -466,9 +466,11 @@ void Arpeggiator::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
     const auto sr = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
     tempoNow = feed.tempo > 0.0 ? feed.tempo : 120.0;
     beatsPerSample = tempoNow / 60.0 / sr;
-    beatNow = feed.beat >= 0.0 ? feed.beat : ownBeat;
+    beatNow = feed.hasBeat() ? feed.beat : ownBeat;
     holding = hold->isOn() && feed.isPlayed; // what it holds ends with a switch to another layout
     ownBeat = beatNow + n * beatsPerSample;
+    const auto from = due.after (beatNow, beatsPerSample);
+    due.played (beatNow, n, beatsPerSample);
 
     if (on != wasOn)
     {
@@ -527,7 +529,8 @@ void Arpeggiator::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
     // shorter or longer, they are counted afresh from here.
     const auto len = stepLength();
     auto kMin = (juce::int64) std::floor (beatNow / len);
-    if (stepTime (kMin) < beatNow - 1.0e-9) ++kMin;
+    while (stepTime (kMin) > from) --kMin;
+    while (stepTime (kMin) <= from) ++kMin; // the first that is due
     if (lastStep > kMin + 2) lastStep = kMin - 1;
     lastStep = juce::jmax (lastStep, kMin - 1);
     const auto nextStep = [&]

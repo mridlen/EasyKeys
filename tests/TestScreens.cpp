@@ -590,6 +590,104 @@ EK_TEST ("controls that do nothing now are dimmed")
     check (becomes (true), "and dimmed again");
 }
 
+EK_TEST ("tooltips, tapping and stepping through a search")
+{
+    Song song; AudioHost host (song);
+    SongLibrary songs (temp.getChildFile ("Songs"));
+    MainView view (song, host, library, songs, nullptr);
+    std::vector<juce::TooltipWindow*> tips;
+    LayoutBar* bar = nullptr; PatchBrowser* browser = nullptr;
+    const std::function<void (juce::Component&)> look = [&] (juce::Component& c)
+    {
+        for (auto* x : c.getChildren())
+        {
+            if (auto* t = dynamic_cast<juce::TooltipWindow*> (x)) tips.push_back (t);
+            if (auto* l = dynamic_cast<LayoutBar*> (x)) bar = l;
+            if (auto* p = dynamic_cast<PatchBrowser*> (x)) browser = p;
+            look (*x);
+        }
+    };
+    look (view);
+    check (tips.size() == 1 && bar != nullptr && browser != nullptr, "one tooltip window for everything: " + juce::String (tips.size()));
+    if (tips.size() != 1 || bar == nullptr || browser == nullptr) return;
+
+    // Beside what they belong to, and whole
+    for (const auto size : { juce::Point<int> (1280, 800), { 800, 500 }, { 1900, 1000 } })
+    {
+        view.setSize (size.x, size.y);
+        auto& all = *tips[0]->getParentComponent();
+        const auto near = [&] (juce::Component& c, const juce::String& text)
+        {
+            tips[0]->displayTip (c.localPointToGlobal (c.getLocalBounds().getCentre()), text);
+            const auto it = tips[0]->getBounds(), on = all.getLocalArea (&c, c.getLocalBounds());
+            const auto whole = tips[0]->getLookAndFeel().getTooltipBounds (text, {}, { 0, 0, 5000, 5000 });
+            check (text.isNotEmpty() && it.getWidth() == whole.getWidth() && it.getHeight() == whole.getHeight(), "the whole of it: " + text);
+            check (all.getLocalBounds().contains (it) && it.expanded (40).intersects (on), "at its button: " + text + ", " + it.toString() + " for " + on.toString());
+            tips[0]->hideTip();
+        };
+        for (auto* b : { &bar->playButton(), &bar->tempoButton(), &bar->tapButton() }) near (*b, b->getTooltip());
+        near (*browser, "Sounds");
+    }
+    view.setSize (1280, 800);
+
+    // "<" and ">" stay with what was searched for
+    const auto step = [&] (int by) { view.keyPressed (juce::KeyPress (by > 0 ? juce::KeyPress::rightKey : juce::KeyPress::leftKey)); return library.indexOf (view.selectedPart().soundName, view.selectedPart().soundCategory); };
+    const auto& all = library.entries();
+    for (const bool everything : { true, false })
+    {
+        if (everything) browser->chooseAll(); else view.playInstrument (PatchLibrary::ladderName);
+        if (! everything) browser->showOnly (PatchLibrary::ladderName);
+        browser->searchFor ("bass");
+        std::vector<int> found;
+        for (int i = 0; i < (int) all.size(); ++i) if (! all[(size_t) i].isKeysplit && browser->finds (i)) found.push_back (i);
+        check (found.size() > 3 && found.size() < all.size() && std::all_of (found.begin(), found.end(), [&] (int i) { return (all[(size_t) i].name + all[(size_t) i].category).containsIgnoreCase ("bass"); }), "there are some basses: " + juce::String (found.size()));
+        if (found.size() < 4) return;
+        view.loadSound (found[0]);
+        check (step (1) == found[1] && step (1) == found[2] && step (-1) == found[1], "from one to the next, and back");
+        check (step (-1) == found[0] && step (-1) == found.back() && step (1) == found[0], "round from the last to the first");
+    }
+    browser->chooseAll();
+    browser->searchFor ("nothing is called this");
+    const auto before = library.indexOf (view.selectedPart().soundName, view.selectedPart().soundCategory);
+    check (step (1) == before && step (-1) == before, "with nothing found it stays");
+    browser->searchFor ({});
+    check (step (1) == before + 1, "and without a search they go through all");
+
+    // The box with the tempo
+    {
+        MidiClock clock;
+        TempoView box (song, clock, {}, {});
+        check (! box.firstBeatButton().isVisible(), "no first beat without a backing track");
+        const auto file = makeTone (temp.getChildFile ("tap.wav"), 20.0, 220.0, 48000.0);
+        view.setTrack (file);
+        check (waitFor ([&] { return box.firstBeatButton().isVisible(); }) && box.firstBeatButton().getButtonText().contains ("start"), "and one with it");
+        song.track.firstBeat = 0.42;
+        check (waitFor ([&] { return box.firstBeatButton().getButtonText().contains ("0.42"); }), "it says where: " + box.firstBeatButton().getButtonText());
+        song.track.firstBeat = -1.0;
+    }
+
+    // Tapped along with a recording. The place is told by hand, so that it is the arithmetic that is tested and not this machine's pace
+    {
+        song.prepare (48000.0, 480);
+        song.decimalTempo.set (1.0f);
+        song.track.play();
+        juce::AudioBuffer<float> b (2, 480);
+        while (song.track.position() < 5.0) song.render (b, {});
+        // It stands still at `place` now; taps at 100 BPM that go back from here fall on these beats
+        const auto now = juce::Time::getMillisecondCounterHiRes(), place = song.track.position() - host.behindMs() / 1000.0;
+        for (int i = 0; i < 9; ++i) view.tapTempo (now - 600.0 * (8 - i));
+        const auto took = (juce::Time::getMillisecondCounterHiRes() - now) / 1000.0;
+        check (std::abs (song.tempo.natural() - 100.0f) < 0.01f, "the tempo of the taps: " + song.tempo.text());
+        // Nine taps, two bars of four: the last is on a "one", at the place it stood at
+        const auto off = std::remainder (place - song.track.firstBeat, 2.4);
+        check (song.track.firstBeat >= 0.0 && song.track.firstBeat < 2.4 && std::abs (off) < 0.04 + took, "and the first beat, by the first tap: " + juce::String (song.track.firstBeat.load(), 3) + ", off by " + juce::String (off, 3));
+        for (int i = 0; i < 5; ++i) view.tapTempo (now + 60000.0 + 600.0 * i); // far ahead, so that the row isn't over before the screen looks
+        check (waitFor ([&] { return bar->tapButton().getButtonText() == "5"; }), "the button counts: " + bar->tapButton().getButtonText());
+        song.track.pause();
+        song.stopped();
+    }
+}
+
 EK_TEST ("rearranging and copying sounds")
 {
     // In the keysplit: only the order changes, and every part keeps its colour

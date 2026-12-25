@@ -4,6 +4,7 @@
 #include "BackingTrack.h"
 #include "Crew.h"
 #include "Keysplit.h"
+#include "StepsDue.h"
 
 namespace ek
 {
@@ -83,7 +84,9 @@ public:
 
     /** The song's beat, which the click and every arpeggiator follow. It starts again with the
         backing track, when that is started from the beginning. */
-    Param tempo { tempoSpec() };
+    Param decimalTempo { Param::toggle ("decimalTempo", "Decimal BPM", false) }; // the tempo in tenths, not in whole beats a minute
+    Param tempo { tempoSpec (decimalTempo) };
+    void setTempo (double bpm) { tempo.set ((float) ((bpm - 40.0) / 200.0)); }
     Param beatsInBar { Param::choice ("beatsInBar", "Beats in a bar", { "2", "3", "4", "5", "6", "7" }, 2) };
     Param click { Param::toggle ("click", "Click", false) };
     Param clickLevel { Param::fader ("clickLevel", "Click volume") };
@@ -105,7 +108,7 @@ public:
     void followDaw (double bpm, double quarterNotes, bool plays) noexcept;
     void stopFollowingDaw() noexcept { followsDaw = dawPlays = false; }
     double tempoNow() const noexcept { return followsDaw ? dawTempo : (double) tempo.natural(); } // audio thread
-    static Param::Spec tempoSpec(); // 40 to 240 beats a minute, in whole ones
+    static Param::Spec tempoSpec (const Param& decimal); // 40 to 240 beats a minute
 
     /** Everything that a controller on the player's keyboard may move at this moment: the mixer, the
         inputs, and the sounds of the current layout but not of the others. Message thread. */
@@ -202,6 +205,7 @@ private:
     juce::SmoothedValue<float> keysGain, gain;
     std::atomic<float> keysPeak { 0.0f }, peak { 0.0f };
     double beat = 0.0;
+    StepsDue clicksDue;
     std::atomic<double> shownBeat { 0.0 };
     std::atomic<bool> beatStarts { false };
     bool runs = false;

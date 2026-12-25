@@ -206,7 +206,7 @@ void AudioHost::noteMoved (const juce::MidiMessage& m)
     const auto code = Param::codeOf (m, value);
     if (code < 0) return;
     const juce::ScopedLock l (movedLock);
-    if (moved.size() < 4096) moved.push_back ({ code, value }); // more only if nobody has looked for a long time
+    if (moved.size() < 4096) moved.push_back ({ code, value, juce::Time::getMillisecondCounterHiRes() }); // more only if nobody has looked for a long time
 }
 
 std::vector<AudioHost::Moved> AudioHost::takeMoved()
@@ -284,6 +284,7 @@ void AudioHost::prepare (double sr, int maxBlock, double outputLatencyMs)
     song.prepare (sr, block);
     rateHz = sr;
     outputMs = outputLatencyMs;
+    halfBlockMs = 500.0 * maxBlock / sr;
     if (! isPlugin())
     {
         crew.start (Crew::sensibleSize(), sr, block);
@@ -319,7 +320,7 @@ void AudioHost::receiveFromDaw (const juce::MidiBuffer& fromDaw, int numSamples)
         if (const auto code = Param::codeOf (m, value); code >= 0)
         {
             const auto scope = movedFromDaw.write (1); // dropped if nobody has looked for a long time
-            if (scope.blockSize1 > 0) movedRing[(size_t) scope.startIndex1] = { code, value };
+            if (scope.blockSize1 > 0) movedRing[(size_t) scope.startIndex1] = { code, value, juce::Time::getMillisecondCounterHiRes() };
         }
         if (m.isControllerOfType (64) && pedalIsSwitch.load (std::memory_order_relaxed)) continue;
         midi.addEvent (m, juce::jlimit (0, juce::jmax (0, numSamples - 1), e.samplePosition));

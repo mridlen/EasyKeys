@@ -35,6 +35,9 @@ public:
     double position() const { return shown; } // in seconds
     double length() const   { return seconds; }
     std::atomic<bool> loop { false };
+    /** Where the song's first beat is, in seconds, if it isn't simply where the playing starts: a recording may begin with
+        silence or a pickup. Below 0 when nobody has said. */
+    std::atomic<double> firstBeat { -1.0 };
     Param level { Param::fader ("track", "Backing track") };
     float takePeak() { return peak.exchange (0.0f); }
 

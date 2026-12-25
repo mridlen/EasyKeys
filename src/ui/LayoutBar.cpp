@@ -7,10 +7,11 @@ LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t, Param& p) : song (s
 {
     tempo.setTitle ("Tempo and click");
     tempo.setTooltip ("The song's tempo, and the click");
-    tap.setTooltip ("Tap the tempo, four times or more");
+    tap.setTooltip ("Tap along: more taps, closer tempo");
+    tap.setTriggeredOnMouseDown (true); // letting go is less even
     tempo.onClick = [this] { if (onTempo) onTempo (tempo); };
     tap.onClick = [this] { if (onTap) onTap(); };
-    play.setTooltip ("Starts and stops the sequencers of every sound, from the first beat");
+    play.setTooltip ("Play or stop every sequencer");
     play.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.45f));
     play.onClick = [this] { if (onPlay) onPlay(); };
     songButton.setTitle ("Song");
@@ -62,6 +63,11 @@ void LayoutBar::showBeat (double beat)
     const auto whole = (int) std::floor (beat);
     const auto on = beat - whole < 0.12 && song.click.isOn();
     if (on != lit || whole != lastBeat) { lit = on; lastBeat = whole; repaint (tempo.getBounds().expanded (2)); }
+}
+
+void LayoutBar::showTaps (int soFar)
+{
+    if (std::exchange (lastTaps, soFar) != soFar) tap.setButtonText (soFar > 0 ? juce::String (soFar) : "Tap");
 }
 
 void LayoutBar::showPlaying (bool on)

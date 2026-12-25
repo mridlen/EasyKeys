@@ -26,6 +26,7 @@
 #include "TopBar.h"
 #include "TrackBar.h"
 #include "../library/SetPlayer.h"
+#include "../core/TapTempo.h"
 #include "../app/ControlServer.h"
 
 namespace ek
@@ -79,7 +80,10 @@ public:
     void showSetLists();
     SetPlayer& setPlayer() { return sets; }
     Param& stepParam (int direction) { return direction < 0 ? backStep : nextStep; }
-    void tapTempo(); // four taps or more give the song's tempo
+    /** Taps give the song's tempo, from the third on, and closer the more there are. While the backing track plays, they also
+        say where its first beat is, counting the first tap as the first of a bar. */
+    void tapTempo (double when = juce::Time::getMillisecondCounterHiRes());
+    int tapsNow() const { return taps.goesOn (juce::Time::getMillisecondCounterHiRes()) ? taps.count() : 0; }
     Param& tapParam() { return tap; }
     Param& playParam() { return playSong; }
     bool isPlaying() const { return song.clockRuns || song.track.isPlaying(); }
@@ -181,11 +185,15 @@ private:
     void followPedal(); // whether the sustain pedal works a button or switch, and so doesn't sustain
     bool recordWithTrack = false, startedByTrack = false, trackWasPlaying = false;
     juce::String recordProblem;
-    std::vector<double> taps; // when, in milliseconds
+    TapTempo taps;
+    static double pressedAt(); // when the button that was just pressed was, however long the screen took to notice
+    double trackAhead = 0.0;   // the place in the backing track that is heard, less the time, in seconds: the mean of numPlaces
+    int numPlaces = 0;
     SetLists setLists;
     SetPlayer sets;
 
     juce::Component surface; // everything, at nominal size, under the scaling transform
+    juce::TooltipWindow tooltips { &surface, 500 }; // for all of it, as it keeps them inside what it belongs to
     TopBar topBar;
     PatchBrowser browser;
     std::map<juce::String, std::pair<juce::String, juce::String>> lastSounds; // name and category, by instrument

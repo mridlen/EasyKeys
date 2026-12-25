@@ -64,10 +64,13 @@ public:
     Param mainVolume; // for every song
     Recorder recorder; // what is heard, after the main volume and without the click
     MidiClock clock;
+    /** How far what is heard is behind what the song says of itself, such as the place in the backing track, in milliseconds:
+        on average, as that is told once for each block. */
+    double behindMs() const noexcept { return outputMs.load (std::memory_order_relaxed) + halfBlockMs.load (std::memory_order_relaxed); }
     static float positionOf (float gain) { return std::pow (gain, 0.6f); } // on its slider
 
     /** Sliders, knobs and buttons moved on the keyboard since this was last called, in order. Message thread. */
-    struct Moved { int code; float value; };
+    struct Moved { int code; float value; double when; }; // when: as juce::Time::getMillisecondCounterHiRes()
     std::vector<Moved> takeMoved();
     void noteMoved (const juce::MidiMessage&); // any thread but the audio thread
     void receive (const juce::MidiMessage&, int keyboard = 0); // from the player's keyboard, as it arrives; not the audio thread
@@ -145,7 +148,8 @@ private:
     float limiterGain = 1.0f, recordLimiterGain = 1.0f, limiterRelease = 0.0f;
     std::atomic<bool> panicRequested { false };
     std::atomic<float> peaks[2] {};
-    double outputMs = 0.0, rateHz = 48000.0; // from a block to the speakers
+    std::atomic<double> outputMs { 0.0 }, halfBlockMs { 0.0 }; // from a block to the speakers
+    double rateHz = 48000.0;
     juce::MidiDeviceListConnection hotplug;
 };
 

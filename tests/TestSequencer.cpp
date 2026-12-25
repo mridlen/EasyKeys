@@ -2,8 +2,10 @@
 
 #include "Tests.h"
 #include "core/Keyboards.h"
+#include "effects/Arpeggiator.h"
 #include "effects/Sequencer.h"
 #include "ui/SequencerGrid.h"
+#include "core/TapTempo.h"
 
 namespace
 {
@@ -50,6 +52,8 @@ struct Jam
 };
 constexpr int sixteenth = 6000, bar = 16 * sixteenth;
 bool isNear (int a, int b, int by = 2) { return std::abs (a - b) <= by; }
+
+int keysplitSize (Song& s) { return (int) s.current().keysplit.parts().size(); }
 
 const Sequencer::ReadyMade& patternCalled (const juce::String& name)
 {
@@ -130,6 +134,187 @@ EK_TEST ("sequencer: what it plays, and when")
     j.isPlayed = true;
     j.run (bar / 2);
     check (j.ons (62).size() == 1 && isNear (j.ons (62)[0].at, 8 * sixteenth), "and back at its place in the bar" + j.told());
+}
+
+EK_TEST ("steps between two blocks")
+{
+    // A step may fall between the last sample of a block and the first of the next. Each must come out once all the same, at
+    // its sample, whatever the sample rate, the block, the tempo and the swing
+    int cases = 0;
+    for (const double sr : { 44100.0, 48000.0, 96000.0 })
+        for (const int block : { 32, 128, 441, 1024 })
+            for (const double tempo : { 97.0, 120.0, 123.4, 133.0 })
+                for (const float swing : { 0.0f, 0.37f })
+                {
+                    Sequencer s; Arpeggiator a;
+                    s.prepare (sr, block); a.prepare (sr, block);
+                    s.enabled = true; a.enabled = true;
+                    for (int i = 0; i < 16; ++i) s.setNote (0, i, { 40 + i });
+                    s.param ("swing").set (swing); a.param ("swing").set (swing);
+                    const auto beats = tempo / 60.0 / sr;
+                    double beat = 0.0;
+                    juce::int64 now = 0;
+                    std::vector<juce::int64> on, struck;
+                    std::vector<int> notes;
+                    for (int b = 0; beat < 128.0; ++b)
+                    {
+                        VoiceFeed f; f.tempo = tempo; f.beat = beat; f.runs = true;
+                        juce::MidiBuffer m, k;
+                        if (b == 0) k.addEvent (M::noteOn (1, 60, 0.8f), 0);
+                        s.run (m, block, f); a.run (k, block, f);
+                        for (const auto e : m) if (e.getMessage().isNoteOn()) { on.push_back (now + e.samplePosition); notes.push_back (e.getMessage().getNoteNumber()); }
+                        for (const auto e : k) if (e.getMessage().isNoteOn()) struck.push_back (now + e.samplePosition);
+                        now += block;
+                        beat += block * beats;
+                    }
+                    const auto placeOf = [&] (size_t k) { return ((double) k * 0.25 + (k % 2 == 1 ? swing * 0.125 : 0.0)) / beats; };
+                    size_t due = 0; while (placeOf (due) <= (double) (now - 1)) ++due;
+                    auto off = 0;
+                    for (size_t i = 0; i < juce::jmin (due, on.size()); ++i) off += std::abs ((double) on[i] - placeOf (i)) > 1.01 || notes[i] != 40 + (int) (i % 16) ? 1 : 0;
+                    for (size_t i = 0; i < juce::jmin (due, struck.size()); ++i) off += std::abs ((double) struck[i] - placeOf (i)) > 1.01 ? 1 : 0;
+                    check (on.size() == due && struck.size() == due && off == 0, "every step once, at " + juce::String (sr) + " Hz, " + juce::String (block) + ", " + juce::String (tempo) + " BPM, swing "
+                           + juce::String (swing) + ": " + juce::String (on.size()) + " and " + juce::String (struck.size()) + " of " + juce::String (due) + ", " + juce::String (off) + " out of place");
+                    ++cases;
+                }
+    check (cases == 96, "all were tried");
+
+    // The click of a song too
+    for (const int block : { 64, 128, 500 })
+    {
+        Song song;
+        song.prepare (44100.0, block);
+        song.setTempo (133.0);
+        song.click.set (1.0f);
+        juce::AudioBuffer<float> b (2, block), clicks (2, block);
+        const auto each = 44100.0 * 60.0 / 133.0;
+        std::vector<int> at;
+        for (int n = 0; n < (int) (each * 100.0); n += block)
+        {
+            song.render (b, {}, {}, &clicks);
+            for (int i = 0; i < block; ++i) if (std::abs (clicks.getSample (0, i)) > 0.0f && (at.empty() || n + i - at.back() > 6000)) at.push_back (n + i);
+        }
+        auto off = 0;
+        for (size_t i = 0; i < at.size(); ++i) off += std::abs ((double) at[i] - (double) i * each) > 3.0 ? 1 : 0; // a click's first sample is 0
+        check (at.size() >= 100 && at.size() <= 101 && off == 0, "a click on every beat, in blocks of " + juce::String (block) + ": " + juce::String (at.size()) + ", " + juce::String (off) + " out of place");
+    }
+
+    // A clock that comes from elsewhere may be a little uneven
+    {
+        Sequencer s; s.prepare (48000.0, 256); s.enabled = true;
+        for (int i = 0; i < 16; ++i) s.setNote (0, i, { 40 + i });
+        juce::Random r (5);
+        std::vector<int> notes;
+        for (double beat = 0.0; beat < 64.0; beat += 256 / 24000.0)
+        {
+            VoiceFeed f; f.beat = juce::jmax (0.0, beat + (r.nextDouble() - 0.5) * 0.03); f.runs = true;
+            juce::MidiBuffer m; s.run (m, 256, f);
+            for (const auto e : m) if (e.getMessage().isNoteOn()) notes.push_back (e.getMessage().getNoteNumber());
+        }
+        auto inOrder = true;
+        for (size_t i = 0; i < notes.size(); ++i) inOrder = inOrder && notes[i] == 40 + (int) (i % 16);
+        check (inOrder && std::abs ((int) notes.size() - 256) <= 1, "nor is any lost or played twice when the clock is uneven: " + juce::String (notes.size()));
+    }
+
+    // Before the song's first beat it waits, and the first step is not lost
+    {
+        Jam j; j.s.setNote (0, 0, { 40 }); j.s.setNote (0, 15, { 55 });
+        j.start(); j.beat = -1.013;
+        j.run (bar);
+        const auto o = j.ons();
+        check (! o.empty() && o[0].note == 40 && isNear (o[0].at, (int) std::ceil (1.013 * 24000)) && j.ons (55).empty(), "it begins on the first beat, not before:" + j.told());
+    }
+}
+
+EK_TEST ("tapping a tempo")
+{
+    juce::Random r (3);
+    const auto error = [&] (int taps, double bpm, double stray) // the mean of many tries
+    {
+        auto sum = 0.0;
+        for (int tries = 0; tries < 200; ++tries)
+        {
+            TapTempo t;
+            for (int i = 0; i < taps; ++i) t.tap (5000.0 + i * 60000.0 / bpm + (r.nextDouble() - 0.5) * 2.0 * stray);
+            sum += t.found() ? std::abs (t.found()->bpm - bpm) : 1000.0;
+        }
+        return sum / 200.0;
+    };
+    TapTempo t;
+    check (t.tap (0) == 1 && t.tap (500) == 2 && ! t.found() && t.tap (1000) == 3 && t.found() && std::abs (t.found()->bpm - 120.0) < 0.001, "three taps give a tempo");
+    const auto few = error (6, 120.0, 30.0), many = error (32, 120.0, 30.0);
+    check (many < 0.15 && many < few * 0.3, "more taps come closer: " + juce::String (few, 3) + ", then " + juce::String (many, 3));
+    for (const double bpm : { 41.0, 77.3, 174.0, 239.0 }) check (error (24, bpm, 0.01 * 60000.0 / bpm) < 0.003 * bpm, "slow and fast: " + juce::String (bpm));
+
+    const auto after = [] (std::vector<double> times) { TapTempo x; for (auto w : times) x.tap (w); return x; };
+    {
+        std::vector<double> v; for (int i = 0; i < 16; ++i) if (i != 5 && i != 11) v.push_back (i * 500.0);
+        const auto x = after (v); check (x.found() && std::abs (x.found()->bpm - 120.0) < 0.01 && x.count() == 14, "missed taps are allowed for");
+        v.clear(); for (int i = 0; i < 16; ++i) { v.push_back (i * 500.0); if (i == 7) v.push_back (i * 500.0 + 210.0); }
+        const auto y = after (v); check (y.found() && std::abs (y.found()->bpm - 120.0) < 0.01 && y.found()->used == 16, "and one too many is left out");
+        v = { -330.0 }; for (int i = 0; i < 12; ++i) v.push_back (i * 500.0);
+        const auto z = after (v); check (z.found() && std::abs (z.found()->bpm - 120.0) < 0.01, "also when it is the first: " + juce::String (z.found() ? z.found()->bpm : 0.0));
+        v.clear(); for (int i = 0; i < 16; ++i) v.push_back (i * 500.0 + (i == 9 ? 90.0 : 0.0));
+        const auto w = after (v); check (w.found() && std::abs (w.found()->bpm - 120.0) < 0.1, "or a late one: " + juce::String (w.found() ? w.found()->bpm : 0.0));
+        v.clear(); for (int i = 0; i < 12; ++i) v.push_back (i * 500.0); for (int i = 1; i < 8; ++i) v.push_back (5500.0 + i * 700.0);
+        const auto n = after (v); check (n.found() && std::abs (n.found()->bpm - 60000.0 / 700.0) < 0.5, "another tempo takes over: " + juce::String (n.found() ? n.found()->bpm : 0.0));
+        v.clear(); for (int i = 0; i < 12; ++i) v.push_back (i * 500.0); v.push_back (9000.0);
+        const auto p = after (v); check (p.count() == 1 && ! p.found() && p.goesOn (10900.0) && ! p.goesOn (11100.0), "a pause starts again");
+    }
+
+    // Tenths, if they are asked for
+    Song song;
+    song.setTempo (120.37);
+    check (song.tempo.natural() == 120.0f && song.tempo.text() == "120 BPM", "whole beats a minute, as it was");
+    check (! song.saveState()->hasAttribute ("decimalTempo"), "which isn't written");
+    song.decimalTempo.set (1.0f);
+    check (std::abs (song.tempoNow() - 120.4) < 1.0e-4 && song.tempo.text() == "120.4 BPM", "or tenths: " + song.tempo.text());
+    Song other;
+    check (other.loadState (*song.saveState()) && other.tempo.text() == "120.4 BPM", "saved with the song");
+    other.clear();
+    check (! other.decimalTempo.isOn() && other.tempo.text() == "120 BPM", "and a new one has whole ones");
+}
+
+EK_TEST ("the first beat of a backing track")
+{
+    temp.createDirectory();
+    const auto file = makeTone (temp.getChildFile ("lead-in.wav"), 6.0, 220.0, 48000.0);
+    Song song;
+    song.prepare (48000.0, 256);
+    check (song.track.open (file).wasOk() && song.track.firstBeat < 0.0, "nobody has said where it is");
+    auto& part = *song.current().keysplit.parts().front();
+    library.load (library.defaultSound (PatchLibrary::ladderName), part.sound());
+    auto& s = *part.sound().sequencer();
+    for (int i = 0; i < 16; ++i) s.setNote (0, i, { 40 });
+    s.enabled = true;
+    song.track.firstBeat = 1.1;
+    juce::AudioBuffer<float> b (2, 256);
+    // What the beat should be, for the place that the block starts at
+    auto worst = 0.0;
+    int tooEarly = 0;
+    const auto runTo = [&] (double seconds)
+    {
+        for (int i = 0; i < 4000 && song.track.isPlaying() && song.track.position() < seconds; ++i)
+        {
+            const auto place = song.track.position();
+            song.render (b, {});
+            worst = juce::jmax (worst, std::abs (song.beatNow() - 256.0 / 24000.0 - (place - 1.1) * 2.0));
+            if (place < 1.09 && s.playingStep() >= 0) ++tooEarly;
+        }
+    };
+    song.track.play(); runTo (1.05);
+    check (song.beatNow() < 0.0 && tooEarly == 0 && s.isRunning(), "before it the sequencers wait");
+    runTo (2.0);
+    check (worst < 0.01 && s.playingStep() >= 0 && s.playingStep() == ((int) std::floor (song.beatNow() * 4.0) % 16), "and from it on they go with the recording: " + juce::String (worst, 5) + ", step " + juce::String (s.playingStep()));
+    song.track.seek (4.1); runTo (4.6);
+    check (worst < 0.01 && std::abs (song.beatNow() - 7.0) < 0.05, "also from the middle: " + juce::String (song.beatNow()));
+    song.setTempo (90.0); song.render (b, {});
+    check (std::abs (song.beatNow() - (song.track.position() - 1.1) * 1.5) < 0.02, "and at another tempo");
+
+    const auto saved = song.saveState();
+    Song other;
+    check (other.loadState (*saved) && std::abs (other.track.firstBeat - 1.1) < 1.0e-9, "it is saved with the song");
+    other.track.open (file);
+    check (other.track.firstBeat < 0.0, "and is another recording's own");
 }
 
 EK_TEST ("sequencer: patterns, and playing along")
@@ -447,6 +632,33 @@ EK_TEST ("sequencer on screen")
     grid->transposeButton (true).onClick(); grid->transposeButton (true).onClick(); grid->transposeButton (false).onClick();
     check (s.transposed() == 1 && grid->transposeButton (true).isVisible(), "the panel transposes");
     s.param ("transpose").reset();
+
+    // The keyboard can be left out from here
+    {
+        auto& p = view.selectedPart();
+        p.param ("keyboard").set (2.0f / (float) keyboards::count); p.param ("channel").set (3.0f / 16.0f);
+        auto& button = grid->keyboardButton();
+        check (button.isVisible() && button.getButtonText() == "Keyboard: On" && button.getToggleState(), "the keyboard plays it: " + button.getButtonText());
+        button.onClick();
+        check (p.isDeaf() && button.getButtonText() == "Keyboard: Off" && ! button.getToggleState(), "until it is switched off");
+        button.onClick();
+        check (! p.isDeaf() && p.keyboard() == 2 && p.channel() == 3, "and then it is the keyboard and the channel it had");
+        p.param ("noKeyboard").set (1.0f);
+        check (waitFor ([&] { return button.getButtonText() == "Keyboard: Off"; }), "it follows the keysplit page");
+        p.param ("noKeyboard").set (0.0f); p.param ("keyboard").set (0.0f); p.param ("channel").set (0.0f);
+        view.linkPart();
+        if (check (keysplitSize (song) == 2, "a sound in two places"); keysplitSize (song) == 2)
+        {
+            auto& keys = song.current().keysplit;
+            keys.playFromKeyboard (view.selectedPart(), false);
+            check (keys.parts()[0]->isDeaf() && keys.parts()[1]->isDeaf() && ! keys.playsFromKeyboard (*keys.parts()[1]), "is left out in both");
+            keys.playFromKeyboard (*keys.parts()[1], true);
+            check (! keys.parts()[0]->isDeaf() && ! keys.parts()[1]->isDeaf(), "and comes back in both");
+            keys.removePart (*keys.parts()[1]);
+        }
+        view.select (*song.current().keysplit.parts().front()); view.show (s);
+        grid = find (view);
+    }
 
     // Another sound beside one without a keyboard is there to be played
     {

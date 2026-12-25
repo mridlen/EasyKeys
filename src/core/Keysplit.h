@@ -160,6 +160,10 @@ public:
     Part* addLinked (Part&);
     /** Makes it an ordinary part again, with a sound of its own: a copy of the one it played. */
     void unlink (Part&);
+    /** Whether a sound is played from the keyboard, in any of its ranges, or left to its sequencer; and to change that for all
+        of them, which leaves it the keyboard and channel it had. Message thread. */
+    bool playsFromKeyboard (const Part&) const;
+    void playFromKeyboard (const Part&, bool);
     std::vector<Part*> linkedTo (const Part&) const; // the others, not itself
 
     /** Moves a part to another place among the parts, which changes nothing but their order. A linked
