@@ -99,10 +99,12 @@ long as it is in a chain, also when nothing is recorded in it.
 ## How it was done
 
 Read in full: `src/core`, `src/app`, the VST3, the sequencer, songs, set lists, packs and downloads. Read in part: imports, plugins, effects, screens. The
-instruments, 30,000 lines, were not read line by line, but all were run as above. clang-tidy went over about a third of the files. `third_party` was only run,
+instruments, 30,000 lines, were not read line by line, but all were run as above. clang-tidy went over most of the files (up to 113 of 128, before memory ran short); its five warnings of bad memory use were looked at, and none can happen. `third_party` was only run,
 not read.
 
-SANITIZERS
+The release tests pass. The memory check (ASAN), this time with one for undefined behaviour as well, found nothing wrong with memory in EasyKeys. One of its
+116 sections, "sample player", ends with a leak of 27 KB that isn't ours: a system library keeps it when JUCE asks for the hand-shaped mouse
+cursor. The checked builds of PR #32 and PR #33 leak exactly the same. The thread check (TSAN) is still running.
 
 ## Proposed batches
 
