@@ -12,6 +12,19 @@ How work goes in:
 
 ## Next
 
+### Bug: the Supersaw's filter knobs are dots
+Asked 2026-12-25. On the Supersaw's *Sound* page, the filter's Cutoff, Resonance, Envelope and Key track show as dots.
+- **Cause** (worked out from the layout code, not yet seen in a picture): it happens with a backing track loaded. The track's bar takes 40 off
+  the height, which leaves the panel 396 at the usual window shape, and the page's two rows want 452. The bottom row is cut to 154, the
+  filter's picture still takes its least height of 40 (`SectionView::resized`), and the filter type's line takes another 36, so the
+  knobs get 30 of their 76: a dial 4 wide. The two envelopes beside it have no such line, so theirs only shrink a little.
+- **To do**: whole knobs in place of the filter's picture, which the user is happy to lose. Without it the filter's knobs just fit, at
+  their full 76. Dragging the picture for cutoff and resonance goes with it; the knobs do the same.
+- The envelopes' knobs should be whole too, by letting their pictures get smaller. Better still in `SectionView` itself: knobs first, and the
+  picture gets what is left, or isn't shown when that is too little. That covers every panel.
+- **Test**: "every knob is whole on every panel" never has a backing track, so it missed this. Run it with one too, and fix whichever other
+  panels it finds.
+
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
 saved (disk full, folder not writable), and a song file from a newer EasyKeys.
