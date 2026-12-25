@@ -26,6 +26,16 @@ Asked 2026-12-25. Heard in the song "Jam - Acid riff", with every chance at 100%
   once, neither lost nor doubled, at 44.1 and 48 kHz, with several block sizes, tempos and swing. Today's tests use only 48 kHz, 120 BPM
   and blocks of 256, which can't show it. Then listen to the song again, in case there is a second cause.
 
+### Turn the keyboard off from the sequencer page
+Asked 2026-12-25. While jamming, a sound should be left to its sequencer, or given back to the keyboard, with one button on the
+sequencer page. Today that takes a trip to the keysplit page: *From > Keyboard > No keyboard, only its sequencer*.
+- The setting is there already (the part's `noKeyboard`), so the button and that menu show and change the same thing.
+- Switched back on, the sound plays from the keyboard and channel it had before. The button should change only `noKeyboard`, as the
+  menu's "No keyboard" also puts the choice of keyboard back to "Any keyboard".
+- **Its name is open.** The user's idea: "Turn off keyboard", which becomes "Set Keyboard" once clicked. Suggested instead: a button that
+  stays lit, "Keyboard: On" and "Keyboard: Off", which says how it is now and goes with the "No keyboard" used elsewhere.
+- While the sequencer records, the keys are heard even with the keyboard off, as now; the button's tooltip should say so.
+
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
 saved (disk full, folder not writable), and a song file from a newer EasyKeys.
