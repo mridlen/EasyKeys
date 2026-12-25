@@ -43,9 +43,11 @@ Asked 2026-12-25: Tap isn't accurate enough to find a song's tempo while its bac
 - **How far off**: simulated at 120 BPM, with taps that stray by 20 ms (an assumed spread), one time in twenty it is off by more
   than 2.7 BPM. A line fitted through all taps brings that to 0.5 with 16 taps and to 0.2 with 32.
 - **To do**: keep every tap of a run, and fit a line through them. Leave out a stray tap, and allow for a missed one. Time each tap when
-  the finger goes down, or when the pedal's message arrives. Show the number of taps and a finer tempo while tapping.
+  the finger goes down, or when the pedal's message arrives. Show the number of taps while tapping.
 - **Fractions of a BPM**: more taps alone won't keep the song with a recording, as the tempo is rounded: half a BPM off at 120 is
-  0.75 s after three minutes. The song's tempo needs decimals (0.1 or finer); saved songs and learned knobs must keep their tempos.
+  0.75 s after three minutes. So the tempo window gets a button, "Decimal BPM" (the user wants a button for it, 2026-12-25). Off, the tempo
+  is a whole number, as today; on, Tap and the tempo's own control go in steps of 0.1 or finer. Suggested: off at first, and saved with
+  the song. Saved songs and learned knobs must keep their tempos.
 - **With a backing track playing**: time the taps by the track's own position. The song's first beat is the start of the track, so one
   that begins with silence or a pickup also needs its first beat set, which the taps can give.
 - **Could follow**: working the tempo out from the recording itself, with Tap to choose between half and double.
