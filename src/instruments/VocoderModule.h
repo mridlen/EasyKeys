@@ -14,8 +14,13 @@ struct VoiceFeed
     int count = 0;
     bool live = false; // signals are missing while inputs are switched off
 
-    // The song's clock at the start of the block, for arpeggiators. Without a song the beat is below 0.
-    double tempo = 120.0, beat = -1.0;
+    // The song's clock at the start of the block, for arpeggiators and sequencers. The beat is below 0 while a backing track
+    // hasn't come to its first beat.
+    static constexpr double noBeat = -1.0e9;
+    double tempo = 120.0, beat = noBeat;
+    bool hasBeat() const noexcept { return beat > -1.0e6; } // there is a song
+    /** For what goes round in time, such as an LFO: never below 0. That many beats are a whole number of any bars or waves. */
+    double beatForWaves() const noexcept { return beat < 0.0 ? beat + 40320.0 : beat; }
     int beatsInBar = 4;
     bool runs = false;    // the song has been started, so that sequencers play
     bool isPlayed = true; // false for a layout that has been switched away from, and only rings out

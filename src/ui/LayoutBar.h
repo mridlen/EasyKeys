@@ -28,11 +28,15 @@ public:
     std::function<void (juce::Component&)> onTempo;
     std::function<void()> onTap, onPlay;
     void showPlaying (bool);
+    void showTaps (int soFar); // 0 when nobody is tapping
     void showBeat (double beat); // lights on each, and shows the tempo when it has changed
 
     void update(); // after anything here has changed
     void setEdited (bool);
     void showSet (int position, int count) { setAt = position; setCount = count; update(); } // count 0 when no set plays
+    juce::Button& tempoButton() { return tempo; } // for tests
+    juce::Button& tapButton() { return tap; }
+    juce::Button& playButton() { return play; }
     juce::Component& stepButton (int direction) { return direction < 0 ? back : next; }
     void setMixerShown (bool shown) { mixer.setButtonText (shown ? "Back to sound" : "Song mixer"); }
     void setNotesShown (bool shown) { notes.setToggleState (shown, juce::dontSendNotification); }
@@ -61,7 +65,7 @@ private:
     TabDrag drag;
     StepButton back, next, tap, play;
     juce::TextButton tempo;
-    int lastBeat = -1;
+    int lastBeat = -1, lastTaps = 0;
     bool lit = false;
     juce::TextButton songButton, add { "+ Layout" }, options { "Options" }, mixer { "Song mixer" }, notes { "Notes" };
 };

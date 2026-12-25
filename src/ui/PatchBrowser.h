@@ -25,6 +25,10 @@ public:
     void refresh();
     void setCurrent (int entry);
     bool lists (int entry) const; // whether it belongs to the chosen instrument
+    bool finds (int entry) const; // and is among those searched for: what "<" and ">" go through
+    void chooseAll() { chosenId = 1; instruments.setSelectedId (1, juce::dontSendNotification); rebuild(); } // these three for tests
+    void showOnly (const juce::String& instrument) { chosenId = library.instruments().indexOf (instrument) + 2; instruments.setSelectedId (chosenId, juce::dontSendNotification); rebuild(); }
+    void searchFor (const juce::String& words) { search.setText (words, juce::dontSendNotification); rebuild(); }
     void paint (juce::Graphics&) override;
     void resized() override;
 
@@ -49,8 +53,8 @@ private:
     int chosenId = 1;
     juce::String shownPlugin; // in the menu, as it is being played
     juce::TextEditor search;
+    juce::StringArray searched; // the words, as the rows were made
     juce::ListBox list;
-    juce::TooltipWindow tooltips { nullptr, 500 };
     std::vector<Row> rows;
     juce::String openCategory;
     int current = -1;

@@ -15,11 +15,15 @@ Song::Song()
     clear();
 }
 
-Param::Spec Song::tempoSpec()
+Param::Spec Song::tempoSpec (const Param& decimal)
 {
-    auto toNatural = [] (float n) { return std::round (40.0f + juce::jlimit (0.0f, 1.0f, n) * 200.0f); };
+    auto toNatural = [&decimal] (float n)
+    {
+        const auto bpm = 40.0f + juce::jlimit (0.0f, 1.0f, n) * 200.0f;
+        return decimal.isOn() ? std::round (bpm * 10.0f) / 10.0f : std::round (bpm);
+    };
     return { "tempo", "Tempo", 80.0f / 200.0f, Param::Kind::continuous, 201, false, toNatural,
-             [toNatural] (float n) { return juce::String ((int) toNatural (n)) + " BPM"; } };
+             [toNatural, &decimal] (float n) { return (decimal.isOn() ? juce::String (toNatural (n), 1) : juce::String ((int) toNatural (n))) + " BPM"; } };
 }
 
 int Song::indexOf (const Layout& l) const
@@ -191,7 +195,7 @@ void Song::forEachControl (const std::function<void (Param&)>& f) const
     f (s.level);
     f (s.keysLevel);
     f (s.track.level);
-    for (auto* p : { &s.tempo, &s.beatsInBar, &s.click, &s.clickLevel }) f (*p);
+    for (auto* p : { &s.tempo, &s.decimalTempo, &s.beatsInBar, &s.click, &s.clickLevel }) f (*p);
     for (auto* l : order) f (l->level);
     for (auto* p : shown->keysplit.parts())
     {
@@ -213,8 +217,8 @@ void Song::clear()
     track.close();
     track.loop = false;
     track.level.reset();
-    for (auto* p : { &tempo, &beatsInBar, &click, &clickLevel }) p->reset();
-    for (auto* p : { &level, &keysLevel, &track.level, &tempo, &beatsInBar, &click, &clickLevel }) p->forget();
+    for (auto* p : { &decimalTempo, &tempo, &beatsInBar, &click, &clickLevel }) p->reset();
+    for (auto* p : { &level, &keysLevel, &track.level, &decimalTempo, &tempo, &beatsInBar, &click, &clickLevel }) p->forget();
     name = {};
     notes = {};
 }
@@ -303,6 +307,7 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
     };
     saveLevel (*xml, "level", level);
     saveLevel (*xml, "keysLevel", keysLevel);
+    saveLevel (*xml, "decimalTempo", decimalTempo);
     saveLevel (*xml, "tempo", tempo);
     saveLevel (*xml, "beatsInBar", beatsInBar);
     saveLevel (*xml, "click", click);
@@ -419,7 +424,7 @@ void Song::loadRest (const juce::XmlElement& xml)
     keysLevel.set (levelIn (xml, "keysLevel", keysLevel));
     level.loadLearned (xml, "levelCc");
     keysLevel.loadLearned (xml, "keysLevelCc");
-    for (auto [id, p] : { std::pair<const char*, Param*> { "tempo", &tempo }, { "beatsInBar", &beatsInBar }, { "click", &click }, { "clickLevel", &clickLevel } })
+    for (auto [id, p] : { std::pair<const char*, Param*> { "decimalTempo", &decimalTempo }, { "tempo", &tempo }, { "beatsInBar", &beatsInBar }, { "click", &click }, { "clickLevel", &clickLevel } })
     {
         p->set (levelIn (xml, id, *p));
         p->loadLearned (xml, juce::String (id) + "Cc");
@@ -502,6 +507,13 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     voices.live = inputsLive;
     const auto trackPlays = track.isPlaying();
     if (trackPlays && ! trackWasPlaying && track.position() < 0.05) beat = 0.0; // its first beat is the song's
+    if (const auto first = track.firstBeat.load (std::memory_order_relaxed); trackPlays && ! followsDaw && first >= 0.0)
+    {
+        // Where the first beat is has been said, so the beat goes with the recording, wherever it is played from. A little off
+        // is let be, as the place is told in blocks.
+        const auto perSecond = tempoNow() / 60.0, there = (track.position() - first) * perSecond;
+        if (! trackWasPlaying || std::abs (beat - there) > 0.004 * perSecond) beat = there;
+    }
     trackWasPlaying = trackPlays;
     const auto started = clockRuns.load() || dawPlays; // before the beat, which Start sets first
     if (beatStarts.exchange (false)) beat = 0.0;
@@ -612,6 +624,7 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     gain.applyGain (out, n);
     const auto beatsPerSample = voices.tempo / 60.0 / rate;
     if (click.isOn() || clicksForTake || clickLeft > 0) addClick (clicks != nullptr ? *clicks : out, n, beatsPerSample); // not changed by the song's volume
+    clicksDue.played (beat, n, beatsPerSample);
     beat += n * beatsPerSample;
     shownBeat.store (beat, std::memory_order_relaxed);
     raise (peak, out.getMagnitude (0, n));
@@ -621,8 +634,9 @@ void Song::addClick (juce::AudioBuffer<float>& out, int n, double beatsPerSample
 {
     const auto bar = beatsInBar.choiceIndex() + 2;
     const auto volume = clickLevel.natural();
-    auto next = std::ceil (beat - 1.0e-9);
-    auto nextAt = (int) std::ceil ((next - beat) / beatsPerSample - 1.0e-6);
+    const auto from = clicksDue.after (beat, beatsPerSample);
+    auto next = std::floor (from) + 1.0; // the first that is due
+    auto nextAt = juce::jmax (0, (int) std::ceil ((next - beat) / beatsPerSample - 1.0e-6));
     auto* l = out.getWritePointer (0);
     auto* r = out.getWritePointer (1);
     const auto fall = (float) (1.0 / (0.012 * rate));

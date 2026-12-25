@@ -83,12 +83,13 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     layouts.onMove = [this] (Layout& l, int to) { song.moveLayout (l, to); layouts.update(); };
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
     layouts.onStep = [this] (int d) { stepThrough (d); };
-    layouts.onTap = [this] { tapTempo(); };
+    layouts.onTap = [this] { tapTempo (pressedAt()); };
     layouts.onPlay = [this] { setPlaying (! isPlaying()); };
     layouts.onTempo = [this] (juce::Component& button)
     {
-        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo(); }, [this] { saveSession(); },
+        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo (pressedAt()); }, [this] { saveSession(); },
                                                  host.isPlugin() ? &host : nullptr);
+        box->tapsNow = [this] { return tapsNow(); };
         juce::CallOutBox::launchAsynchronously (std::move (box), surface.getLocalArea (&button, button.getLocalBounds()), &surface);
     };
     layouts.onMixer = [this] { showScreen (screen == Screen::mixer ? Screen::sound : Screen::mixer); };
@@ -145,6 +146,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     {
         if (song.sync()) layoutsChanged();
         layouts.showBeat (song.beatNow());
+        layouts.showTaps (tapsNow());
 
         // What the sequencers' panels asked for, as only the song can start
         auto records = false;
@@ -249,6 +251,12 @@ void MainView::show (Module& m, int page)
     }
     else
     {
+        if (auto* seq = dynamic_cast<Sequencer*> (&m); seq != nullptr && input == nullptr)
+        {
+            // Whether the sound plays from the keyboard is for its part to say, and a linked one has several
+            seq->playsFromKeyboard = [this] { return keysplit().playsFromKeyboard (*part); };
+            seq->playFromKeyboard = [this] (bool on) { keysplit().playFromKeyboard (*part, on); };
+        }
         auto p = std::make_unique<ModulePanel> (m);
         p->onRemedy = [this, module = &m] (Module::Remedy r)
         {
@@ -783,16 +791,41 @@ void MainView::showRecordMenu()
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (topBar.recordMenuButton()));
 }
 
-void MainView::tapTempo()
+double MainView::pressedAt()
 {
+    const auto since = (juce::Time::getCurrentTime() - juce::Desktop::getInstance().getMainMouseSource().getLastMouseDownTime()).inMilliseconds();
+    return juce::Time::getMillisecondCounterHiRes() - (since > 0 && since < 200 ? (double) since : 0.0);
+}
+
+void MainView::tapTempo (double when)
+{
+    if (taps.tap (when) == 1) numPlaces = 0;
     const auto now = juce::Time::getMillisecondCounterHiRes();
-    if (! taps.empty() && now - taps.back() > 2000.0) taps.clear(); // a pause starts again
-    taps.push_back (now);
-    if (taps.size() > 6) taps.erase (taps.begin());
-    if (taps.size() < 3) return;
-    const auto each = (taps.back() - taps.front()) / (double) (taps.size() - 1);
-    const auto bpm = juce::jlimit (40.0, 240.0, 60000.0 / each);
-    song.tempo.set ((float) ((bpm - 40.0) / 200.0));
+    const auto plays = song.track.isPlaying() && host.dawTempo <= 0.0; // a DAW has its own beat
+    if (plays)
+    {
+        // Each reading is as coarse as a block, so all of them count
+        const auto ahead = song.track.position() - (now + host.behindMs()) / 1000.0;
+        if (numPlaces > 0 && std::abs (ahead - trackAhead) > 0.1) numPlaces = 0; // it has been moved, or gone round
+        ++numPlaces;
+        trackAhead += (ahead - trackAhead) / numPlaces;
+    }
+    else numPlaces = 0;
+
+    const auto& found = taps.found();
+    if (! found) return;
+    song.setTempo (juce::jlimit (40.0, 240.0, found->bpm));
+    if (plays && taps.count() >= 4)
+    {
+        // The first tap was the first of a bar. The bar nearest the middle of the taps is the one to go by, as the tempo that
+        // is played may be rounded; from there back to the first one in the recording.
+        const auto each = 60.0 / found->bpm;
+        const auto inBar = song.beatsInBar.choiceIndex() + 2;
+        const auto middle = std::floor ((taps.lastTap() - found->firstBeat) / 2000.0 / each / inBar) * inBar;
+        const auto place = trackAhead + found->firstBeat / 1000.0 + middle * each;
+        const auto bar = inBar * 60.0 / (double) song.tempo.natural(), first = place - std::floor (place / bar) * bar;
+        song.track.firstBeat = bar - first < 0.03 ? 0.0 : first;
+    }
     layouts.showBeat (song.beatNow());
 }
 
@@ -1030,11 +1063,13 @@ void MainView::step (int direction)
     if (input != nullptr) return; // the sounds aren't on show
     const auto& all = library.entries();
     const auto n = (int) all.size();
-    auto i = library.indexOf (part->soundName, part->soundCategory);
+    const auto from = library.indexOf (part->soundName, part->soundCategory);
+    auto i = from >= 0 ? from : direction > 0 ? n - 1 : 0;
     for (int tries = 0; tries < n; ++tries)
     {
-        i = i < 0 ? 0 : (i + direction + n) % n;
-        if (! all[(size_t) i].isKeysplit && browser.lists (i)) return loadSound (i);
+        i = (i + direction + n) % n;
+        if (i == from) return; // there is no other, and loading it again would undo what was changed
+        if (! all[(size_t) i].isKeysplit && browser.finds (i)) return loadSound (i);
     }
 }
 
@@ -1071,7 +1106,7 @@ void MainView::followControllers()
         };
         for (const auto direction : { -1, 1 })
             if (pressed (stepParam (direction))) stepThrough (direction);
-        if (pressed (tap)) tapTempo();
+        if (pressed (tap)) tapTempo (m.when);
         if (pressed (playSong)) setPlaying (! isPlaying());
         if (pressed (record)) toggleRecording();
         if (pressed (playTrack) && song.track.exists())

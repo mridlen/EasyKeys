@@ -431,6 +431,16 @@ void Keysplit::unlink (Part& part)
     relink();
 }
 
+bool Keysplit::playsFromKeyboard (const Part& part) const
+{
+    return std::any_of (parts().begin(), parts().end(), [&] (const Part* p) { return &p->soundPart() == &part.soundPart() && ! p->isDeaf(); });
+}
+
+void Keysplit::playFromKeyboard (const Part& part, bool on)
+{
+    for (auto* p : parts()) if (&p->soundPart() == &part.soundPart()) p->noKeyboard->set (on ? 0.0f : 1.0f);
+}
+
 /** Makes `to` play what `from` plays, with the settings that the parts of a linked sound share. */
 static void takeSound (Part& to, const Part& from)
 {

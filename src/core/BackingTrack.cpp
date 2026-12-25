@@ -45,6 +45,7 @@ void BackingTrack::close()
     source = juce::File();
     trouble = {};
     seconds = 0.0;
+    firstBeat = -1.0;
     {
         const juce::ScopedLock lock (openLock);
         opened = nullptr;
@@ -68,6 +69,7 @@ void BackingTrack::save (juce::XmlElement& parent) const
     e->setAttribute ("file", source.getFullPathName());
     e->setAttribute ("loop", loop.load());
     e->setAttribute ("level", level.get());
+    if (firstBeat >= 0.0) e->setAttribute ("firstBeat", firstBeat.load());
     level.saveLearned (*e, "levelCc");
 }
 
@@ -77,6 +79,8 @@ void BackingTrack::load (const juce::XmlElement& parent)
     const auto path = e != nullptr ? e->getStringAttribute ("file") : juce::String();
     if (juce::File::isAbsolutePath (path)) open (juce::File (path));
     else                                   close();
+    const auto first = e != nullptr ? e->getDoubleAttribute ("firstBeat", -1.0) : -1.0;
+    firstBeat = std::isfinite (first) && first >= 0.0 ? first : -1.0;
     loop = e != nullptr && e->getBoolAttribute ("loop");
     const auto v = e != nullptr ? (float) e->getDoubleAttribute ("level", level.spec.defaultValue) : level.spec.defaultValue;
     level.set (std::isfinite (v) ? v : level.spec.defaultValue);

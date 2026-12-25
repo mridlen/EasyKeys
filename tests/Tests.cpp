@@ -899,6 +899,16 @@ int main (int argc, char** argv)
             song.track.seek (23.0); song.track.loop = true;
             juce::MessageManager::getInstance()->runDispatchLoopUntil (1500);
             save ("mixer-track");
+            song.decimalTempo.set (1.0f); song.setTempo (123.4); song.track.firstBeat = 0.42;
+            {
+                MidiClock clock;
+                TempoView tempo (song, clock, {}, {});
+                tempo.setLookAndFeel (&view.getLookAndFeel());
+                juce::FileOutputStream out2 (folder.getChildFile ("tempo-track.png"));
+                out2.setPosition (0); out2.truncate();
+                juce::PNGImageFormat().writeImageToStream (tempo.createComponentSnapshot (tempo.getLocalBounds()), out2);
+                tempo.setLookAndFeel (nullptr);
+            }
             view.showScreen (MainView::Screen::sound); save ("track");
             view.showSplit (true); save ("track-split"); view.showScreen (MainView::Screen::parts); save ("track-parts"); view.showSplit (false);
             view.setSize (800, 600); save ("track-small"); view.setSize (1280, 800);

@@ -12,66 +12,6 @@ How work goes in:
 
 ## Next
 
-### Bug, for the next release: the sequencer drops notes now and then
-Asked 2026-12-25. Heard in the song "Jam - Acid riff", with every chance at 100% and the processor nowhere near its limit.
-- **Cause**: a step that falls between the last sample of one block and the first of the next is never played.
-  `Sequencer::run` rounds its place up, which leaves it to the next block; there the step is a fraction of a sample in the
-  past, and is skipped as one that is over. It takes every note of that step, in every sound whose sequencer has a step there.
-- **Measured** by running that song's patterns through `Sequencer` for 64 bars, at its 120 BPM: at 44.1 kHz with blocks of 128
-  (the user's settings, where a sixteenth is 5512.5 samples) one step in 256 is lost, on the first bar and every 16th after it.
-  At 48 kHz none is, as every step is on a whole sample; at 133 BPM some are there too.
-- **The same sums** are in `Arpeggiator::run` and in the metronome (`Song::addClick`), which should lose steps and clicks
-  the same way. That is from reading them, not measured.
-- **To do**: play a step that the last block left over, at the start of the next one, in all three. Test that every note comes out
-  once, neither lost nor doubled, at 44.1 and 48 kHz, with several block sizes, tempos and swing. Today's tests use only 48 kHz, 120 BPM
-  and blocks of 256, which can't show it. Then listen to the song again, in case there is a second cause.
-
-### Bug: tooltips in the wrong place, and cut off
-Asked 2026-12-25. The tooltips of Play, the tempo (BPM) and Tap in the top bar don't show at their buttons, and Play's is too big to be
-seen whole.
-- **Cause** (from reading the code): the app's only `TooltipWindow` belongs to the sounds list (`PatchBrowser`), and was meant for that alone.
-  But JUCE shows the tooltip of anything under the mouse in it, and keeps it inside its parent: the list at the left, 240 wide.
-  So every tooltip outside the list lands there, and one wider than the list is cut off.
-- **To do**: one `TooltipWindow` for the whole window, inside `MainView`'s scaled `surface` so that it is drawn at the right size, and none in
-  the list. Break long ones into lines, and shorten Play's. Test that the tooltips of the top bar's buttons, and of the sounds list, come
-  up near what they belong to, whole and inside the window, also at the smallest window size. Check the VST3's window too.
-
-### Bug: "<" and ">" leave the sounds that were searched for
-Asked 2026-12-25. With "flute" typed in the sounds list's search and "All instruments" chosen, the "<" and ">" at the top go to sounds that
-aren't in the list. They should stay on the ones that were found.
-- **Cause** (from reading the code): `MainView::step` asks `PatchBrowser::lists`, which looks only at the chosen instrument. The words of the search
-  are used in `PatchBrowser::rebuild` alone. So it happens with one instrument chosen too, and with the left and right arrow keys,
-  which take the same way.
-- **To do**: one check for both, of the instrument and the words, so that stepping and the list can't differ. If the sound being played isn't among
-  those found, go to the nearest one in that direction; after the last comes the first; if nothing was found, stay. Without a search,
-  as today. Test it with all instruments and with one, both ways round, and with the arrow keys.
-
-### Turn the keyboard off from the sequencer page
-Asked 2026-12-25. While jamming, a sound should be left to its sequencer, or given back to the keyboard, with one button on the
-sequencer page. Today that takes a trip to the keysplit page: *From > Keyboard > No keyboard, only its sequencer*.
-- The setting is there already (the part's `noKeyboard`), so the button and that menu show and change the same thing.
-- Switched back on, the sound plays from the keyboard and channel it had before. The button should change only `noKeyboard`, as the
-  menu's "No keyboard" also puts the choice of keyboard back to "Any keyboard".
-- It is called "Keyboard: On" and "Keyboard: Off" (decided 2026-12-25): it says how it is now, and is lit while on.
-- While the sequencer records, the keys are heard even with the keyboard off, as now; the button's tooltip should say so.
-
-### Tap tempo that is good enough to find a backing track's tempo
-Asked 2026-12-25: Tap isn't accurate enough to find a song's tempo while its backing track plays; more taps could go into it.
-- **Today** (`MainView::tapTempo`): only the last six taps count, and of those really the first and the last, as it divides the time
-  between them by the beats. It sets the tempo from the third tap on, and a pause of two seconds starts again. The tempo is a whole
-  number, 40 to 240. Taps on the screen count when the finger comes up; a pedal's are timed up to 10 ms late, when the screen looks.
-- **How far off**: simulated at 120 BPM, with taps that stray by 20 ms (an assumed spread), one time in twenty it is off by more
-  than 2.7 BPM. A line fitted through all taps brings that to 0.5 with 16 taps and to 0.2 with 32.
-- **To do**: keep every tap of a run, and fit a line through them. Leave out a stray tap, and allow for a missed one. Time each tap when
-  the finger goes down, or when the pedal's message arrives. Show the number of taps while tapping.
-- **Fractions of a BPM**: more taps alone won't keep the song with a recording, as the tempo is rounded: half a BPM off at 120 is
-  0.75 s after three minutes. So the tempo window gets a button, "Decimal BPM" (the user wants a button for it, 2026-12-25). Off, the tempo
-  is a whole number, as today; on, Tap and the tempo's own control go in steps of 0.1 or finer. Suggested: off at first, and saved with
-  the song. Saved songs and learned knobs must keep their tempos.
-- **With a backing track playing**: time the taps by the track's own position. The song's first beat is the start of the track, so one
-  that begins with silence or a pickup also needs its first beat set, which the taps can give.
-- **Could follow**: working the tempo out from the recording itself, with Tap to choose between half and double.
-
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
 saved (disk full, folder not writable), and a song file from a newer EasyKeys.
@@ -135,10 +75,14 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## In review
 
-- **Jam box** (asked 2026-12-24; it replaces the earlier "no drum machine", but EasyKeys is still not a DAW, so patterns aren't arranged
-  into songs): a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
-  patterns, that can be transposed; sounds that no keyboard plays, only their sequencer; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
-  sixteen kits each. And a stronger Analog Color, which could hardly be heard.
+- **PR #33** (asked 2026-12-25):
+  - The sequencer, the arpeggiator and the click no longer drop a step that falls between two blocks of sound: at 44.1 kHz and
+    120 BPM that was one in 256. Listen to "Jam - Acid riff" again, in case there is a second cause.
+  - Tooltips come up at what they belong to, and whole.
+  - "<", ">" and the arrow keys stay with the sounds that were searched for.
+  - *Keyboard: On* and *Keyboard: Off* on the sequencer page.
+  - Tap uses every tap, *Decimal BPM* allows tenths, and tapping along with a backing track finds its first beat. Could follow:
+    working the tempo out from the recording itself, with Tap to choose between half and double.
 
 ## Ideas mentioned, not scheduled
 - **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
@@ -152,6 +96,9 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## Done
 
+- **PR #32**: the jam box: a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
+  patterns, that can be transposed; sounds that no keyboard plays, only their sequencer; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
+  sixteen kits each. And a stronger Analog Color, which could hardly be heard.
 - **PR #31**: effects that color: characters for the Compressor (Glue, Smooth, Tube and Punch, with Color and Ignore lows) and the
   Analog Color.
 - **PR #30**: Modelled Brass (36 sounds), Modelled Woodwinds (38) and Modelled Strings (40), measured on recordings from VSCO 2

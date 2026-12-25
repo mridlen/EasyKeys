@@ -1,4 +1,5 @@
 #include "Sequencer.h"
+#include "../core/StepsDue.h"
 
 namespace ek
 {
@@ -301,7 +302,7 @@ bool Sequencer::isBusy() const noexcept { return numOn > 0 || (wasPlaying && ! (
 bool Sequencer::listen (const VoiceFeed& feed) noexcept
 {
     songRuns.store (feed.runs, std::memory_order_relaxed);
-    if (feed.beat < 0.0) return false;
+    if (! feed.hasBeat()) return false;
     if (auditioning.load (std::memory_order_relaxed) != 0) return true;
     return feed.runs && feed.isPlayed && enabled.load (std::memory_order_relaxed) && (! isEmpty (playing) || ! isEmpty (pattern()));
 }
@@ -444,7 +445,7 @@ void Sequencer::playStep (juce::int64 k, int at)
 void Sequencer::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
 {
     listen (feed);
-    const auto hasClock = feed.beat >= 0.0; // a sound that catches up after a sleep has none for a moment
+    const auto hasClock = feed.hasBeat(); // a sound that catches up after a sleep has none for a moment
     const auto isOn = hasClock ? feed.runs && feed.isPlayed && enabled.load (std::memory_order_relaxed) : wasPlaying;
     const auto heard = hasClock ? auditioning.exchange (0, std::memory_order_relaxed) : 0;
     if (! isOn && ! wasPlaying && numOn == 0 && heard == 0 && midi.isEmpty()) return;
@@ -456,7 +457,7 @@ void Sequencer::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
     barBeats = juce::jmax (1, feed.beatsInBar);
     const auto stepLen = stepBeats (rate->choiceIndex());
     late = swing->get() * 0.5 * stepLen;
-    const auto wentBack = beatNow < expected - 0.05, isNewLength = stepLen != len, jumped = wentBack || isNewLength || beatNow > expected + 0.05;
+    const auto wentBack = beatNow < expected - StepsDue::near, isNewLength = stepLen != len, jumped = wentBack || isNewLength || beatNow > expected + StepsDue::near;
     len = stepLen;
     if (hasClock) expected = beatNow + n * beatsPerSample;
 
@@ -472,7 +473,13 @@ void Sequencer::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
         // Steps are counted from the song's first beat, so that every sound's sequencer is at the same one
         if (! wasPlaying || wentBack || isNewLength) origin = 0;
         if (! wasPlaying || wentBack) playing = pattern(); // or it slept through a pattern without notes, and the next waits for its bar
-        lastStep = std::numeric_limits<juce::int64>::min();
+        // The first that is due, and none before the song's first beat. From there on they follow one another, so that none
+        // is lost between two blocks or to a clock that is a little uneven.
+        const auto from = beatNow - beatsPerSample * (1.0 - 1.0e-6);
+        auto first = (juce::int64) std::floor (beatNow / len);
+        while (stepTime (first) > from) --first;
+        while (stepTime (first) <= from) ++first;
+        lastStep = juce::jmax ((juce::int64) 0, first) - 1;
         skip.fill (-1); takes.fill ({});
     }
     wasPlaying = isOn;
@@ -480,10 +487,6 @@ void Sequencer::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
     if (heard != 0)
         strike (juce::jlimit (0, 127, (heard >> 8 & 0x7f) + transposed()), heard & 0x7f, beatNow + 0.3 * sr * beatsPerSample, false, 0); // for 0.3 s
 
-    auto kMin = (juce::int64) std::floor (beatNow / len);
-    while (stepTime (kMin) >= beatNow - 1.0e-9) --kMin;
-    while (stepTime (kMin) < beatNow - 1.0e-9) ++kMin; // the first that isn't past
-    lastStep = juce::jmax (lastStep, kMin - 1);
     const auto sampleOf = [&] (double beat) { return juce::jmax (0, (int) std::ceil (juce::jmin (1.0e9, (beat - beatNow) / beatsPerSample) - 1.0e-6)); };
 
     constexpr auto never = std::numeric_limits<int>::max();
