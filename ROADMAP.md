@@ -26,6 +26,16 @@ Asked 2026-12-25. Heard in the song "Jam - Acid riff", with every chance at 100%
   once, neither lost nor doubled, at 44.1 and 48 kHz, with several block sizes, tempos and swing. Today's tests use only 48 kHz, 120 BPM
   and blocks of 256, which can't show it. Then listen to the song again, in case there is a second cause.
 
+### Bug: tooltips in the wrong place, and cut off
+Asked 2026-12-25. The tooltips of Play, the tempo (BPM) and Tap in the top bar don't show at their buttons, and Play's is too big to be
+seen whole.
+- **Cause** (from reading the code): the app's only `TooltipWindow` belongs to the sounds list (`PatchBrowser`), and was meant for that alone.
+  But JUCE shows the tooltip of anything under the mouse in it, and keeps it inside its parent: the list at the left, 240 wide.
+  So every tooltip outside the list lands there, and one wider than the list is cut off.
+- **To do**: one `TooltipWindow` for the whole window, inside `MainView`'s scaled `surface` so that it is drawn at the right size, and none in
+  the list. Break long ones into lines, and shorten Play's. Test that the tooltips of the top bar's buttons, and of the sounds list, come
+  up near what they belong to, whole and inside the window, also at the smallest window size. Check the VST3's window too.
+
 ### Turn the keyboard off from the sequencer page
 Asked 2026-12-25. While jamming, a sound should be left to its sequencer, or given back to the keyboard, with one button on the
 sequencer page. Today that takes a trip to the keysplit page: *From > Keyboard > No keyboard, only its sequencer*.
