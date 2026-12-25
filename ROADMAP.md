@@ -12,39 +12,12 @@ How work goes in:
 
 ## Next
 
-### Bug: the Supersaw's filter knobs are dots
-Asked 2026-12-25. On the Supersaw's *Sound* page, the filter's Cutoff, Resonance, Envelope and Key track show as dots.
-- **Cause** (worked out from the layout code, not yet seen in a picture): it happens with a backing track loaded. The track's bar takes 40 off
-  the height, which leaves the panel 396 at the usual window shape, and the page's two rows want 452. The bottom row is cut to 154, the
-  filter's picture still takes its least height of 40 (`SectionView::resized`), and the filter type's line takes another 36, so the
-  knobs get 30 of their 76: a dial 4 wide. The two envelopes beside it have no such line, so theirs only shrink a little.
-- **To do**: whole knobs in place of the filter's picture, which the user is happy to lose. Without it the filter's knobs just fit, at
-  their full 76. Dragging the picture for cutoff and resonance goes with it; the knobs do the same.
-- The envelopes' knobs should be whole too, by letting their pictures get smaller. Better still in `SectionView` itself: knobs first, and the
-  picture gets what is left, or isn't shown when that is too little. That covers every panel.
-- **Test**: "every knob is whole on every panel" never has a backing track, so it missed this. Run it with one too, and fix whichever other
-  panels it finds.
-
-### A full code review
-Asked 2026-12-25. Many synthesizers and features came quickly, so slow down and go over all of it: bugs, use of memory and processor,
-deprecated calls, and whatever else turns up. The tests had their review on 2026-12-23; this one is of the program: about 66,000 lines in `src`,
-half of them instruments, and our changes to what is in `third_party`.
-- **First a report, then the fixes**, as with the tests: findings in `docs/code-review.md`, worst first, each with its place, what goes wrong and
-  how sure it is. The user picks; the fixes go up in batches small enough to check. Best with no new features going in meanwhile.
-- **Order**, by what would hurt most on stage:
-  1. The sound's own thread: `src/core`, `AudioHost`. No waiting, no memory taken, no files; what is shared with the screen; what happens
-     when sounds, effects and songs change while playing. Look for the cause of "the muting bug" and "backing track echoes" below.
-  2. Songs, sounds and settings: saving, loading, older files, damaged or strange ones, imports (`PresetImport.cpp` is the largest file), and
-     the control by other programs.
-  3. The instruments, then the effects: hanging notes, clicks, tuning at every sample rate, and NaN (`jlimit` lets one through).
-  4. The screen, the external plugins, the VST3, and the build with its CI.
-- **Memory and processor**: measure each instrument and effect at rest and playing, and a large song; big buffers only when needed; nothing
-  drawn or computed for what is off, silent or hidden. Compare before and after.
-- **Deprecations and versions**: every compiler warning, ours and in what we build on; JUCE and the other libraries, which are held at fixed versions; the
-  CI's actions and machines.
-- **The same thing written many times**: envelopes, filters, LFOs, voices and glide across the instruments. Share them only where the sound
-  stays the same, sample for sample.
+### The code review's fixes
+Asked 2026-12-25. The report is [docs/code-review.md](docs/code-review.md): 22 numbered findings, worst first, and six proposed batches. **The user picks
+which to do.** The fixes go up in batches small enough to check, best with no new features meanwhile.
 - **Not to change**: how saved songs and sounds sound, and the full ASAN and TSAN checks. A bug that is fixed gets a test that fails without the fix.
+- **The same thing written many times** is shared only where the sound stays the same, sample for sample.
+- Still to read line by line: the instruments and our changes to `third_party`. They were run hard, not read.
 
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
@@ -109,14 +82,11 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## In review
 
-- **PR #33** (asked 2026-12-25):
-  - The sequencer, the arpeggiator and the click no longer drop a step that falls between two blocks of sound: at 44.1 kHz and
-    120 BPM that was one in 256. Listen to "Jam - Acid riff" again, in case there is a second cause.
-  - Tooltips come up at what they belong to, and whole.
-  - "<", ">" and the arrow keys stay with the sounds that were searched for.
-  - *Keyboard: On* and *Keyboard: Off* on the sequencer page.
-  - Tap uses every tap, *Decimal BPM* allows tenths, and tapping along with a backing track finds its first beat. Could follow:
-    working the tempo out from the recording itself, with Tap to choose between half and double.
+- **The Supersaw's filter knobs, and the report of the code review** (asked 2026-12-25):
+  - Whole knobs for the Supersaw's cutoff, resonance, envelope and key track, in place of the filter's picture. With a backing track loaded they were dots.
+  - On every panel the knobs come first now, and a picture gets what is left or goes. Where a page is still too full, its knobs are all a little smaller.
+    The same trouble showed on 10 other instruments, found by the test that now has a backing track too.
+  - The report itself. Nothing in it is fixed yet.
 
 ## Ideas mentioned, not scheduled
 - **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
@@ -130,6 +100,14 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## Done
 
+- **PR #33**:
+  - The sequencer, the arpeggiator and the click no longer drop a step that falls between two blocks of sound: at 44.1 kHz and
+    120 BPM that was one in 256. Listen to "Jam - Acid riff" again, in case there is a second cause.
+  - Tooltips come up at what they belong to, and whole.
+  - "<", ">" and the arrow keys stay with the sounds that were searched for.
+  - *Keyboard: On* and *Keyboard: Off* on the sequencer page.
+  - Tap uses every tap, *Decimal BPM* allows tenths, and tapping along with a backing track finds its first beat. Could follow:
+    working the tempo out from the recording itself, with Tap to choose between half and double.
 - **PR #32**: the jam box: a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
   patterns, that can be transposed; sounds that no keyboard plays, only their sequencer; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
   sixteen kits each. And a stronger Analog Color, which could hardly be heard.
