@@ -12,6 +12,20 @@ How work goes in:
 
 ## Next
 
+### Bug, for the next release: the sequencer drops notes now and then
+Asked 2026-12-25. Heard in the song "Jam - Acid riff", with every chance at 100% and the processor nowhere near its limit.
+- **Cause**: a step that falls between the last sample of one block and the first of the next is never played.
+  `Sequencer::run` rounds its place up, which leaves it to the next block; there the step is a fraction of a sample in the
+  past, and is skipped as one that is over. It takes every note of that step, in every sound whose sequencer has a step there.
+- **Measured** by running that song's patterns through `Sequencer` for 64 bars, at its 120 BPM: at 44.1 kHz with blocks of 128
+  (the user's settings, where a sixteenth is 5512.5 samples) one step in 256 is lost, on the first bar and every 16th after it.
+  At 48 kHz none is, as every step is on a whole sample; at 133 BPM some are there too.
+- **The same sums** are in `Arpeggiator::run` and in the metronome (`Song::addClick`), which should lose steps and clicks
+  the same way. That is from reading them, not measured.
+- **To do**: play a step that the last block left over, at the start of the next one, in all three. Test that every note comes out
+  once, neither lost nor doubled, at 44.1 and 48 kHz, with several block sizes, tempos and swing. Today's tests use only 48 kHz, 120 BPM
+  and blocks of 256, which can't show it. Then listen to the song again, in case there is a second cause.
+
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
 saved (disk full, folder not writable), and a song file from a newer EasyKeys.
