@@ -149,7 +149,7 @@ void SequencerGrid::layOut()
 }
 
 juce::Rectangle<int> SequencerGrid::patternTab (int i) const { return { record.getRight() + 14 + i * 44, bar.getY(), 40, bar.getHeight() }; }
-juce::Rectangle<int> SequencerGrid::pageTab (int i) const    
+juce::Rectangle<int> SequencerGrid::pageTab (int i) const
 {
     const auto from = menu.getRight() + 8, w = juce::jmin (58, (lowerKey.getX() - 4 - from) / (Sequencer::maxSteps / perPage));
     return { from + i * w, bar.getY() + 2, w - 4, bar.getHeight() - 4 };
