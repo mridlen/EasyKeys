@@ -681,7 +681,8 @@ EK_TEST ("tooltips, tapping and stepping through a search")
         // Nine taps, two bars of four: the last is on a "one", at the place it stood at
         const auto off = std::remainder (place - song.track.firstBeat, 2.4);
         check (song.track.firstBeat >= 0.0 && song.track.firstBeat < 2.4 && std::abs (off) < 0.04 + took, "and the first beat, by the first tap: " + juce::String (song.track.firstBeat.load(), 3) + ", off by " + juce::String (off, 3));
-        check (waitFor ([&] { return bar->tapButton().getButtonText() == "9"; }), "the button counts: " + bar->tapButton().getButtonText());
+        for (int i = 0; i < 5; ++i) view.tapTempo (now + 60000.0 + 600.0 * i); // far ahead, so that the row isn't over before the screen looks
+        check (waitFor ([&] { return bar->tapButton().getButtonText() == "5"; }), "the button counts: " + bar->tapButton().getButtonText());
         song.track.pause();
         song.stopped();
     }
