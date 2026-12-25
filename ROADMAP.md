@@ -36,6 +36,16 @@ seen whole.
   the list. Break long ones into lines, and shorten Play's. Test that the tooltips of the top bar's buttons, and of the sounds list, come
   up near what they belong to, whole and inside the window, also at the smallest window size. Check the VST3's window too.
 
+### Bug: "<" and ">" leave the sounds that were searched for
+Asked 2026-12-25. With "flute" typed in the sounds list's search and "All instruments" chosen, the "<" and ">" at the top go to sounds that
+aren't in the list. They should stay on the ones that were found.
+- **Cause** (from reading the code): `MainView::step` asks `PatchBrowser::lists`, which looks only at the chosen instrument. The words of the search
+  are used in `PatchBrowser::rebuild` alone. So it happens with one instrument chosen too, and with the left and right arrow keys,
+  which take the same way.
+- **To do**: one check for both, of the instrument and the words, so that stepping and the list can't differ. If the sound being played isn't among
+  those found, go to the nearest one in that direction; after the last comes the first; if nothing was found, stay. Without a search,
+  as today. Test it with all instruments and with one, both ways round, and with the arrow keys.
+
 ### Turn the keyboard off from the sequencer page
 Asked 2026-12-25. While jamming, a sound should be left to its sequencer, or given back to the keyboard, with one button on the
 sequencer page. Today that takes a trip to the keysplit page: *From > Keyboard > No keyboard, only its sequencer*.
