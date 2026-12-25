@@ -40,8 +40,8 @@ private:
 
     Chain& chain;
     std::vector<std::unique_ptr<Tile>> tiles; // the instrument first, then in any order
-    std::unique_ptr<Tile> arpTile; // before the instrument, and never moved
-    static constexpr int arpWidth = 70, gap = 13;
+    std::unique_ptr<Tile> arpTile, seqTile; // before the instrument, and never moved
+    static constexpr int arpWidth = 57, gap = 13;
     juce::TextButton add { "+" };
     Module* selected = nullptr;
 };

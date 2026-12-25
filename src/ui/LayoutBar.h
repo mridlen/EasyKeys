@@ -17,7 +17,7 @@ class LayoutBar final : public juce::Component
 public:
     enum class Action { addNew, addCopy, rename, moveLeft, moveRight, remove };
 
-    LayoutBar (Song&, Param& back, Param& next, Param& tap);
+    LayoutBar (Song&, Param& back, Param& next, Param& tap, Param& play);
 
     std::function<void (int)> onStep; // through the layouts, and those of the set's songs
     std::function<void (Layout&)> onSelect;
@@ -26,7 +26,8 @@ public:
     std::function<void (juce::Component&)> onSongMenu;
     std::function<void()> onMixer, onNotes;
     std::function<void (juce::Component&)> onTempo;
-    std::function<void()> onTap;
+    std::function<void()> onTap, onPlay;
+    void showPlaying (bool);
     void showBeat (double beat); // lights on each, and shows the tempo when it has changed
 
     void update(); // after anything here has changed
@@ -46,7 +47,7 @@ public:
     juce::Rectangle<int> tabBounds (int i) const { return tab (i); } // for tests
 
 private:
-    static constexpr int firstTab = 240 + 6 + 54 + 4 + 54 + 10, tempoWidth = 84 + 4 + 50 + 6;
+    static constexpr int songWidth = 200, firstTab = songWidth + 6 + 54 + 4 + 54 + 10, tempoWidth = 54 + 4 + 84 + 4 + 50 + 6;
     juce::Rectangle<int> tab (int i) const;
     int tabWidth() const;
     void paintTab (juce::Graphics&, int i, juce::Rectangle<int>, int number, bool lifted);
@@ -58,7 +59,7 @@ private:
     bool edited = false;
     int setAt = -1, setCount = 0;
     TabDrag drag;
-    StepButton back, next, tap;
+    StepButton back, next, tap, play;
     juce::TextButton tempo;
     int lastBeat = -1;
     bool lit = false;

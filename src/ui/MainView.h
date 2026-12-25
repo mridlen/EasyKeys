@@ -81,6 +81,9 @@ public:
     Param& stepParam (int direction) { return direction < 0 ? backStep : nextStep; }
     void tapTempo(); // four taps or more give the song's tempo
     Param& tapParam() { return tap; }
+    Param& playParam() { return playSong; }
+    bool isPlaying() const { return song.clockRuns || song.track.isPlaying(); }
+    void setPlaying (bool); // the sequencers of every sound; stops a backing track too
     void toggleRecording();
     juce::File recordingsFolder() const;
     juce::File recordingFile (const juce::String& suffix = {}) const; // named after the song, the date and the time
@@ -173,6 +176,7 @@ private:
     Param backStep { Param::toggle ("back", "Back", false) }, nextStep { Param::toggle ("next", "Next", false) }; // for a pedal
     Param tap { Param::toggle ("tap", "Tap tempo", false) };
     Param record { Param::toggle ("record", "Record", false) };
+    Param playSong { Param::toggle ("playSong", "Play the sequencers", false) };
     Param playTrack { Param::toggle ("playTrack", "Play the backing track", false) };
     void followPedal(); // whether the sustain pedal works a button or switch, and so doesn't sustain
     bool recordWithTrack = false, startedByTrack = false, trackWasPlaying = false;

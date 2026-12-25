@@ -2,6 +2,7 @@
 #include "Controls.h"
 #include "../instruments/PluginModule.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 #include <map>
 
 namespace ek
@@ -10,7 +11,7 @@ namespace ek
 class ChainStrip::Tile final : public juce::Component, public ParamControl, private juce::Timer
 {
 public:
-    // Its lamp can follow a button or pedal, as can the arpeggiator's; an instrument isn't switched off
+    // Its lamp can follow a button or pedal, as can the arpeggiator's and the sequencer's; an instrument isn't switched off
     Param& controlled() override { return module.onOff; }
     bool canLearn() override { return ! module.info.isInstrument; }
     bool hasMenuOfItsOwn() override { return isEffect(); }
@@ -23,7 +24,7 @@ public:
 
     Module& module;
     bool shownEnabled = false;
-    bool isEffect() const { return ! module.info.isInstrument && &module != (Module*) strip.chain.arpeggiator(); }
+    bool isEffect() const { return ! module.info.isInstrument && &module != (Module*) strip.chain.arpeggiator() && &module != (Module*) strip.chain.sequencer(); }
     int number = 0; // when there are several of the same kind
 
     void paint (juce::Graphics& g) override
@@ -130,6 +131,11 @@ ChainStrip::ChainStrip (Chain& c) : chain (c), selected (&c.instrument())
         arpTile = std::make_unique<Tile> (*this, *a);
         addAndMakeVisible (*arpTile);
     }
+    if (auto* s = c.sequencer())
+    {
+        seqTile = std::make_unique<Tile> (*this, *s);
+        addAndMakeVisible (*seqTile);
+    }
     add.setTitle ("Add an effect");
     add.setWantsKeyboardFocus (false);
     add.onClick = [this] { showAddMenu(); };
@@ -179,9 +185,10 @@ void ChainStrip::timerCallback()
     update();
     for (auto& t : tiles)
         if (t->shownEnabled != t->module.enabled.load()) { t->shownEnabled = t->module.enabled; t->repaint(); }
-    if (arpTile != nullptr && arpTile->shownEnabled != arpTile->module.enabled.load()) { arpTile->shownEnabled = arpTile->module.enabled; arpTile->repaint(); }
+    for (auto* t : { arpTile.get(), seqTile.get() })
+        if (t != nullptr && t->shownEnabled != t->module.enabled.load()) { t->shownEnabled = t->module.enabled; t->repaint(); }
     layout (true);
-    if (isCurrent() && selected != &chain.instrument() && selected != (Module*) chain.arpeggiator() && chain.positionOf (*selected) < 0)
+    if (isCurrent() && selected != &chain.instrument() && selected != (Module*) chain.arpeggiator() && selected != (Module*) chain.sequencer() && chain.positionOf (*selected) < 0)
         open (&chain.instrument()); // what was open has gone
 }
 
@@ -283,7 +290,7 @@ void ChainStrip::mouseDown (const juce::MouseEvent& e) { if (e.mods.isPopupMenu(
 juce::Rectangle<int> ChainStrip::slotBounds (int position) const
 {
     constexpr int first = 176, plus = 44;
-    const auto lead = arpTile != nullptr ? arpWidth + gap : 0;
+    const auto lead = arpTile != nullptr ? 2 * (arpWidth + gap) : 0;
     if (position == 0) return { lead, 0, first, getHeight() };
     const auto n = chain.numEffects();
     const auto room = getWidth() - lead - first - (n < Chain::maxEffects ? gap + plus : 0);
@@ -296,6 +303,7 @@ void ChainStrip::layout (bool animate, Tile* except)
     auto& animator = juce::Desktop::getInstance().getAnimator();
     add.setBounds (slotBounds (chain.numEffects() + 1));
     if (arpTile != nullptr) arpTile->setBounds (0, 0, arpWidth, getHeight());
+    if (seqTile != nullptr) seqTile->setBounds (arpWidth + gap, 0, arpWidth, getHeight());
     for (auto& t : tiles)
     {
         const auto target = slotBounds (chain.positionOf (t->module) + 1);
@@ -323,9 +331,9 @@ void ChainStrip::resized() { layout (false); }
 void ChainStrip::paint (juce::Graphics& g)
 {
     g.setColour (theme::line);
-    for (int i = arpTile != nullptr ? 0 : 1; i <= chain.numEffects(); ++i)
+    for (int i = arpTile != nullptr ? -1 : 1; i <= chain.numEffects(); ++i)
     {
-        const auto y = (float) getHeight() * 0.5f, x = (float) slotBounds (i).getX() - 3.0f;
+        const auto y = (float) getHeight() * 0.5f, x = (float) (i < 0 ? arpWidth + gap : slotBounds (i).getX()) - 3.0f;
         juce::Path p;
         p.addTriangle (x - 7, y - 5, x - 7, y + 5, x, y);
         g.fillPath (p);

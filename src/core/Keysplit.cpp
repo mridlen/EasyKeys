@@ -3,6 +3,7 @@
 #include "../instruments/PlayerModule.h"
 #include "../instruments/PluginModule.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 
 namespace ek
 {
@@ -45,6 +46,8 @@ Part::Part() : Module ({ "part", "Part", {}, 0xffffffff, true })
         for (int i = 1; i <= 16; ++i) channels.add ("Channel " + juce::String (i));
         fromKeyboard = &add (Param::choice ("keyboard", "Keyboard", keyboards, 0));
         fromChannel = &add (Param::choice ("channel", "MIDI channel", channels, 0));
+        // Not one more choice of "keyboard": those are saved as fractions, which would then name others in older songs
+        noKeyboard = &add (Param::toggle ("noKeyboard", "No keyboard", false));
     }
 
     forgetKeys();
@@ -52,6 +55,12 @@ Part::Part() : Module ({ "part", "Part", {}, 0xffffffff, true })
 
 bool Part::hears (int from, const juce::MidiMessage& m) const noexcept
 {
+    if (isDeaf())
+    {
+        const auto* h = into.load();
+        if (! (h != nullptr ? h->chain : chain).sequencer()->recording.load (std::memory_order_relaxed))
+            return from == 0 && (m.isAllNotesOff() || m.isAllSoundOff()); // a DAW may still silence it
+    }
     const auto k = keyboard(), c = channel();
     return (k == 0 || from == 0 || from == k) && (c == 0 || m.getChannel() == 0 || m.getChannel() == c);
 }
@@ -110,6 +119,18 @@ void Part::route (const juce::MidiBuffer& in)
     }
     pedalWasOn = usesPedal;
 
+    // Once it hears no keyboard, it won't hear the pedal or the wheel let go either
+    if (const auto deaf = isDeaf() && ! hears (1, juce::MidiMessage::noteOn (1, 60, 1.0f)); deaf != wasDeaf)
+    {
+        wasDeaf = deaf;
+        if (deaf)
+        {
+            routed.addEvent (juce::MidiMessage::controllerEvent (1, 64, 0), 0);
+            routed.addEvent (juce::MidiMessage::pitchWheel (1, 8192), 0);
+            pedalDown = false;
+        }
+    }
+
     const auto shift = (int) octave->natural() * 12 + (int) semitones->natural();
 
     int from = 0; // the keyboard of the next message, as its marker says
@@ -159,9 +180,9 @@ void Part::route (const juce::MidiBuffer& in)
 
 /** Looks for a reason to wake up among what has been routed here. If there is none, keeps track of
     the wheels and pedals for later. */
-bool Part::staysAsleep (juce::uint64 stamp)
+bool Part::staysAsleep (juce::uint64 stamp, const VoiceFeed& voices)
 {
-    auto wakes = stamp != seen || ! chain.isSettled();
+    auto wakes = chain.wantsToPlay (voices) || stamp != seen || ! chain.isSettled();
     for (const auto e : routed) wakes = wakes || e.getMessage().isNoteOn();
     if (! wakes)
     {
@@ -241,7 +262,7 @@ bool Part::make (int n, const juce::MidiBuffer& midi, const VoiceFeed& voices, b
         fromRanges.clear();
     }
     const auto stamp = chain.stamp(); // before making any sound, so that a change during that isn't missed
-    if (asleep && staysAsleep (stamp))
+    if (asleep && staysAsleep (stamp, voices))
     {
         for (auto* s : { &left, &right }) s->setCurrentAndTargetValue (s->getTargetValue());
         made = 0.0f;
@@ -525,7 +546,7 @@ std::vector<int> Keysplit::rowsFor (const std::vector<juce::Range<int>>& keys)
 std::vector<int> Keysplit::rows() const
 {
     std::vector<juce::Range<int>> keys;
-    for (auto* p : playing) keys.push_back ({ p->lowKey(), p->highKey() + 1 });
+    for (auto* p : playing) keys.push_back (p->isDeaf() ? juce::Range<int>() : juce::Range<int> (p->lowKey(), p->highKey() + 1));
     return rowsFor (keys);
 }
 
@@ -547,6 +568,7 @@ bool Keysplit::divide (Part& old, int pieces)
         if (p == nullptr) return false;
         const auto colour = p->colour; // its own, not a copy of the other's
         p->loadState (*state);
+        p->chain.sequencer()->empty(); // or each piece would play the pattern
         p->colour = colour;
         p->setRange (firstOf (i), firstOf (i + 1) - 1);
         std::rotate (playing.begin() + ++place, playing.end() - 1, playing.end()); // next to the one before it
@@ -559,7 +581,7 @@ bool Keysplit::divide (Part& old, int pieces)
 int Keysplit::deepestLayer() const
 {
     std::array<int, 128> count {};
-    for (auto* p : playing) for (int k = p->lowKey(); k <= p->highKey(); ++k) ++count[(size_t) k];
+    for (auto* p : playing) for (int k = p->lowKey(); k <= p->highKey() && ! p->isDeaf(); ++k) ++count[(size_t) k];
     return *std::max_element (count.begin(), count.end());
 }
 

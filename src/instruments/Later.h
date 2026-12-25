@@ -47,5 +47,10 @@ std::unique_ptr<Module> createBowed();
 const std::vector<LaterSound>& bowedSounds();
 std::unique_ptr<Module> createStringMachine();
 const std::vector<LaterSound>& stringMachineSounds();
+std::unique_ptr<Module> createAnalogDrums();
+const std::vector<LaterSound>& analogDrumSounds();
+std::unique_ptr<Module> createPunchDrums();
+const std::vector<LaterSound>& punchDrumSounds();
+juce::String beatFor (const juce::String& kit); // the ready-made pattern of the sequencer that goes with one of their sounds
 
 } // namespace ek

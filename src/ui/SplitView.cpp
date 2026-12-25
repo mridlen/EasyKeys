@@ -1,5 +1,6 @@
 #include "SplitView.h"
 #include "../core/Keyboards.h"
+#include "../effects/Sequencer.h"
 
 namespace ek
 {
@@ -57,15 +58,17 @@ public:
 
     Details (SplitView& v, Part& p, juce::Colour c)
         : part (p), colour (c), low (p.param ("low"), "Lowest key"), high (p.param ("high"), "Highest key"),
-          octave (p.param ("octave"), "Octave"), semitones (p.param ("semitones"), "Semitones"), pedal (p.param ("pedal"), "Pedal", c)
+          octave (p.param ("octave"), "Octave"), semitones (p.param ("semitones"), "Semitones"),
+          sequence (p.sound().sequencer()->param ("transpose"), "Transpose sequence"), pedal (p.param ("pedal"), "Pedal", c)
     {
-        for (auto* x : std::initializer_list<juce::Component*> { &low, &high, &keys, &from, &octave, &semitones, &pedal, &edit, &remove }) addAndMakeVisible (x);
+        for (auto* x : std::initializer_list<juce::Component*> { &low, &high, &keys, &from, &octave, &semitones, &sequence, &pedal, &edit, &remove }) addAndMakeVisible (x);
         for (auto* b : { &keys, &from, &edit, &remove }) b->setWantsKeyboardFocus (false);
         from.setTooltip ("Which keyboard and MIDI channel this part plays from");
         from.onClick = [this] { chooseSource(); };
         showSource();
         low.onStep = [&p] (int by) { p.setRange (juce::jmin (p.lowKey() + by, p.highKey()), p.highKey()); };
         high.onStep = [&p] (int by) { p.setRange (p.lowKey(), juce::jmax (p.highKey() + by, p.lowKey())); };
+        sequence.onStep = [&p] (int by) { p.sound().sequencer()->transposeBy (by); };
         keys.onClick = [&v] { v.learn (! v.isLearning); };
         edit.onClick = [&v, &p] { if (v.onEdit) v.onEdit (p); };
         remove.onClick = [&v, &p] { if (v.onRemove) v.onRemove (p); };
@@ -80,9 +83,10 @@ public:
     }
     void allowRemoving (bool b) { remove.setEnabled (b); }
 
-    /** "Any keyboard", "Keyboard 2", "Channel 10" or "Keyboard 2, ch 10": what it plays from. */
+    /** "No keyboard", "Any keyboard", "Keyboard 2", "Channel 10" or "Keyboard 2, ch 10": what it plays from. */
     static juce::String sourceText (const Part& p)
     {
+        if (p.isDeaf()) return "No keyboard";
         if (p.keyboard() == 0 && p.channel() == 0) return "Any keyboard";
         if (p.channel() == 0) return "Keyboard " + juce::String (p.keyboard());
         if (p.keyboard() == 0) return "Channel " + juce::String (p.channel());
@@ -98,7 +102,7 @@ public:
         g.fillRoundedRectangle (r.removeFromLeft (5.0f), 2.0f);
         g.setColour (theme::text);
         g.setFont (theme::body (18.0f, true));
-        g.drawText (part.soundName, 18, 0, low.getX() - 28, getHeight(), juce::Justification::centredLeft);
+        g.drawText (part.soundName, 18, 0, (part.isDeaf() ? (sequence.isVisible() ? sequence : static_cast<const juce::Component&> (from)) : low).getX() - 28, getHeight(), juce::Justification::centredLeft);
     }
 
     void resized() override
@@ -109,6 +113,12 @@ public:
         button (remove, 82);
         button (edit, 82);
         r.removeFromRight (10);
+        if (part.isDeaf()) // it has no keys to set
+        {
+            button (from, 130);
+            stepper (sequence, 140);
+            return;
+        }
         button (pedal, 84);
         stepper (semitones, 100);
         stepper (octave, 100);
@@ -120,23 +130,33 @@ public:
     }
 
 private:
-    void showSource() { from.setButtonText (sourceText (part)); }
+    void showSource()
+    {
+        from.setButtonText (sourceText (part));
+        for (auto* x : std::initializer_list<juce::Component*> { &low, &high, &keys, &octave, &semitones, &pedal }) x->setVisible (! part.isDeaf());
+        sequence.setVisible (part.isDeaf() && ! part.sound().sequencer()->forDrums);
+        resized();
+        repaint();
+    }
 
     void chooseSource()
     {
         auto& keyboard = part.param ("keyboard");
         auto& channel = part.param ("channel");
         juce::PopupMenu keyboardMenu, channelMenu;
+        auto& none = part.param ("noKeyboard");
         for (int i = 0; i <= keyboards::count; ++i)
-            keyboardMenu.addItem (i == 0 ? "Any keyboard" : "Keyboard " + juce::String (i), true, part.keyboard() == i,
-                               [&keyboard, i] { keyboard.set ((float) i / (float) keyboards::count); });
+            keyboardMenu.addItem (i == 0 ? "Any keyboard" : "Keyboard " + juce::String (i), true, ! part.isDeaf() && part.keyboard() == i,
+                               [&keyboard, &none, i] { none.set (0.0f); keyboard.set ((float) i / (float) keyboards::count); });
+        keyboardMenu.addSeparator();
+        keyboardMenu.addItem ("No keyboard, only its sequencer", true, part.isDeaf(), [&keyboard, &none] { keyboard.set (0.0f); none.set (1.0f); });
         for (int i = 0; i <= 16; ++i)
             channelMenu.addItem (i == 0 ? "Any channel" : "Channel " + juce::String (i), true, part.channel() == i,
                               [&channel, i] { channel.set ((float) i / 16.0f); });
         juce::PopupMenu m;
         m.addSectionHeader ("Plays from");
-        m.addSubMenu ("Keyboard: " + keyboard.text(), keyboardMenu);
-        m.addSubMenu ("MIDI channel: " + channel.text(), channelMenu);
+        m.addSubMenu ("Keyboard: " + (part.isDeaf() ? juce::String ("None") : keyboard.text()), keyboardMenu);
+        m.addSubMenu ("MIDI channel: " + channel.text(), channelMenu, ! part.isDeaf());
         m.addSeparator();
         m.addItem ("Keyboard numbers are set in Audio settings", false, false, [] {});
         juce::Component::SafePointer<Details> self (this);
@@ -144,10 +164,10 @@ private:
     }
 
     juce::Colour colour;
-    Stepper low, high, octave, semitones;
+    Stepper low, high, octave, semitones, sequence;
     Switch pedal;
     juce::TextButton keys { "Set by playing" }, from, edit { "Sound" }, remove { "Remove" };
-    ParamWatcher sourceWatcher { { &part.param ("keyboard"), &part.param ("channel") }, [this] { showSource(); } };
+    ParamWatcher sourceWatcher { { &part.param ("keyboard"), &part.param ("channel"), &part.param ("noKeyboard") }, [this] { showSource(); } };
 };
 
 //==============================================================================
@@ -171,7 +191,7 @@ public:
         for (auto* x : parts) colours.push_back (Keysplit::colourOf (all, *x));
         held = nullptr;
         std::vector<Param*> watched;
-        for (auto* x : parts) for (auto* id : { "low", "high", "mute" }) watched.push_back (&x->param (id));
+        for (auto* x : parts) for (auto* id : { "low", "high", "mute", "noKeyboard" }) watched.push_back (&x->param (id));
         watcher = std::make_unique<ParamWatcher> (std::move (watched), [this] { if (held == nullptr) arrange(); repaint(); });
         arrange();
     }
@@ -179,7 +199,7 @@ public:
     void arrange()
     {
         std::vector<juce::Range<int>> keys;
-        for (auto* p : parts) keys.push_back ({ p->lowKey(), p->highKey() + 1 });
+        for (auto* p : parts) keys.push_back (p->isDeaf() ? juce::Range<int>() : juce::Range<int> (p->lowKey(), p->highKey() + 1));
         rows = Keysplit::rowsFor (keys);
         numRows = rows.empty() ? 1 : 1 + *std::max_element (rows.begin(), rows.end());
         const auto space = view.view.getHeight();
@@ -195,7 +215,7 @@ public:
     {
         for (size_t i = 0; i < parts.size(); ++i)
         {
-            if (parts[i] != p) continue;
+            if (parts[i] != p || p->isDeaf()) continue;
             const auto r = bar (i).getSmallestIntegerContainer();
             const auto from = view.view.getViewPositionY(), space = view.view.getViewHeight();
             if (r.getY() < from)                    view.view.setViewPosition (0, r.getY());
@@ -222,7 +242,7 @@ public:
         if (parts.empty())
         {
             const auto& everyPart = view.song.current().keysplit.parts();
-            const auto any = std::count_if (everyPart.begin(), everyPart.end(), [] (auto* p) { return p->keyboard() == 0; });
+            const auto any = std::count_if (everyPart.begin(), everyPart.end(), [] (auto* p) { return p->keyboard() == 0 && ! p->isDeaf(); });
             g.setColour (theme::dim);
             g.setFont (theme::body (16.0f));
             auto text = "No sound plays from Keyboard " + juce::String (view.keyboard) + " alone. + Add sound adds one for it, or a sound's From button moves it here.";
@@ -232,11 +252,21 @@ public:
             return;
         }
 
+        if (std::all_of (parts.begin(), parts.end(), [] (auto* p) { return p->isDeaf(); }))
+        {
+            g.setColour (theme::dim);
+            g.setFont (theme::body (16.0f));
+            g.drawFittedText ("Nothing here plays from a keyboard, only from its sequencer. The button above that says No keyboard changes that.",
+                              juce::Rectangle<int> ((int) all.getStart(), 0, (int) all.getLength(), getHeight()).reduced (24, 8), juce::Justification::centred, 3);
+            return;
+        }
+
         std::vector<int> inRow ((size_t) numRows);
-        for (auto r : rows) ++inRow[(size_t) r];
+        for (size_t i = 0; i < parts.size(); ++i) if (! parts[i]->isDeaf()) ++inRow[(size_t) rows[i]];
         for (size_t i = 0; i < parts.size(); ++i)
         {
             const auto& p = *parts[i];
+            if (p.isDeaf()) continue;
             const auto r = bar (i);
             if (! g.getClipBounds().toFloat().intersects (r.withX (0.0f).withWidth ((float) getWidth()))) continue;
             const auto chosen = view.selected == &p, over = hovered == (int) i;
@@ -334,6 +364,7 @@ private:
         auto nearest = 16.0f;
         for (size_t i = 0; i < parts.size(); ++i)
         {
+            if (parts[i]->isDeaf()) continue;
             const auto r = bar (i);
             if (at.y < r.getY() - 2.0f || at.y >= r.getBottom() + 2.0f) continue;
             const auto away = juce::jmax (r.getX() - at.x, at.x - r.getRight(), 0.0f);

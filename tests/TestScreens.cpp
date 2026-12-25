@@ -361,7 +361,7 @@ EK_TEST ("control by other programs")
 
     const auto effects = view.selectedPart().chain.numEffects();
     check (ok (R"({"do": "add-effect", "type": "delay"})") && view.selectedPart().chain.numEffects() == effects + 1
-           && ask (R"({"do": "modules"})")["modules"].size() == effects + 3, "adds an effect");
+           && ask (R"({"do": "modules"})")["modules"].size() == effects + 4, "adds an effect");
     {
         const auto added = juce::String (effects + 1);
         const auto first = ask ("{\"do\": \"params\", \"module\": " + added + "}")["params"][0]["id"].toString();

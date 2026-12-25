@@ -36,6 +36,7 @@
 #include "../instruments/PluckedModule.h"
 #include "../instruments/VoiceModule.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 
 namespace ek
 {
@@ -81,6 +82,9 @@ Chain::Chain (Source source)
         instruments.push_back (std::make_unique<VoiceModule>());
         for (const auto& later : laterInstruments()) instruments.push_back (later.make());
         arp = std::make_unique<Arpeggiator>();
+        seq = std::make_unique<Sequencer>();
+        seq->nameOfKey = [this] (int key) { return instrument().keyName (key); };
+        seq->drumKeys = [this] { return instrument().drumKeys(); };
     }
 
     std::vector<int> usual;
@@ -208,7 +212,7 @@ Module* Chain::instrumentWithId (const juce::String& id) const
 void Chain::use (Module& m)
 {
     for (size_t i = 0; i < instruments.size(); ++i)
-        if (instruments[i].get() == &m) current = (int) i;
+        if (instruments[i].get() == &m) { current = (int) i; if (seq != nullptr) seq->forDrums = ! m.drumKeys().empty(); }
     if (instruments.size() < 2) return; // an audio input
     if (&m == &plugin()) plugin().wake(); else plugin().suspend();
     m.chosen(); // what is big is made only when it is played, such as the pipe organ
@@ -319,6 +323,7 @@ void Chain::prepare (double sampleRate, int maxBlock)
     for (auto& m : instruments) m->prepare (rate, block);
     for (auto& m : effects) if (m != nullptr) m->prepare (rate, block);
     if (arp != nullptr) arp->prepare (rate, block);
+    if (seq != nullptr) seq->prepare (rate, block);
     duck.reset (sampleRate, 0.008);
     duck.setCurrentAndTargetValue (1.0f);
     heard = announced = playingOrder = order;
@@ -327,11 +332,13 @@ void Chain::prepare (double sampleRate, int maxBlock)
 
 bool Chain::isBusy() const noexcept
 {
-    if (instruments[(size_t) playingInstrument]->isBusy() || (arp != nullptr && arp->isBusy())) return true;
+    if (instruments[(size_t) playingInstrument]->isBusy() || (arp != nullptr && arp->isBusy()) || (seq != nullptr && seq->isBusy())) return true;
     for (int i = 0; i < count (playingOrder); ++i) // a loop goes round without a key, and a frozen sound stays
         if (const auto& e = *effects[(size_t) slot (playingOrder, i)]; e.enabled.load (std::memory_order_relaxed) && e.isBusy()) return true;
     return false;
 }
+
+bool Chain::wantsToPlay (const VoiceFeed& voices) const noexcept { return seq != nullptr && seq->listen (voices); }
 
 bool Chain::isSettled() const noexcept
 {
@@ -346,8 +353,9 @@ juce::uint64 Chain::stamp() const noexcept
     const auto add = [&] (const Module& m) { sum += m.changeCount(); switches = switches * 2 + (m.enabled.load() ? 1 : 0); };
     add (*instruments[(size_t) playingInstrument]);
     if (arp != nullptr) add (*arp);
+    if (seq != nullptr) add (*seq);
     for (int i = 0; i < count (playingOrder); ++i) add (*effects[(size_t) slot (playingOrder, i)]);
-    return (sum << 12) + switches;
+    return (sum << 13) + switches;
 }
 
 /** One bad sample would stay in a reverb's or a delay's tail for good, and silence everything after it, even
@@ -388,6 +396,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     auto& source = *instruments[(size_t) playingInstrument];
     if (source.info.id == "vocoder") static_cast<VocoderModule&> (source).listenTo (voices);
     if (arp != nullptr) arp->run (midi, buffer.getNumSamples(), voices);
+    if (seq != nullptr) seq->run (midi, buffer.getNumSamples(), voices);
     if (voices.beat >= 0.0) // for an instrument with an LFO that follows the tempo
     {
         source.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
@@ -426,6 +435,7 @@ juce::uint64 Chain::edits() const noexcept
     };
     add (instrument());
     if (arp != nullptr) add (*arp);
+    if (seq != nullptr) add (*seq);
     for (int i = 0; i < numEffects(); ++i) add (effectAt (i));
     return h;
 }
@@ -438,6 +448,8 @@ std::unique_ptr<juce::XmlElement> Chain::saveState() const
     // Only when it is used, or has been, so that sounds from before it compare equal
     if (arp != nullptr && ! arp->isUntouched())
         xml->addChildElement (arp->saveState().release());
+    if (seq != nullptr && ! seq->isUntouched())
+        xml->addChildElement (seq->saveState().release());
     for (int i = 0; i < numEffects(); ++i) xml->addChildElement (effectAt (i).saveState().release());
     return xml;
 }
@@ -447,6 +459,7 @@ void Chain::forgetLearned()
     for (auto& m : instruments) m->forgetLearned();
     for (auto& m : effects) if (m != nullptr) m->forgetLearned();
     if (arp != nullptr) arp->forgetLearned();
+    if (seq != nullptr) seq->forgetLearned();
 }
 
 void Chain::loadState (const juce::XmlElement& xml, bool keepsLearned)
@@ -455,12 +468,13 @@ void Chain::loadState (const juce::XmlElement& xml, bool keepsLearned)
     // that its echoes ring on
     const auto before = unpack (order);
     std::vector<int> after;
-    if (arp != nullptr)
+    for (auto* m : { (Module*) arp.get(), (Module*) seq.get() })
     {
-        const auto* e = xml.getChildByAttribute ("id", arp->info.id);
+        if (m == nullptr) continue;
+        const auto* e = xml.getChildByAttribute ("id", m->info.id);
         juce::XmlElement off ("Module"); // a sound without one has it switched off, with its first settings
         off.setAttribute ("enabled", false);
-        arp->loadState (e != nullptr ? *e : off, keepsLearned);
+        m->loadState (e != nullptr ? *e : off, keepsLearned);
     }
     for (auto* e : xml.getChildWithTagNameIterator ("Module"))
     {

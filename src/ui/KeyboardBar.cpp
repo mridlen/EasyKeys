@@ -127,7 +127,7 @@ KeyboardBar::KeyboardBar (AudioHost& h, Song& k)
 void KeyboardBar::updateParts()
 {
     std::vector<Param*> ranges;
-    for (auto* p : song.current().keysplit.parts()) { ranges.push_back (&p->param ("low")); ranges.push_back (&p->param ("high")); }
+    for (auto* p : song.current().keysplit.parts()) { ranges.push_back (&p->param ("low")); ranges.push_back (&p->param ("high")); ranges.push_back (&p->param ("noKeyboard")); }
     watcher = std::make_unique<ParamWatcher> (std::move (ranges), [this] { resized(); repaint(); });
     resized();
     repaint();
@@ -194,7 +194,7 @@ void KeyboardBar::paint (juce::Graphics& g)
     const auto& parts = song.current().keysplit.parts();
     for (size_t i = 0; numRows > 0 && i < juce::jmin (rows.size(), parts.size()); ++i)
     {
-        if (rows[i] >= numRows) continue;
+        if (rows[i] >= numRows || parts[i]->isDeaf()) continue;
         const auto h = (float) (zones.getHeight() - 2) / (float) numRows;
         const auto s = keySpan (parts[i]->lowKey(), parts[i]->highKey());
         g.setColour (theme::part (Keysplit::colourOf (parts, *parts[i])));

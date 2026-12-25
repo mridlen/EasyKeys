@@ -3,15 +3,15 @@
 A keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage.
 `SPEC.md` holds the full vision. This file covers what exists now, and `ROADMAP.md` what is planned.
 
-EasyKeys has thirty-eight instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
+EasyKeys has forty instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
 keyboards, put up to ten effects on each, arrange them in songs with layouts and set lists, and connect every knob to
 your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 
-- [Instruments](#instruments): [guitars and basses](#guitars-and-basses), [mallets and bells](#mallets-and-bells),
+- [Instruments](#instruments): [drum machines](#drum-machines), [guitars and basses](#guitars-and-basses), [mallets and bells](#mallets-and-bells),
   [organs and keys](#organs-and-keys), [samplers](#samplers), [plugins](#plugins), and synths: [analog monos](#synths-analog-monos), [analog polys](#synths-analog-polys),
   [chiptune](#synths-chiptune), [digital](#synths-digital), [virtual analog](#synths-virtual-analog), [voices](#synths-voices)
 - [Effects](#effects)
-- [Playing](#playing), [keyboards and keysplits](#keyboards-and-keysplits), [songs and set lists](#songs-and-set-lists),
+- [Playing](#playing), [the sequencer](#the-sequencer-a-jam-box), [keyboards and keysplits](#keyboards-and-keysplits), [songs and set lists](#songs-and-set-lists),
   [inputs, backing tracks and recording](#inputs-backing-tracks-and-recording), [sounds and presets](#sounds-and-presets),
   [the computer](#the-computer)
 - [Install](#install-linux), [in a DAW](#in-a-daw), [importing presets](#importing-presets),
@@ -37,6 +37,17 @@ Grouped as in the menu above the list of sounds.
   expression pedal (CC 11) works as well. With *One note, slurred*, a key pressed while another is held carries on
   without a new start, or slides. *Players* makes a section of up to eight, each a little apart in pitch, time and vibrato.
   Any instrument can be turned gradually into another of its family, or made larger or smaller than anybody builds them
+
+### Drum machines
+
+- **Analog Drums**: in the style of the first drum machines made of circuits that ring: a long, low bass drum, a snare of two
+  tones and noise, hats and cymbals made of six square waves, a clap, a cowbell, congas and claves
+- **Punch Drums**: in the style of the ones after them: a bass drum that drops, a snare with snap, and dense metal with a
+  little grit
+
+  Both have the same sixteen drums on the usual keys (General MIDI), so a beat plays on either, and no key is silent. Every
+  drum has its own tuning, decay, colour and level; the whole kit has tuning, decay, accent, width and drive. All of it is
+  worked out as you play, with nothing sampled. Sixteen kits each, and every kit brings a beat: choose one and press *Play*
 
 ### Guitars and basses
 
@@ -245,7 +256,8 @@ are effects go in the same row.
   the guitars and basses, and for anything else. Thirteen presets
 - **Analog Color**: a little warmth, weight or shine, as from good studio equipment, for finishing a sound rather than distorting
   it. Tubes add the octaves, a transformer thickens the lows, a console rounds off the peaks, and an exciter wakes up the highs;
-  with body and air to tilt the tone, and a picture of the overtones it adds. Ten presets
+  with body and air to tilt the tone, and a picture of the overtones it adds. It does as much for a soft sound as for a loud one,
+  from a touch to plain to hear, and keeps it as loud, so that switching it off and on compares the tone alone. Ten presets
 - **Bit Crusher**: fewer bits and fewer samples a second, as in old samplers and games
 - **Chorus**, with a depth, a width and an ensemble
 - **Compressor**, clean or with some color of its own. *Character* chooses how it moves: clean, glue (lets go by itself, for
@@ -297,7 +309,7 @@ are effects go in the same row.
   The delay and the tremolo can follow it too
 - MIDI clock, from *MIDI clock* in the tempo box: sends the song's tempo to drum machines, sequencers and
   effects, in time with what is heard, with Start, Stop and Continue as the backing track starts and stops, or
-  from *Start* in the tempo box. Or follows a clock that comes in, its tempo and its Start and Stop
+  from *Play*, or *Start* in the tempo box. Or follows a clock that comes in, its tempo and its Start and Stop
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where
   the control is, so that nothing jumps. Saved with the song; right-clicking a control works too
@@ -305,14 +317,36 @@ are effects go in the same row.
   and its Hold, or an effect's switch (*Switch with a button or pedal...* in an effect's menu). Connect it with MIDI
   learn; while anything follows it, it no longer sustains. Forget it to have sustain back
 
-Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` plays the backing track, `Esc` silences everything, `Ctrl+S` saves.
+Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` plays the backing track, or the sequencers in a song without one, `Esc` silences everything, `Ctrl+S` saves.
+
+## The sequencer: a jam box
+
+Every sound has a sequencer, *Seq* in front of it, that plays by itself while you play over it. *Play*, beside the tempo, or
+`Space`, starts and stops those of all sounds together, so the drums of one part, the bass of another and the chords of a
+third stay in step.
+
+- Tap a grid to put notes in and take them out: the drums by name on a drum machine, notes on anything else, where dragging
+  makes one longer. Up to 64 steps and eight notes in each, with how loud and how likely each is, accents, and slides into the
+  next step. A pattern may be of any length, so three steps can go round against four
+- Or press *Record* and play along: what you play goes to the nearest step while the pattern goes round, with a click to play to
+- Four patterns, A to D. Another one comes in at the next bar, so that everything changes on the beat (or when the pattern
+  ends, or at once). The mixer of the parts shows the four letters of every sound, to run a jam from one place, and with MIDI
+  learn the pattern, *Play* and each sequencer can be on your keyboard's buttons
+- Thirty ready-made patterns under *Patterns...*: beats from house to bossa, each with a second one, one with less and a
+  fill, and bass lines, chords and arpeggios
+- *Transpose* above the grid plays the patterns higher or lower, by semitones or octaves, without changing them. It is apart from
+  the octave and semitones of the keysplit, which are for what you play, so that you can play over a sequence in another octave
+- A sound can be left to its sequencer: *From > Keyboard > No keyboard* on the keysplit page. Nothing you play sounds it, except
+  while its sequencer records
+- Steps from quarters to thirty-seconds and triplets, with swing, note length and transposing. It follows the song's tempo, a MIDI
+  clock, the backing track or the DAW. It is saved with the sound, and stays while you try other sounds with it
 
 ## Keyboards and keysplits
 
 - Opens every connected MIDI keyboard by itself, including ones plugged in later, and numbers them: Keyboard 1, 2 and
   so on, in the order it first sees them. Click their names at the top left (or *Audio*) for the list, and *Set by
   playing* to number them by pressing a key on each in turn. Each part of a keysplit plays from any keyboard or from
-  one (*From* on the keysplit page), and from any MIDI channel or one: a keyboard each for an organ's manuals and a
+  one (*From* on the keysplit page), or from none at all, and from any MIDI channel or one: a keyboard each for an organ's manuals and a
   pedalboard, or a sound on a keyboard of its own. With several keyboards the keysplit page shows them one at a time
   (*All keyboards*, *1*, *2*...), and a sound added or split there plays from that keyboard. A song names the
   numbers, not the keyboards, so it plays the same with other keyboards; the screen, and a DAW, play every part by
@@ -505,6 +539,8 @@ a file only you can read. Switching it off deletes the file.
     tools/easykeys-control set module=instrument param=cutoff value=800
     tools/easykeys-control set module=song param=tempo value=128
     tools/easykeys-control add-effect type=delay
+    tools/easykeys-control load-pattern name=House
+    tools/easykeys-control play on=true
     tools/easykeys-control add-part where=linked
 
 Changes are made as if you had made them, so the song shows that it has changed until it is saved. Saving over a

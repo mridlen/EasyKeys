@@ -44,11 +44,11 @@ public:
         const auto tube = (float) Tint::tube, transformer = (float) Tint::transformer, console = (float) Tint::console, exciter = (float) Tint::exciter;
         return { { "Finishing Touch", { { "kind", console }, { "amount", 0.35f }, { "body", 0.5f }, { "air", 1 } } },
                  { "Warm Tubes", { { "kind", tube }, { "amount", 0.5f }, { "body", 1 }, { "air", -0.5f } } },
-                 { "Glowing Tubes", { { "kind", tube }, { "amount", 0.85f }, { "body", 1.5f }, { "air", -1 }, { "level", 1 } } },
+                 { "Glowing Tubes", { { "kind", tube }, { "amount", 0.85f }, { "body", 1.5f }, { "air", -1 } } },
                  { "Iron Weight", { { "kind", transformer }, { "amount", 0.55f }, { "body", 1.5f } } },
                  { "Bass on Small Speakers", { { "kind", transformer }, { "amount", 0.9f }, { "body", -1 } } },
                  { "Big Console", { { "kind", console }, { "amount", 0.6f }, { "body", 1 }, { "air", 1.5f } } },
-                 { "Hot Console", { { "kind", console }, { "amount", 1 }, { "body", 0.5f }, { "air", 0.5f }, { "level", 2 } } },
+                 { "Hot Console", { { "kind", console }, { "amount", 1 }, { "body", 0.5f }, { "air", 0.5f } } },
                  { "Silk on Top", { { "kind", exciter }, { "amount", 0.45f }, { "air", 1 } } },
                  { "Dull Sound Awake", { { "kind", exciter }, { "amount", 0.85f }, { "air", 3 } } },
                  { "Soft and Dark", { { "kind", tube }, { "amount", 0.45f }, { "body", 1.5f }, { "air", -4 } } } };
@@ -56,8 +56,11 @@ public:
 
     void prepareToPlay (double sr, int maxBlock) override
     {
+        tint.tubeLean = lean;
         tint.prepare (sr, maxBlock);
         push.assign ((size_t) maxBlock, 0.0f);
+        lifts.assign ((size_t) maxBlock, 1.0f);
+        middle.set (Biquad::highPass, Tint::exciterFrom, 0.7f, 0.0f, sr);
         a.prepare (sr, wantedPush());
         out.prepare (sr, juce::Decibels::decibelsToGain (level->natural()));
         m.prepare (sr, mix->get());
@@ -65,7 +68,12 @@ public:
         reset();
     }
 
-    void reset() override { tint.reset(); low.clear(); high.clear(); }
+    void reset() override
+    {
+        tint.reset(); low.clear(); high.clear(); middle.clear();
+        whole = band = went = came = 0.0f;
+        keen = lift = 1.0f;
+    }
 
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
     {
@@ -74,25 +82,56 @@ public:
         out.setTargetValue (juce::Decibels::decibelsToGain (level->natural()));
         m.setTargetValue (mix->get());
         tune (1.0f - std::exp (-(float) n / (0.03f * (float) getSampleRate())));
-        for (int i = 0; i < n; ++i) push[(size_t) i] = a.getNextValue();
-
         auto* l = buffer.getWritePointer (0);
         auto* r = buffer.getWritePointer (1);
-        const auto* extra = tint.process (l, r, push.data(), n, (Tint::Kind) kind->choiceIndex());
+        const auto k = (Tint::Kind) kind->choiceIndex();
+        const auto sr = (float) getSampleRate();
+        const auto pace = [sr] (float seconds) { return 1.0f - std::exp (-1.0f / (seconds * sr)); };
+        const auto rise = pace (0.005f), fall = pace (0.8f), settle = pace (0.005f), slow = pace (0.3f);
+
+        // The curve is set for how loud the sound is, or a soft one would never reach the bend in it. Not all the
+        // way, so that playing harder still colours more
         for (int i = 0; i < n; ++i)
         {
-            const auto g = out.getNextValue(), w = m.getNextValue();
+            const auto follow = [rise, fall] (float& level, float x, float y)
+            {
+                const auto now = 0.5f * (x * x + y * y);
+                level += (now - level) * (now > level ? rise : fall);
+            };
+            follow (whole, l[i], r[i]);
+            follow (band, middle.tick (0, l[i]), middle.tick (1, r[i]));
+            const auto heard = std::sqrt (k == Tint::exciter ? band : whole);
+            keen += (std::pow (usual / juce::jmax (0.02f, heard), 0.8f) - keen) * settle;
+            push[(size_t) i] = a.getNextValue() * keen;
+            lifts[(size_t) i] = lift += ((k == Tint::exciter ? juce::jlimit (2.0f, 20.0f, 1.9f * std::sqrt (whole / (band + 1.0e-9f))) : 1.0f) - lift) * settle;
+        }
+
+        const auto* extra = tint.process (l, r, push.data(), n, k);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto w = m.getNextValue(), add = lifts[(size_t) i];
+            const auto wetL = extra != nullptr ? l[i] + add * extra->getSample (0, i) : l[i], wetR = extra != nullptr ? r[i] + add * extra->getSample (1, i) : r[i];
+            // As loud after it as before, so that switching it on and off compares the tone alone
+            went += (l[i] * l[i] + r[i] * r[i] - went) * slow;
+            came += (wetL * wetL + wetR * wetR - came) * slow;
+            const auto g = out.getNextValue() * juce::jlimit (0.5f, 2.0f, std::sqrt ((went + 1.0e-7f) / (came + 1.0e-7f)));
             for (int ch = 0; ch < 2; ++ch)
             {
                 auto& x = (ch == 0 ? l : r)[i];
-                const auto y = extra != nullptr ? x + extra->getSample (ch, i) : x;
-                x += w * (high.tick (ch, low.tick (ch, y)) * g - x);
+                x += w * (high.tick (ch, low.tick (ch, ch == 0 ? wetL : wetR)) * g - x);
             }
         }
     }
 
 private:
-    float wantedPush() const { return 4.0f * std::pow (amount->get(), 1.5f); } // finer at the subtle end
+    static constexpr float lean = 4.0f;    // a tube stays with the octaves, however far it is pushed
+    static constexpr float usual = 0.35f; // how loud a sound the curve is made for
+
+    float wantedPush() const
+    {
+        const auto more = kind->choiceIndex() == Tint::transformer ? 1.8f : 1.0f;
+        return 6.0f * more * std::pow (amount->get(), 1.25f); // finer at the subtle end
+    }
 
     void tune (float far)
     {
@@ -107,11 +146,11 @@ private:
     {
         const auto accent = juce::Colour (info.accent);
         const auto k = (Tint::Kind) kind->choiceIndex();
-        const auto loud = k == Tint::exciter ? 0.1f : 0.35f, more = Tint::emphasis (k); // there is less of the highs in a sound
+        const auto loud = usual, more = Tint::emphasis (k);
         constexpr int turn = 64, last = 8;
         float wave[turn];
         for (int i = 0; i < turn; ++i)
-            wave[i] = Tint::added (k, loud * more * std::sin (twoPi * (float) i / (float) turn), wantedPush() * Tint::strength (k)) / more;
+            wave[i] = Tint::added (k, loud * more * std::sin (twoPi * (float) i / (float) turn), wantedPush() * Tint::strength (k), lean) / more;
 
         r = r.reduced (12.0f, 4.0f);
         const auto names = r.removeFromBottom (18.0f);
@@ -136,9 +175,10 @@ private:
 
     Param *kind, *amount, *body, *air, *level, *mix;
     Tint tint;
-    std::vector<float> push;
+    std::vector<float> push, lifts;
     Smooth a, out, m;
-    Biquad low, high;
+    Biquad low, high, middle;
+    float whole = 0.0f, band = 0.0f, went = 0.0f, came = 0.0f, keen = 1.0f, lift = 1.0f; // powers, and what follows from them
     float bodyNow = 0.0f, airNow = 0.0f;
 };
 } // namespace

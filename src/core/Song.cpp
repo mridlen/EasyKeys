@@ -1,5 +1,6 @@
 #include "Song.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/Sequencer.h"
 #include "../effects/VocoderEffect.h"
 
 namespace ek
@@ -164,6 +165,7 @@ void Song::forEachModule (const std::function<void (Module&)>& f) const
     const auto chain = [&] (const Chain& c)
     {
         if (auto* a = c.arpeggiator()) f (*a);
+        if (auto* q = c.sequencer()) f (*q);
         f (c.instrument());
         for (int i = 0; i < c.numEffects(); ++i) f (c.effectAt (i));
     };
@@ -181,6 +183,7 @@ void Song::forEachControl (const std::function<void (Param&)>& f) const
     const auto chain = [&] (const Chain& c)
     {
         if (auto* a = c.arpeggiator()) all (*a);
+        if (auto* q = c.sequencer()) all (*q);
         all (c.instrument());
         for (int i = 0; i < c.numEffects(); ++i) all (c.effectAt (i));
     };
@@ -462,6 +465,12 @@ void Song::followDaw (double bpm, double quarterNotes, bool plays) noexcept
     if (plays && std::isfinite (quarterNotes)) beat = quarterNotes; // stopped, the beat goes on by itself, for arpeggiators
 }
 
+void Song::startClock() noexcept
+{
+    if (! track.isPlaying()) startBeat(); // the beat first, so that it starts from it; a backing track that plays has its own
+    clockRuns = true;
+}
+
 void Song::stopped()
 {
     running = false;
@@ -499,6 +508,8 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     runs = trackPlays || started;
     voices.tempo = tempoNow();
     voices.beat = beat;
+    voices.beatsInBar = beatsInBar.choiceIndex() + 2;
+    voices.runs = runs;
     for (auto& v : visibleInputs)
         if (auto* input = v.load(); input != nullptr && input->renderAdding (out, feed, voices.live, voices))
             if (const auto i = input->position.load(); i >= 0)
@@ -600,7 +611,7 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     gain.setTargetValue (level.natural());
     gain.applyGain (out, n);
     const auto beatsPerSample = voices.tempo / 60.0 / rate;
-    if (click.isOn() || clickLeft > 0) addClick (clicks != nullptr ? *clicks : out, n, beatsPerSample); // not changed by the song's volume
+    if (click.isOn() || clicksForTake || clickLeft > 0) addClick (clicks != nullptr ? *clicks : out, n, beatsPerSample); // not changed by the song's volume
     beat += n * beatsPerSample;
     shownBeat.store (beat, std::memory_order_relaxed);
     raise (peak, out.getMagnitude (0, n));
@@ -619,7 +630,7 @@ void Song::addClick (juce::AudioBuffer<float>& out, int n, double beatsPerSample
     {
         if (i == nextAt)
         {
-            if (click.isOn())
+            if (click.isOn() || clicksForTake)
             {
                 const auto first = (juce::int64) next % bar == 0; // higher, on the first beat of a bar
                 clickPitch = (first ? 1760.0f : 1175.0f) / (float) rate;

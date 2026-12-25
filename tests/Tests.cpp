@@ -3,6 +3,7 @@
 #include <atomic>
 #include <cstdio>
 #include "Tests.h"
+#include "effects/Sequencer.h"
 
 #if JUCE_WINDOWS
  #define EK_POPEN _popen
@@ -839,6 +840,21 @@ int main (int argc, char** argv)
                     grid->showLane (PatternGrid::Lane::octave);
                 }
                 save ("arpeggiator-page2");
+            }
+            {
+                auto& seq = *view.selectedPart().sound().sequencer();
+                view.loadSound (library.defaultSound ("Analog Drums"));
+                view.show (seq); save ("sequencer-drums");
+                view.show (seq, 1); save ("sequencer-timing");
+                view.setSize (800, 600); view.show (seq); save ("sequencer-small"); view.setSize (1280, 800);
+                seq.empty();
+                view.loadSound (library.defaultSound (PatchLibrary::ladderName));
+                for (const auto& r : Sequencer::readyMade()) if (juce::String (r.name) == "Funk Bass") seq.useAll (r);
+                seq.setNote (0, 8, { 43, 60, 3, 50 });
+                seq.setPatternLength (0, 64); seq.transposeBy (-12); view.show (seq); save ("sequencer-notes");
+                view.selectedPart().param ("noKeyboard").set (1.0f); view.showSplit (true); juce::MessageManager::getInstance()->runDispatchLoopUntil (300); save ("split-none"); view.showScreen (MainView::Screen::parts); save ("parts-none");
+                view.showSplit (false); view.selectedPart().param ("noKeyboard").set (0.0f);
+                seq.empty();
             }
             MidiClock clock; clock.follows = true;
             TempoView tempo (song, clock, {}, {});

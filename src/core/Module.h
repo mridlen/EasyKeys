@@ -21,7 +21,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, matrix, words }; // arpeggio: the arpeggiator's own grid
+    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, sequence, matrix, words }; // arpeggio, sequence: the arpeggiator's and the sequencer's own grids
 
     Type type = Type::none;
 
@@ -113,6 +113,11 @@ public:
 
     /** Whether it makes sound, or is about to, without a key being held. Audio thread. */
     virtual bool isBusy() const noexcept { return false; }
+
+    /** Keys that are sounds of their own, such as a drum kit's: the main ones, in the order that a grid shows them from the
+        bottom up, and what each is called. Empty for an instrument that plays notes. */
+    virtual std::vector<int> drumKeys() const { return {}; }
+    virtual juce::String keyName (int /*key*/) const { return {}; }
 
     /** The chain has chosen it to play. What is too big to keep ready in every part of every layout is made
         here rather than when it is prepared. Message thread. */

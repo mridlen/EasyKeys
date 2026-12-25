@@ -17,6 +17,8 @@ const std::vector<LaterInstrument>& laterInstruments()
         { "spectral", "Spectral Synth", "Synths: digital", createSpectral, spectralSounds, true },
         { "hybrid", "Hybrid Poly", "Synths: analog polys", createHybrid, hybridSounds, true },
         { "blocks", "Block Synth", "Synths: virtual analog", createBlocks, blockSounds, true },
+        { "drums-analog", "Analog Drums", "Drum machines", createAnalogDrums, analogDrumSounds, false },
+        { "drums-punch", "Punch Drums", "Drum machines", createPunchDrums, punchDrumSounds, false },
     };
     return all;
 }

@@ -36,6 +36,7 @@ class VoiceModule;
 class PlayerModule;
 class PluginModule;
 class Arpeggiator;
+class Sequencer;
 struct VoiceFeed;
 
 /** An instrument or audio input followed by effects, in an order the player can change while playing. */
@@ -81,6 +82,7 @@ public:
     PluginModule& plugin() const noexcept;
     InputModule& input() const noexcept; // the only one there is in a chain for an audio input
     Arpeggiator* arpeggiator() const noexcept { return arp.get(); } // before the instrument; null for an audio input
+    Sequencer* sequencer() const noexcept { return seq.get(); }    // between the two; null for an audio input
     void use (Module& instrument); // a plugin only runs while it is the one
     Module* instrumentWithId (const juce::String& id) const; // null if there is none
     void suspendPlugins(); // until they are chosen again, as the chain isn't used for now
@@ -110,6 +112,7 @@ public:
 
     /** For telling whether it may stop rendering for a while. Audio thread. */
     bool isBusy() const noexcept;
+    bool wantsToPlay (const VoiceFeed&) const noexcept; // its sequencer has something to play, so that it must not sleep
     bool isSettled() const noexcept; // nothing is being swapped, and it makes sound only for keys
     juce::uint64 stamp() const noexcept; // another number after any setting has changed
     /** The same for the message thread: another number after anything has been changed there. */
@@ -130,6 +133,7 @@ private:
 
     std::vector<std::unique_ptr<Module>> instruments;
     std::unique_ptr<Arpeggiator> arp;
+    std::unique_ptr<Sequencer> seq;
 
     // Effects are made when first needed and then kept for reuse, so the audio thread and open
     // panels aren't left holding one that is gone. There is room for far more than are in use.

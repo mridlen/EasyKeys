@@ -86,6 +86,12 @@ struct Biquad
 
     void set (Type type, float hz, float q, float db, double sr)
     {
+        if (db == 0.0f && type != lowPass && type != highPass)
+        {
+            // Nothing at all, rather than a sum that comes to nothing: rounding leaves something of it, more on some computers
+            b0 = 1; b1 = b2 = a1 = a2 = 0;
+            return;
+        }
         const auto A = std::pow (10.0f, db / 40.0f);
         const auto w = twoPi * juce::jmin (hz, (float) sr * 0.45f) / (float) sr;
         const auto c = std::cos (w), alpha = std::sin (w) / (2.0f * q), k = 2.0f * std::sqrt (A) * alpha;
