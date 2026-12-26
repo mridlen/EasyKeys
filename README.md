@@ -116,7 +116,7 @@ Grouped as in the menu above the list of sounds.
   folders to look in, as many as you like. A plugin opens its own window; EasyKeys shows the controls you moved
   there, and all of them on request, to connect them to your keyboard. Each plugin runs in a program of its
   own: when one crashes or hangs, EasyKeys plays on, an effect lets the sound through, and it can be restarted
-  as it was
+  as it was. Delays and LFOs in it that follow a tempo follow the song's
 
 ### Synths: analog monos
 
@@ -390,8 +390,8 @@ third stay in step.
   and the same effects as the keys. They start switched off, and no microphone is opened before
   a song has an input
 - A backing track for each song: WAV, AIFF, FLAC, Ogg or MP3, with a picture to jump around in and a
-  loop switch. It carries on when the layout changes. `Space`, or a keyboard's own transport buttons,
-  starts and stops it. The song remembers where the file is; it doesn't keep a copy
+  loop switch. It carries on when the layout changes. `Space`, or a keyboard's own transport buttons
+  (unless a MIDI clock is followed, which they then belong to), starts and stops it. The song remembers where the file is; it doesn't keep a copy
 - A song mixer for the inputs, the keys, the backing track, the level of each layout and the whole song. The
   *Song* volume at the top is saved with each song; *Main* is for all of them
 - Recording to 24-bit FLAC files in a Recordings folder, named after the song and the time. What is heard is

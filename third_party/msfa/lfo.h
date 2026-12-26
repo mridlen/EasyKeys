@@ -38,15 +38,16 @@ private:
     static uint32_t lforatio_;
     static uint32_t unit_;
 
-    uint32_t phase_; // Q32
-    uint32_t delta_;
-    uint8_t waveform_;
-    uint8_t randstate_;
-    bool sync_;
+    // EasyKeys: all from 0, rather than from what was in memory
+    uint32_t phase_ = 0; // Q32
+    uint32_t delta_ = 0;
+    uint8_t waveform_ = 0;
+    uint8_t randstate_ = 0;
+    bool sync_ = false;
 
-    uint32_t delaystate_;
-    uint32_t delayinc_;
-    uint32_t delayinc2_;
+    uint32_t delaystate_ = 0;
+    uint32_t delayinc_ = 0;
+    uint32_t delayinc2_ = 0;
 };
 
 }  // namespace msfa

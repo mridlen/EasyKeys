@@ -144,6 +144,7 @@ void Param::learn (int code)
 {
     learned = {};
     learned.code = code;
+    if (changes != nullptr) changes->fetch_add (1, std::memory_order_release); // it is saved, too
     sendValueChangedMessageToListeners (get()); // so that it is drawn
 }
 

@@ -1,9 +1,33 @@
 # Review of the code
 
-Asked 2026-12-25. This is the report; nothing in it has been fixed yet. **Say which numbers to do.** Each fixed bug gets a test that fails
-without the fix, and the fixes go up in small batches. Proposed batches are at the end.
+Asked 2026-12-25, and on the same day the user approved all of it. **What was done about each number is just below**; the rest is the report as it was
+written, before anything was fixed. Each fixed bug has a test that fails without the fix, in `tests/TestReview.cpp` unless it says otherwise.
 
 *Proven* means it was made to happen by running the real code. *By reading* means the code says so, but it hasn't been seen.
+
+## What was done
+
+| | |
+|---|---|
+| 1 | A keyboard's Start, Stop and Continue work the backing track. While *follow* is on they are the followed clock's, which start and stop the beat; Continue does so now too |
+| 2 | The pedal is let go in the instrument when the arpeggiator takes over, and pressed again when it is switched off with the pedal still down |
+| 3 | A keyboard that is unplugged lets go of its keys, pedal and wheels. It is closed too: one that came back at the same place counted as still open, and so wasn't heard. That part needs a real keyboard to try |
+| 4 | The Modelled Guitar and Bass are as loud at every sample rate. At 48 kHz they are the same, sample for sample; **at 44.1 kHz 0.7 dB quieter, at 96 kHz 6 dB louder than before** |
+| 5 | Plugins hear the song's tempo, beat and bars. They are still always told that it plays, as their arpeggiators and delays would stop otherwise (`tests/TestPlugins.cpp`) |
+| 6 | A recording only counts what it lost itself |
+| 7 | Asked at once, the VST3 gives the session it was just given (`tests/Tests.cpp`, with `--vst3`) |
+| 8 | Notes played while the instrument changes wait for the new one, at most a hundredth of a second |
+| 9 | Data entry and its selectors aren't sent again later. A sleeping sound wakes for them, so that they arrive in their order |
+| 10 | Room for all the pieces is found first, or none are made |
+| 11 | A sleeping sound follows the wheels in small steps, unheard, so nothing is left for the block with the first note, unless that comes within 50 ms of the wheel. It isn't told again what it knows |
+| 12, 13 | No instrument asks for memory while it plays, and a test goes through all of them |
+| 14 | Long system messages stop at the door |
+| 15 | Each instrument is made when a sound first wants it. MEMORY |
+| 16, 17 | Those threads sleep until there is something to do. IDLE |
+| 18 | The song is only written out if something seems to have changed, and every 15 seconds in any case. SAVING |
+| 19, 20, 21 | Done. CI runs the current versions of its actions, and CLAP is 1.2.11 |
+| 22 | The halving filter is in one place, `HalfBand.h`, for all 16. Every instrument gives the same samples as before. The envelopes and the saw were left, as suggested |
+| 23 | The feedback starts from silence, and the sums go round in a way that is promised to work |
 
 ## In short
 
@@ -14,7 +38,7 @@ without the fix, and the fixes go up in small batches. Proposed batches are at t
 - **One that depends on the sound card**: the Modelled Guitar and Bass are half as loud at 96 kHz (4).
 - **Two places where the sound's own thread does too much**: waking a sleeping sound (11), and asking for memory while playing (12, 13).
 - **Memory**: each sound takes 6.4 MB, about 4 of it for instruments that it doesn't use (15).
-- Neither "the muting bug" nor "backing track echoes" was explained. See the end.
+- Neither "the muting bug" nor "backing track echoes" was explained. See further down.
 
 ## Bugs
 
@@ -105,12 +129,3 @@ not read.
 The release tests pass. The memory check (ASAN), this time with one for undefined behaviour as well, found nothing wrong with memory in EasyKeys. One of its
 116 sections, "sample player", ends with a leak of 27 KB that isn't ours: a system library keeps it when JUCE asks for the hand-shaped mouse
 cursor. The checked builds of PR #32 and PR #33 leak exactly the same. The thread check (TSAN) is still running.
-
-## Proposed batches
-
-1. **Hanging notes and dead buttons**: 1, 2, 3, 6, 9. Small changes, the most use on stage.
-2. **No clicks**: 11, 12, 13, 8, 14.
-3. **The Guitar and Bass at other sample rates**: 4. At 48 kHz they stay as they are; at 96 they get louder, so songs made there will sound different. Hence a batch of its own.
-4. **Less memory and rest when idle**: 15, 16, 17, 18. Number 15 is the largest change of all, but the best for songs with many layouts.
-5. **Plugins follow the song's tempo**: 5 and 7.
-6. **Tidying**: 10, 23, 19, 20, 21, and 22 if wanted.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Module.h"
+#include <mutex>
 
 namespace ek
 {
@@ -47,7 +48,8 @@ public:
     explicit Chain (Source = Source::instrument);
     ~Chain(); // where the arpeggiator is known
 
-    /** The instrument that is in use. The others stay ready, with their own settings. */
+    /** The instrument that is in use. Each other one is made when it is first asked for, below or by its id, and then stays
+        ready with its own settings. Message thread, but this one. */
     Module& instrument() const noexcept                 { return *instruments[(size_t) current.load()]; }
     ObxfModule& synth() const noexcept;
     SamplerModule& sampler() const noexcept;
@@ -85,6 +87,10 @@ public:
     Sequencer* sequencer() const noexcept { return seq.get(); }    // between the two; null for an audio input
     void use (Module& instrument); // a plugin only runs while it is the one
     Module* instrumentWithId (const juce::String& id) const; // null if there is none
+    // These don't make one that nobody has wanted yet, and say null instead
+    VocoderModule* vocoderIfMade() const;
+    PlayerModule* playerIfMade() const;
+    PluginModule* pluginIfMade() const;
     void suspendPlugins(); // until they are chosen again, as the chain isn't used for now
 
     /** Any effects in any number up to this, the same one twice if need be. */
@@ -110,6 +116,9 @@ public:
     void render (juce::AudioBuffer<float>&, juce::MidiBuffer&); // with nobody singing
     void prepare (double sampleRate, int maxBlock);
 
+    /** Set while it plays on to catch up with the wheels, and nobody hears it. Audio thread. */
+    bool isUnheard = false;
+
     /** For telling whether it may stop rendering for a while. Audio thread. */
     bool isBusy() const noexcept;
     bool wantsToPlay (const VoiceFeed&) const noexcept; // its sequencer has something to play, so that it must not sleep
@@ -131,7 +140,11 @@ private:
     void setOrder (const std::vector<int>&);
     int provide (const juce::String& type, const std::vector<int>& alsoInUse); // a place in the pool, or -1
 
-    std::vector<std::unique_ptr<Module>> instruments;
+    static int placeOf (const juce::String& id); // -1 if there is none
+    Module& made (int place) const;
+    Module* madeAlready (int place) const;
+    mutable std::vector<std::unique_ptr<Module>> instruments; // null until wanted
+    mutable std::mutex making; // for what is made on the message thread while the sound card starts on another
     std::unique_ptr<Arpeggiator> arp;
     std::unique_ptr<Sequencer> seq;
 
@@ -155,6 +168,8 @@ private:
     // then looks here. So whatever is in neither of these is safe to prepare for something else.
     std::atomic<juce::uint64> heard { 0 }, announced { 0 };
     int playingInstrument = 0;
+    static constexpr int maxWaiting = 4096;
+    juce::MidiBuffer waiting, nothing; // what was played while the instrument was being changed
     juce::SmoothedValue<float> duck { 1.0f };
 };
 

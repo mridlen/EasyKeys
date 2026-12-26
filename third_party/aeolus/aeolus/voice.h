@@ -46,6 +46,7 @@ public:
     void trigger(const Pipewave::State& state);
     void release();
     void reset();
+    void makeRoom() { _spatialSource.makeRoom(); } // EasyKeys
     void process(float* outL, float* outR);
     bool isOver() const noexcept;
     bool isActive() const noexcept;

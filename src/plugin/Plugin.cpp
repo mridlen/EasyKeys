@@ -122,12 +122,17 @@ static constexpr auto stateTag = "EasyKeys";
 
 void PluginProcessor::getStateInformation (juce::MemoryBlock& data)
 {
+    std::shared_ptr<const juce::XmlElement> notYet;
+    {
+        const juce::ScopedLock l (arrivedLock);
+        notYet = arrived;
+    }
     // Kept up to date by the screen every second or two; brought fully up to date when that can be done here
-    if (juce::MessageManager::getInstance()->isThisTheMessageThread()) screen->saveSession();
+    if (notYet == nullptr && juce::MessageManager::getInstance()->isThisTheMessageThread()) screen->saveSession();
     juce::XmlElement state (stateTag);
     state.setAttribute ("version", 1);
     if (editorSize.x > 0) { state.setAttribute ("width", editorSize.x); state.setAttribute ("height", editorSize.y); }
-    state.addChildElement (session.createXml ("Session").release());
+    state.addChildElement (notYet != nullptr ? new juce::XmlElement (*notYet) : session.createXml ("Session").release()); // what it was given last, if that isn't loaded yet
     copyXmlToBinary (state, data);
 }
 
@@ -140,9 +145,19 @@ void PluginProcessor::setStateInformation (const void* data, int size)
 
     editorSize = { state->getIntAttribute ("width"), state->getIntAttribute ("height") };
     // Both at once on the message thread: in between, the screen would save the old song over it
-    const auto reload = [this, view = juce::Component::SafePointer<MainView> (screen.get()), copy = std::make_shared<juce::XmlElement> (*saved)]
+    const std::shared_ptr<const juce::XmlElement> copy = std::make_shared<juce::XmlElement> (*saved);
+    {
+        const juce::ScopedLock l (arrivedLock);
+        arrived = copy;
+    }
+    const auto reload = [this, view = juce::Component::SafePointer<MainView> (screen.get()), copy]
     {
         if (view == nullptr) return; // this has gone too
+        {
+            const juce::ScopedLock l (arrivedLock);
+            if (arrived != copy) return; // another came after it
+            arrived = nullptr;
+        }
         session.restoreFromXml (*copy);
         view->reloadSession();
     };

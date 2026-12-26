@@ -17,6 +17,7 @@ struct PipeOrganModule::Organ
         Param *tremulant = nullptr, *swell = nullptr;
     };
     std::vector<Division> divisions;
+    Param *keys = nullptr, *volume = nullptr, *roomSize = nullptr; // at hand, as looking them up by name takes memory
 
     struct Running
     {
@@ -81,9 +82,9 @@ PipeOrganModule::PipeOrganModule()
         }
     jassert (organ->divisions.size() == 4);
     // One division to a part: a keysplit puts the pedal under the left hand, and each keyboard can have its own
-    add (Param::choice ("keys", "The keys play", divisions, juce::jmax (0, divisions.indexOf ("Manual I"))));
-    add (Param::choice ("room", "Room", { "Dry", "Chapel", "Church", "Cathedral" }, 2));
-    add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
+    organ->keys = &add (Param::choice ("keys", "The keys play", divisions, juce::jmax (0, divisions.indexOf ("Manual I"))));
+    organ->roomSize = &add (Param::choice ("room", "Room", { "Dry", "Chapel", "Church", "Cathedral" }, 2));
+    organ->volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
 }
 
 PipeOrganModule::~PipeOrganModule()
@@ -123,6 +124,8 @@ void PipeOrganModule::chosen()
                 for (int l = 0; l < d.division->getLinksCount() && at < 0; ++l) if (d.division->getLinkByIndex (l).division->getName() == name) at = l;
                 d.linkAt.push_back (at);
             }
+            d.stopsOn.assign (d.stopAt.size(), -1); // here, not on the audio thread
+            d.couplersOn.assign (d.linkAt.size(), -1);
         }
         r->gains.push_back (std::move (gain));
         r->divisions.push_back (std::move (d));
@@ -180,7 +183,7 @@ void PipeOrganModule::prepareToPlay (double sr, int maxBlock)
         if (organ->running != nullptr) organ->running->engine.prepareToPlay ((float) sr, maxBlock);
     }
     organ->room.setSampleRate (sr);
-    organ->level = juce::Decibels::decibelsToGain (param ("volume").natural());
+    organ->level = juce::Decibels::decibelsToGain (organ->volume->natural());
     organ->fresh = true;
     reset();
 }
@@ -226,7 +229,7 @@ void PipeOrganModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     const auto force = std::exchange (o.fresh, false) || o.playsOn < 0;
 
     // The console, as set: given to the engine only where it changed
-    const auto keys = param ("keys").choiceIndex();
+    const auto keys = o.keys->choiceIndex();
     if (force || keys != o.playsOn)
     {
         // What sounds is let go where it was played, before the keys move to another division
@@ -244,14 +247,12 @@ void PipeOrganModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
         const auto& ours = o.divisions[i];
         auto& d = running->divisions[i];
         if (d.division == nullptr) continue;
-        d.stopsOn.resize (ours.stops.size(), -1);
         for (size_t s = 0; s < ours.stops.size(); ++s)
             if (const char on = ours.stops[s]->isOn(); (force || d.stopsOn[s] != on) && d.stopAt[s] >= 0)
             {
                 d.stopsOn[s] = on;
                 d.division->enableStop (d.stopAt[s], on);
             }
-        d.couplersOn.resize (ours.couplers.size(), -1);
         for (size_t l = 0; l < ours.couplers.size(); ++l)
             if (const char on = ours.couplers[l]->isOn(); (force || d.couplersOn[l] != on) && d.linkAt[l] >= 0)
             {
@@ -323,12 +324,12 @@ void PipeOrganModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
     }
     playTo (total);
     for (int ch = 2; ch < buffer.getNumChannels(); ++ch) buffer.clear (ch, 0, total);
-    buffer.applyGainRamp (0, 0, total, o.level, juce::Decibels::decibelsToGain (param ("volume").natural()));
-    buffer.applyGainRamp (1, 0, total, o.level, juce::Decibels::decibelsToGain (param ("volume").natural()));
-    o.level = juce::Decibels::decibelsToGain (param ("volume").natural());
+    buffer.applyGainRamp (0, 0, total, o.level, juce::Decibels::decibelsToGain (organ->volume->natural()));
+    buffer.applyGainRamp (1, 0, total, o.level, juce::Decibels::decibelsToGain (organ->volume->natural()));
+    o.level = juce::Decibels::decibelsToGain (organ->volume->natural());
 
     // The room: EasyKeys' own reverb, in place of the impulse responses
-    if (const auto room = param ("room").choiceIndex(); room > 0)
+    if (const auto room = o.roomSize->choiceIndex(); room > 0)
     {
         const auto coming = buffer.getMagnitude (0, total);
         if (coming > 1.0e-6f) o.roomQuiet = 0;

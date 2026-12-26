@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Module.h"
+#include "HalfBand.h"
 
 namespace ek
 {
@@ -70,9 +71,8 @@ private:
     float high = 0.0f, dc = 0.0f, dcOut = 0.0f;
     std::array<float, 25> now {}; // knobs, gliding to where they are set
     bool fresh = true;
-    static constexpr int taps = 31;
-    std::array<float, taps> kernel {}; // halves the rate again
-    std::array<float, 64> history {};
+    static constexpr int taps = HalfBand::taps; // halves the rate again
+    HalfBand::History history {};
     int at = 0, quiet = 0;
 };
 

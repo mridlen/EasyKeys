@@ -19,3 +19,4 @@ own reverb takes their place.
 - `aeolus/simd.cpp`: plain C++ on every system.
 - `aeolus/voice.cpp`, `aeolus/dsp/chiff.cpp`: each voice's delay and chiff resonator hold 4096 samples rather
   than a second, which is all a pipe uses. An organ takes 17 MB rather than 173.
+- `aeolus/voice.*`, `aeolus/dsp/delay.h`, `aeolus/dsp/spatial.h`: room for a pipe's place is made beforehand, not while it is played.

@@ -13,4 +13,6 @@
 - `tuning.h`: replaced by a small equal temperament version; `tuning.cc` left out.
 - `env.cc`: `Env::update` carries on from the current stage, so turning a knob doesn't
   restart the notes that are sounding.
+- `dx7note.cc`, `lfo.h`: the feedback and the LFO start from 0 rather than from what was in memory.
+- `fm_op_kernel.cc`, `fm_core.cc`: phases and sums go round as unsigned numbers, which is defined; the same results.
 - `controllers.h`, `env.cc`: no longer include Dexed's logger.

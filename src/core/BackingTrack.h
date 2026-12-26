@@ -1,5 +1,6 @@
 #pragma once
 
+#include <semaphore>
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "Param.h"
 
@@ -28,7 +29,7 @@ public:
     juce::AudioFormatManager formats;
 
     // Any thread
-    void play()            { if (usable) playing = true; }
+    void play()            { if (usable) { playing = true; bell.release(); } }
     void pause()           { playing = false; }
     void seek (double seconds);
     bool isPlaying() const { return playing; }
@@ -64,6 +65,8 @@ private:
     juce::CriticalSection openLock; // between the message and reading threads
     std::unique_ptr<juce::AudioFormatReader> opened;
     bool isNew = false;
+
+    std::counting_semaphore<> bell { 0 }; // wakes the reading thread. Ringing it never waits, so the audio thread may.
 
     // Who has what is below: the reading thread while it is `theirs`, otherwise both as described
     enum { ours, theirs };

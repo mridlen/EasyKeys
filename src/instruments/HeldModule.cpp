@@ -266,13 +266,13 @@ protected:
             const auto w = twoPi * juce::jmin (0.4f * rate, noiseFrom * std::exp2 ((float) b)) / rate, alpha = std::sin (w) / 2.8f; // an octave wide
             band[b] = { alpha / (1.0f + alpha), -2.0f * std::cos (w) / (1.0f + alpha), (1.0f - alpha) / (1.0f + alpha), noiseFrom * std::exp2 ((float) b) < 0.4f * rate };
         }
-        stack.ensureStorageAllocated (128);
+        stack.clear();
         isTuned = false;
     }
     void silence() override
     {
         for (auto& v : voices) v.sounds = v.held = false;
-        stack.clearQuick();
+        stack.clear();
         seed = 5; left = 0; clock = 0; count = 0; breath = -1.0f; express = 1.0f; smoothBreath = 0.0f; smoothPress = 0.0f;
         for (auto& s : shown) s = 0.0f;
     }
@@ -286,8 +286,7 @@ protected:
     {
         if (solo->choiceIndex() == 1)
         {
-            stack.removeAllInstancesOf (key);
-            if (stack.size() < 100) stack.add (key);
+            stack.push (key);
             for (auto& v : voices)
                 if (v.sounds && v.held)
                 {
@@ -342,16 +341,16 @@ protected:
     {
         if (solo->choiceIndex() == 1)
         {
-            stack.removeAllInstancesOf (key);
-            if (! stack.isEmpty())
+            stack.remove (key);
+            if (! stack.empty())
             {
-                for (auto& v : voices) if (v.sounds && v.held && v.key == key) { v.key = stack.getLast(); v.dip = 1.0f; }
+                for (auto& v : voices) if (v.sounds && v.held && v.key == key) { v.key = stack.last(); v.dip = 1.0f; }
                 return;
             }
             for (auto& v : voices) v.held = false;
             return;
         }
-        stack.clearQuick();
+        stack.clear();
         for (auto& v : voices) if (v.key == key) v.held = false;
     }
 
@@ -817,7 +816,18 @@ private:
     Param *stroke = nullptr, *speed = nullptr, *place = nullptr, *weight = nullptr, *mute = nullptr, *muted = nullptr, *over = nullptr, *keys = nullptr;
     Param *solo, *glide, *scoop, *end, *fallTime, *players, *apart, *loose, *spread, *human, *bendRange;
     std::array<Voice, 12> voices;
-    juce::Array<int> stack;
+    /** The keys that are down, the last one struck at the end. It has room for all, as this is no place to ask for memory. */
+    struct Stack
+    {
+        std::array<int, 128> keys {};
+        int size = 0;
+        void clear() noexcept { size = 0; }
+        bool empty() const noexcept { return size == 0; }
+        int last() const noexcept { return keys[(size_t) size - 1]; }
+        void remove (int key) noexcept { size = (int) (std::remove (keys.begin(), keys.begin() + size, key) - keys.begin()); }
+        void push (int key) noexcept { remove (key); if (size < (int) keys.size()) keys[(size_t) size++] = key; }
+    };
+    Stack stack;
     std::vector<float> tubes; // the air in each voice's, of a woodwind
     int tubeSize = 0;
     float ringsBy = 0.0f;

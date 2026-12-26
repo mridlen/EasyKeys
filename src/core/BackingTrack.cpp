@@ -14,7 +14,12 @@ BackingTrack::BackingTrack() : Thread ("Backing track")
     converted.setSize (2, chunk);
 }
 
-BackingTrack::~BackingTrack() { stopThread (4000); }
+BackingTrack::~BackingTrack()
+{
+    signalThreadShouldExit();
+    bell.release();
+    stopThread (4000);
+}
 
 juce::Result BackingTrack::open (const juce::File& f)
 {
@@ -99,7 +104,7 @@ void BackingTrack::run()
             turn.store (ours, std::memory_order_release);
         }
         else busy = readMore();
-        if (! busy) wait (4); // polled, because waking a thread isn't safe to do from the audio thread
+        if (! busy) bell.acquire(); // until the audio thread has played some, or wants to jump: at rest it sleeps
     }
 }
 
@@ -206,6 +211,7 @@ void BackingTrack::renderAdding (juce::AudioBuffer<float>& out)
         played = lap = 0;
         gate.setCurrentAndTargetValue (0.0f);
         turn.store (theirs, std::memory_order_release);
+        bell.release();
     }
     if (patient && isThreadRunning()) while (! mine()) juce::Thread::sleep (1);
     if (! mine() || frames == 0) return;
@@ -242,8 +248,10 @@ void BackingTrack::renderAdding (juce::AudioBuffer<float>& out)
         }
     }
     gate.skip (n - m); // if the disk can't keep up there is a gap, but nothing gets stuck
+    const auto before = played;
     played += m;
     read.store (played, std::memory_order_release);
+    if (before / chunk != played / chunk || m < n) bell.release(); // there is room for more, or there wasn't enough
     if (loudest > peak.load (std::memory_order_relaxed)) peak = loudest;
 
     while (loops && place() >= (double) frames) ++lap;

@@ -27,7 +27,7 @@ FetchContent_Declare(fmt
     GIT_TAG 407c905e45ad75fc29bf0f9bb7c5c2fd3475976f SOURCE_SUBDIR none)
 FetchContent_Declare(clap
     GIT_REPOSITORY https://github.com/free-audio/clap.git
-    GIT_TAG cd94482ba5941ae410809b6fbaed3bc851044270 SOURCE_SUBDIR none) # 1.2.9
+    GIT_TAG e0657772aac32bb40ab383d9bc2e342ee77aab6a SOURCE_SUBDIR none) # 1.2.11
 FetchContent_MakeAvailable(JUCE simde sst_basic_blocks fmt clap)
 
 # ---- Embedded resources ----------------------------------------------------
@@ -187,7 +187,7 @@ endif()
 enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
 set(TEST_FILES tests/Tests.cpp tests/TestInstruments.cpp tests/TestLaterInstruments.cpp tests/TestModels.cpp tests/TestSequencer.cpp tests/TestImports.cpp tests/TestSounds.cpp tests/TestAlike.cpp
-    tests/TestEffects.cpp tests/TestSongs.cpp tests/TestPlugins.cpp tests/TestScreens.cpp)
+    tests/TestEffects.cpp tests/TestSongs.cpp tests/TestPlugins.cpp tests/TestScreens.cpp tests/TestReview.cpp)
 target_sources(easykeys_tests PRIVATE ${TEST_FILES})
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)
 if(MSVC)

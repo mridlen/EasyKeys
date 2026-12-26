@@ -47,6 +47,8 @@ struct PluginShared
     std::atomic<juce::uint32> ready; // the number of the last preparation that is done
     std::atomic<juce::uint32> asked, answered, resets;
     int frames, midiBytes;
+    double tempo, beat; // of the song, where the block begins; the beat is below 0 when there is no song
+    int beatsInBar;
     float audio[2][maxFrames];
     juce::uint8 midi[maxMidi]; // for each: time (4 bytes), length (4 bytes), and the message
 

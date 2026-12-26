@@ -36,6 +36,7 @@ public:
 
     DelayLine(size_t size = 1024);
     void resize(size_t size);
+    void reserve(size_t size) { _buffer.reserve(size); } // EasyKeys
     void reset();
     void write(float x);
     float read(float delay) const;

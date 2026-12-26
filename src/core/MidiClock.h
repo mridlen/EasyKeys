@@ -32,7 +32,8 @@ public:
     //==========================================================================
     std::atomic<bool> follows { false };
 
-    /** Clock, Start, Stop and Continue from another device. True if it was one of them. MIDI thread. */
+    /** Clock from another device, and while it is followed its Start, Stop and Continue. True if it was one of them,
+        which nothing else should hear. Not followed, those three are a keyboard's transport buttons. MIDI thread. */
     bool received (const juce::MidiMessage&, double now);
 
     /** The tempo of the clock that comes in, or 0 when none has come for a while. Any thread. */

@@ -177,7 +177,10 @@ VoicePool::VoicePool(Engine& engine, int maxVoices)
     , _voiceCount{0}
 {
     for (auto& voice : _voices)
+    {
+        voice.makeRoom(); // EasyKeys: here, not when it speaks. A copy of a voice would lose it.
         _idleVoices.append(&voice);
+    }
 }
 
 Voice* VoicePool::trigger(const Pipewave::State& state)

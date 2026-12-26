@@ -6,6 +6,9 @@
 namespace ek
 {
 
+/** Where the song is as a block begins, for a plugin that keeps time. The beat is below 0 without a song. */
+struct SongTime { double tempo = 120.0, beat = -1.0; int beatsInBar = 4; };
+
 /** A plugin that runs in a program of its own, so that EasyKeys goes on whatever happens to it. */
 class PluginLink final : private juce::Thread, private juce::AsyncUpdater
 {
@@ -35,7 +38,7 @@ public:
     void showWindow(); // its own, or brings it to the front
 
     /** Replaces the buffer by what the plugin makes of it. Silence if it isn't ready, or late, or what came in. Audio thread. */
-    void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&, bool keepsInput = false) noexcept; // as it is, for an effect
+    void render (juce::AudioBuffer<float>&, const juce::MidiBuffer&, bool keepsInput = false, SongTime = {}) noexcept; // as it is, for an effect
     void reset() noexcept { resets.fetch_add (1); } // silence, audio thread
 
     /** For rendering faster than real time: waits for it as long as it takes. */

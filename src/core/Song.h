@@ -42,7 +42,7 @@ class Song final
 {
 public:
     static constexpr int maxLayouts = 16, maxInputs = 4;
-    int maxSounds = 256; // in all of them together, at nearly 4 MB each. Tests make do with fewer.
+    int maxSounds = 256; // in all of them together, at about 2.5 MB each. Tests make do with fewer.
 
     Song();
 
@@ -127,6 +127,9 @@ public:
     Crew* crew = nullptr;
 
     std::unique_ptr<juce::XmlElement> saveState() const;
+    /** Another number after nearly any change to what saveState() gives, and much quicker. Not quite any: a plugin may keep things
+        to itself. So look at the state itself too, now and then. Message thread. */
+    juce::uint64 edits() const;
     /** Also reads a lone keysplit or chain, as earlier versions saved. Returns false, having
         changed nothing, if any of it can't be read. */
     bool loadState (const juce::XmlElement&, int layoutToSelect = 0);

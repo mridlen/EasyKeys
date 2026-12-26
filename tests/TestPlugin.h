@@ -19,7 +19,7 @@ struct TestPlugin final : juce::AudioPluginInstance
         return d.isInstrument ? b : b.withInput ("In", juce::AudioChannelSet::stereo());
     }
 
-    static constexpr int crashes = 1, hangs = 2, isSlow = 3, isBroken = 4, turnsItself = 5; // keys, the last as a hand in its window would
+    static constexpr int crashes = 1, hangs = 2, isSlow = 3, isBroken = 4, turnsItself = 5, tellsTime = 6; // keys, the last as a hand in its window would
 
     void fillInPluginDescription (juce::PluginDescription& d) const override { d = description; }
     const juce::String getName() const override { return description.name; }
@@ -34,6 +34,18 @@ struct TestPlugin final : juce::AudioPluginInstance
             return;
         }
         b.clear();
+        if (tellsNow) // the tempo and the beat, instead of a sound
+        {
+            if (auto* head = getPlayHead())
+                if (const auto at = head->getPosition())
+                    for (int i = 0; i < b.getNumSamples(); ++i)
+                    {
+                        b.setSample (0, i, (float) (at->getBpm().orFallback (0.0) / 1000.0 + at->getTimeSignature().orFallback (juce::AudioPlayHead::TimeSignature {}).numerator));
+                        b.setSample (1, i, (float) (at->getPpqPosition().orFallback (0.0) / 100.0));
+                    }
+            for (const auto e : midi) if (e.getMessage().isNoteOff()) tellsNow = false;
+            return;
+        }
         auto isNaN = false;
         for (int i = 0; i < b.getNumSamples(); ++i)
         {
@@ -48,6 +60,7 @@ struct TestPlugin final : juce::AudioPluginInstance
                     if (m.getNoteNumber() == isSlow) juce::Thread::sleep (300);
                     if (m.getNoteNumber() == isBroken) { isNaN = true; continue; }
                     if (m.getNoteNumber() == turnsItself) { high->setValueNotifyingHost (*high ? 0.0f : 1.0f); continue; }
+                    if (m.getNoteNumber() == tellsTime) { tellsNow = true; continue; }
                     note = m.getNoteNumber();
                 }
                 else if ((m.isNoteOff() && m.getNoteNumber() == note) || m.isAllSoundOff()) note = -1;
@@ -86,6 +99,7 @@ struct TestPlugin final : juce::AudioPluginInstance
     juce::AudioParameterBool* high;
     double rate = 48000.0, phase = 0.0;
     int note = -1;
+    bool tellsNow = false;
 };
 
 struct TestFormat final : juce::AudioPluginFormat

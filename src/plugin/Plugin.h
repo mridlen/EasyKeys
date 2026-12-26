@@ -51,6 +51,8 @@ private:
     std::unique_ptr<AudioHost> host;
     juce::PropertySet session; // as the application's settings file, for the project
     std::unique_ptr<MainView> screen;
+    juce::CriticalSection arrivedLock;
+    std::shared_ptr<const juce::XmlElement> arrived; // from the DAW, until the message thread has loaded it
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginProcessor)
 };

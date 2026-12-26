@@ -1,4 +1,5 @@
 #include "Song.h"
+#include <bit>
 #include "../effects/Arpeggiator.h"
 #include "../effects/Sequencer.h"
 #include "../effects/VocoderEffect.h"
@@ -276,7 +277,7 @@ void Song::removeInput (AudioInput& in)
         for (auto* p : l->keysplit.parts())
         {
             auto& c = p->chain;
-            if (auto& v = c.vocoder(); v.voice() > gone) v.setVoice (v.voice() - 1);
+            if (auto* v = c.vocoderIfMade(); v != nullptr && v->voice() > gone) v->setVoice (v->voice() - 1);
             for (int i = 0; i < c.numEffects(); ++i)
                 if (auto* v = dynamic_cast<VocoderEffect*> (&c.effectAt (i)); v != nullptr && v->voice() > gone) v->setVoice (v->voice() - 1);
         }
@@ -329,6 +330,37 @@ static float levelIn (const juce::XmlElement& e, const char* id, const Param& p)
 {
     const auto v = (float) e.getDoubleAttribute (id, p.spec.defaultValue);
     return std::isfinite (v) ? v : p.spec.defaultValue;
+}
+
+juce::uint64 Song::edits() const
+{
+    juce::uint64 h = 0xcbf29ce484222325ull;
+    const auto add = [&h] (juce::uint64 v) { h = (h ^ v) * 0x100000001b3ull; h ^= h >> 29; };
+    const auto addText = [&] (const juce::String& s) { add ((juce::uint64) s.hashCode64()); };
+    const auto addParam = [&] (const Param& p) { add (std::bit_cast<juce::uint32> (p.get())); add ((juce::uint64) (p.learned.code + 1) * 2 + (p.learned.isLatching ? 1 : 0)); };
+    addText (name);
+    addText (notes);
+    for (auto* p : { &level, &keysLevel, &decimalTempo, &tempo, &beatsInBar, &click, &clickLevel, &track.level }) addParam (*p);
+    addText (track.file().getFullPathName());
+    add (track.loop ? 1 : 0);
+    add (std::bit_cast<juce::uint64> (track.firstBeat.load()));
+    for (auto* l : order)
+    {
+        addText (l->name);
+        addText (l->keysplit.name);
+        addParam (l->level);
+        for (auto* p : l->keysplit.parts())
+        {
+            add ((juce::uint64) (juce::pointer_sized_uint) p);
+            add (p->changeCount());
+            addText (p->soundName); addText (p->soundCategory); addText (p->link);
+            add ((juce::uint64) (p->colour + 1));
+            add (p->isRange() ? 0 : p->chain.edits());
+        }
+        add (1); // where a layout ends
+    }
+    for (auto* in : liveInputs) { add (in->changeCount()); addText (in->name); add (in->chain.edits()); }
+    return h;
 }
 
 bool Song::loadState (const juce::XmlElement& xml, int toSelect)
@@ -495,7 +527,7 @@ void Song::activate (Layout& l, int at)
 
     // The wheels and pedals may have moved while it slept
     for (int c = 0; c < 120; ++c) // those above are commands, not positions
-        if (controllers[(size_t) c] >= 0) l.midi.addEvent (juce::MidiMessage::controllerEvent (1, c, controllers[(size_t) c]), at);
+        if (controllers[(size_t) c] >= 0 && Part::isPosition (c)) l.midi.addEvent (juce::MidiMessage::controllerEvent (1, c, controllers[(size_t) c]), at);
     l.midi.addEvent (juce::MidiMessage::pitchWheel (1, bend), at);
 }
 

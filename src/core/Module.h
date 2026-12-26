@@ -154,7 +154,17 @@ public:
 
     /** The song's tempo, and where it is in beats (below 0 without a song), for effects that keep
         time. Set by the chain before each block; panels read the tempo too. */
-    struct Clock { std::atomic<double> tempo { 120.0 }, beat { -1.0 }; };
+    struct Clock
+    {
+        std::atomic<double> tempo { 120.0 }, beat { -1.0 };
+        std::atomic<int> beatsInBar { 4 };
+        template <typename Feed> void set (const Feed& f) noexcept
+        {
+            tempo.store (f.tempo, std::memory_order_relaxed);
+            beat.store (f.beatForWaves(), std::memory_order_relaxed);
+            beatsInBar.store (f.beatsInBar, std::memory_order_relaxed);
+        }
+    };
     Clock clock;
 
     /** Goes up whenever a setting changes, so that a sound that is asleep can tell. */
