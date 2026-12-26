@@ -129,6 +129,7 @@ Read in full: `src/core`, `src/app`, the VST3, the sequencer, songs, set lists, 
 instruments, 30,000 lines, were not read line by line, but all were run as above. clang-tidy went over most of the files (up to 113 of 128, before memory ran short); its five warnings of bad memory use were looked at, and none can happen. `third_party` was only run,
 not read.
 
-The release tests pass. The memory check (ASAN), this time with one for undefined behaviour as well, found nothing wrong with memory in EasyKeys. One of its
-116 sections, "sample player", ends with a leak of 27 KB that isn't ours: a system library keeps it when JUCE asks for the hand-shaped mouse
-cursor. The checked builds of PR #32 and PR #33 leak exactly the same. The thread check (TSAN) is still running.
+Before the fixes and after them the release tests pass. The memory check (ASAN), this time with one for undefined behaviour as well, finds nothing wrong
+with memory in EasyKeys. One section, "sample player", ends with a leak of 27 KB that isn't ours: a system library keeps it when JUCE asks for the
+hand-shaped mouse cursor. The checked builds of PR #32 and PR #33 leak exactly the same. The thread check (TSAN), run on the fixed code, finds nothing.
+"songs and layouts" needs over 3 GB in it, so on a laptop with 7 GB it has to run alone.
