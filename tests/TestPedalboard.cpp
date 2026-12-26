@@ -540,4 +540,8 @@ EK_TEST ("pedalboard in a song")
     check (ask ("{\"do\": \"scene\", \"scene\": 3, \"name\": \"Loud\"}")["scene"] == juce::var (3), "and chooses a scene");
     check (ask ("{\"do\": \"remove-pedal\", \"position\": 1}")["ok"] && ! ask ("{\"do\": \"remove-pedal\", \"position\": 40}")["ok"], "takes one off");
     wait();
+    for (int i = 0; i < view.selectedPart().chain.numEffects(); ++i)
+        if (auto* b = dynamic_cast<Pedalboard*> (&view.selectedPart().chain.effectAt (i))) { view.show (*b); break; }
+    if (auto* p = dynamic_cast<PedalboardPanel*> (view.shownPanel())) { p->openPicker(); view.tryPedal (pedalType ("green")); }
+    else check (false, "the board is on show"); // and the window goes with the picker open and a riff on its way
 }

@@ -177,6 +177,8 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
 
 MainView::~MainView()
 {
+    stageView = nullptr;
+    panel = nullptr; // whose pedal picker stops what it plays as it goes
     ++*demoNow;
     demoMaker.removeAllJobs (true, 10000);
     readier = nullptr;
