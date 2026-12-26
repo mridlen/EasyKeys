@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <vector>
 
-#ifdef EIGEN_CORE_MODULE_H
- #error "This has to come before Eigen"
+#if defined (EIGEN_CORE_MODULE_H) || defined (INCLUDE_NLOHMANN_JSON_HPP_)
+ #error "This has to come before Eigen and the JSON library"
 #endif
 
 namespace ek::capture
@@ -33,7 +33,8 @@ public:
         else           throw std::runtime_error ("the capture is cut short");
         return was;
     }
-    bool operator!= (const std::vector<float>::iterator&) const { return at != end; } // only ever asked of the end
+    bool operator== (const std::vector<float>::iterator&) const { return at == end; } // only ever asked of the end
+    bool operator!= (const std::vector<float>::iterator&) const { return at != end; }
 
 private:
     const float *at, *end;
@@ -41,3 +42,4 @@ private:
 } // namespace ek::capture
 
 #define eigen_assert(x) ((x) ? (void) 0 : ek::capture::misfit())
+#define JSON_ASSERT(x) ((x) ? (void) 0 : ek::capture::misfit()) // such as something that isn't there

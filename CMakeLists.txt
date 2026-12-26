@@ -125,6 +125,7 @@ foreach(f ${NAM_FILES})
     file(READ ${nam_SOURCE_DIR}/${f} text)
     string(REPLACE "std::vector<float>::iterator it = weights.begin();" "ek::capture::Reader it (weights);" text "${text}")
     string(REPLACE "std::vector<float>::iterator" "ek::capture::Reader" text "${text}")
+    string(REGEX REPLACE "([^_A-Za-z])assert\\(" "\\1eigen_assert(" text "${text}") # which throws, and in every build
     file(GENERATE OUTPUT ${NAM_CHECKED}/${f} CONTENT "${text}")
     if(f MATCHES "\\.cpp$")
         list(APPEND NAM_SOURCES ${NAM_CHECKED}/${f})
