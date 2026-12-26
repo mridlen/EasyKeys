@@ -186,7 +186,12 @@ EK_TEST ("pedalboard")
     while (! b.pedals().empty()) b.removePedal (0);
     const auto names = [&] { juce::StringArray n; for (const auto& p : b.pedals()) n.add (p->type.id); return n.joinIntoString (" "); };
     through (b, in, 48000.0, {}, false); // what was there fades out
-    check (through (b, in, 48000.0, {}, false)[0] == Wave (in.begin(), in.begin() + (std::ptrdiff_t) (in.size() / 256 * 256)), "an empty board changes nothing");
+    {
+        const auto y = through (b, in, 48000.0, {}, false)[0];
+        float apart = 0; for (size_t i = 0; i < y.size(); ++i) apart = juce::jmax (apart, std::abs (y[i] - in[i]));
+        std::cout << "an empty board: " << apart << std::endl;
+        check (! y.empty() && apart < 1.0e-6f, "an empty board changes nothing: " + juce::String (apart, 9)); // but how a level of 0 dB is rounded
+    }
     b.addPedal ("green"); b.addPedal ("tape-echo"); b.addPedal ("tuner", 0);
     check (names() == "tuner green tape-echo" && b.addPedal ("nothing") == nullptr, "pedals go where they are put");
     b.movePedal (0, 2); check (names() == "green tape-echo tuner", "and move");
