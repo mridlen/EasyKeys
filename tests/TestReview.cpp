@@ -270,6 +270,39 @@ EK_TEST ("no instrument asks for memory while it plays")
    #endif
 }
 
+EK_TEST ("every instrument leaves the processor as it was")
+{
+    // MMX registers that aren't cleared (see CMakeLists.txt) make the x87 unit answer "not a number", and that silences whoever asks next
+    const auto works = []
+    {
+        volatile long double a = 7.5L, b = 2.0L;
+        volatile double c = 7.5, d = 2.0;
+        return a / b == 3.75L && std::fmod (c, d) == 1.5;
+    };
+    check (works(), "it does at first");
+    Chain list;
+    juce::StringArray ids { "obxf", "fm", "ladder", "wave", "supersaw", "bassline", "mono", "poly", "fmmatrix", "grand", "morph", "hyper", "patch", "pin", "atomic", "duo", "binaural",
+                            "computer8", "console8", "console16", "organ", "clav", "pipe", "piano", "guitar", "bass", "voice" };
+    for (const auto& l : laterInstruments()) ids.add (l.id);
+    for (const auto& id : ids)
+    {
+        Chain c;
+        c.prepare (48000.0, 256);
+        c.use (*c.instrumentWithId (id));
+        auto isRight = true;
+        juce::AudioBuffer<float> b (2, 256);
+        juce::MidiBuffer m;
+        for (int i = 0; i < 60; ++i)
+        {
+            if (i == 20) for (int key : { 48, 60, 64, 67 }) m.addEvent (on (key), 0);
+            c.render (b, m);
+            m.clear();
+            isRight = isRight && works();
+        }
+        check (isRight, id);
+    }
+}
+
 EK_TEST ("instruments are made when they are wanted")
 {
     Chain c;

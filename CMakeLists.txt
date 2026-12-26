@@ -11,6 +11,12 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+# GCC may use MMX registers for a pair of numbers (13 does so in the OB's voices), and doesn't clear up after them. The x87 unit
+# shares them, and answers "not a number" from then on: std::fmod, which uses it, silenced the next synth with an LFO on the beat.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|i[3-6]86)$")
+    add_compile_options(-mno-mmx)
+endif()
+
 # ---- Dependencies, pinned --------------------------------------------------
 include(FetchContent)
 FetchContent_Declare(JUCE

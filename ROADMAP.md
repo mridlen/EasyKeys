@@ -78,6 +78,8 @@ of its output, perhaps from after it had healed, was at its usual level with lef
 (for that look) was followed by the sound coming back. About 6700 rounds of random switching, adding, moving and removing
 of effects, on one thread and on several, did not bring it about. **Next time**: don't touch anything, hold some notes and
 run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it is lost inside EasyKeys or after it.
+A possible cause is gone since the code review: in the Linux downloads the OB could leave the processor so that other synths and effects with an LFO
+made invalid numbers. It isn't known to be this bug.
 
 ## In review
 
@@ -88,6 +90,7 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
   - The report, and all 23 of its findings fixed. For the player: a keyboard's own Start and Stop buttons work, the arpeggiator switched on
     with the pedal down no longer leaves notes hanging, an unplugged keyboard lets go of its keys, plugins follow the song's tempo, no note is lost
     while the instrument is changed, and the Modelled Guitar and Bass are as loud at every sample rate. A sound takes 2.3 MB rather than 6.4.
+  - In the Linux downloads, a synth played after the OB could go silent and stay so. Found by GitHub's tests of this.
 
 ## Ideas mentioned, not scheduled
 - **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over

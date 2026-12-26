@@ -29,6 +29,12 @@ written, before anything was fixed. The bugs have tests of their own, in `tests/
 | 22 | The halving filter is in one place, `HalfBand.h`, for all 16. Every instrument gives the same samples as before. The envelopes and the saw were left, as suggested |
 | 23 | The feedback starts from silence, and the sums go round in a way that is promised to work. The same turned out to be true of the synth's LFO, whose place in its wave came from memory too: also fixed |
 
+**One more, found by GitHub's tests of these fixes: a synth could go silent on Linux, and stay so.** The compiler that makes the Linux downloads (GCC 13)
+used old MMX registers in the OB's voices and didn't clear up after them. From then on `std::fmod` could answer "not a number", so a Hyper Synth
+sound whose LFO follows the beat, played after an OB sound, stayed silent in that place, until the song was opened again. The code is the same in every Linux download so far;
+the newer compiler on the development laptop doesn't do it, nor do macOS and Windows. The compiler is now told not to use them, and a test looks after every instrument.
+It may or may not have to do with the muting bug: that was seen with effects, which this doesn't explain by itself.
+
 **How it was checked.** With 1 to 6, 8 to 11, 14, 16 to 18, 23 and the organ's room taken out again, the tests of each failed as they should. All 40 instruments were recorded before and
 after at 48 kHz, from the same start: every sample is the same. (The OB's oscillators start anywhere, as they did before, so two takes of it always differ.)
 
