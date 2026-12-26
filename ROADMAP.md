@@ -12,12 +12,11 @@ How work goes in:
 
 ## Next
 
-### The code review's fixes
-Asked 2026-12-25. The report is [docs/code-review.md](docs/code-review.md): 23 numbered findings, worst first, and six proposed batches. **The user picks
-which to do.** The fixes go up in batches small enough to check, best with no new features meanwhile.
-- **Not to change**: how saved songs and sounds sound, and the full ASAN and TSAN checks. A bug that is fixed gets a test that fails without the fix.
-- **The same thing written many times** is shared only where the sound stays the same, sample for sample.
+### What the code review left
+From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (see In review):
 - Still to read line by line: the instruments and our changes to `third_party`. They were run hard, not read.
+- The envelope is written out in 14 instruments and the smoothed saw in 11. To be shared only when one of them is worked on anyway.
+- To try with a real keyboard: unplugged while a key is down, and plugged in again.
 
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
@@ -82,11 +81,13 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## In review
 
-- **The Supersaw's filter knobs, and the report of the code review** (asked 2026-12-25):
+- **The Supersaw's filter knobs, and the code review with its fixes** (asked 2026-12-25):
   - Whole knobs for the Supersaw's cutoff, resonance, envelope and key track, in place of the filter's picture. With a backing track loaded they were dots.
   - On every panel the knobs come first now, and a picture gets what is left or goes. Where a page is still too full, its knobs are all a little smaller.
     The same trouble showed on 10 other instruments, found by the test that now has a backing track too.
-  - The report itself. Nothing in it is fixed yet.
+  - The report, and all 23 of its findings fixed. For the player: a keyboard's own Start and Stop buttons work, the arpeggiator switched on
+    with the pedal down no longer leaves notes hanging, an unplugged keyboard lets go of its keys, plugins follow the song's tempo, no note is lost
+    while the instrument is changed, and the Modelled Guitar and Bass are as loud at every sample rate. A sound takes 2.3 MB rather than 6.4.
 
 ## Ideas mentioned, not scheduled
 - **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over

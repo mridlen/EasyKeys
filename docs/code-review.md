@@ -1,7 +1,7 @@
 # Review of the code
 
 Asked 2026-12-25, and on the same day the user approved all of it. **What was done about each number is just below**; the rest is the report as it was
-written, before anything was fixed. Each fixed bug has a test that fails without the fix, in `tests/TestReview.cpp` unless it says otherwise.
+written, before anything was fixed. The bugs have tests of their own, in `tests/TestReview.cpp` unless it says otherwise.
 
 *Proven* means it was made to happen by running the real code. *By reading* means the code says so, but it hasn't been seen.
 
@@ -20,14 +20,17 @@ written, before anything was fixed. Each fixed bug has a test that fails without
 | 9 | Data entry and its selectors aren't sent again later. A sleeping sound wakes for them, so that they arrive in their order |
 | 10 | Room for all the pieces is found first, or none are made |
 | 11 | A sleeping sound follows the wheels in small steps, unheard, so nothing is left for the block with the first note, unless that comes within 50 ms of the wheel. It isn't told again what it knows |
-| 12, 13 | No instrument asks for memory while it plays, and a test goes through all of them |
+| 12, 13 | No instrument asks for memory while it plays, and a test goes through all of them. It found one more: the Pipe Organ made room for each pipe's place the first time it spoke |
 | 14 | Long system messages stop at the door |
-| 15 | Each instrument is made when a sound first wants it. MEMORY |
-| 16, 17 | Those threads sleep until there is something to do. IDLE |
-| 18 | The song is only written out if something seems to have changed, and every 15 seconds in any case. SAVING |
+| 15 | Each instrument is made when a sound first wants it. **A sound takes 2.3 MB rather than 6.4** (a few, such as Hyper Synth, 4.5), and is made in 3 ms |
+| 16, 17 | Those threads sleep until there is something to do: none of them wakes any more, where they woke 320 times a second together |
+| 18 | The song is only written out if something seems to have changed, and every 15 seconds in any case. EasyKeys at rest takes as much with 32 sounds as with one |
 | 19, 20, 21 | Done. CI runs the current versions of its actions, and CLAP is 1.2.11 |
 | 22 | The halving filter is in one place, `HalfBand.h`, for all 16. Every instrument gives the same samples as before. The envelopes and the saw were left, as suggested |
-| 23 | The feedback starts from silence, and the sums go round in a way that is promised to work |
+| 23 | The feedback starts from silence, and the sums go round in a way that is promised to work. The same turned out to be true of the synth's LFO, whose place in its wave came from memory too: also fixed |
+
+**How it was checked.** With 1 to 6, 8 to 11, 14, 16 to 18, 23 and the organ's room taken out again, the tests of each failed as they should. All 40 instruments were recorded before and
+after at 48 kHz, from the same start: every sample is the same. (The OB's oscillators start anywhere, as they did before, so two takes of it always differ.)
 
 ## In short
 
