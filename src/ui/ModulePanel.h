@@ -10,6 +10,9 @@ class ModulePanel final : public juce::Component, private juce::Timer
 {
 public:
     explicit ModulePanel (Module&);
+    /** Other pages than its own, under another name and in another colour: how a pedal shows the effect in it. */
+    struct Look { juce::String name, about; juce::Colour accent; };
+    ModulePanel (Module&, std::vector<Page>, Look);
     ~ModulePanel() override;
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -31,6 +34,7 @@ private:
 
     Module& module;
     std::vector<Page> pages;
+    const Look look;
     std::vector<std::vector<std::unique_ptr<SectionView>>> rows;
     int page = 0;
     juce::String status, madeBy;

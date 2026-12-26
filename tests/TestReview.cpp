@@ -1,4 +1,5 @@
 #include "Tests.h"
+#include "effects/Pedalboard.h"
 #include "effects/Sequencer.h"
 #if JUCE_LINUX
  #include <sys/resource.h>
@@ -350,6 +351,14 @@ EK_TEST ("whether a song has changed")
     changes ("an effect", [&] { p.chain.effectAt (0).enabled = ! p.chain.effectAt (0).enabled; });
     changes ("one more effect", [&] { p.chain.addEffect ("chorus", 0); });
     changes ("effects in another order", [&] { p.chain.moveEffect (0, 2); });
+    auto& board = dynamic_cast<Pedalboard&> (*p.chain.addEffect ("pedalboard", 0));
+    last = s.edits();
+    changes ("a pedal", [&] { board.addPedal ("round-fuzz"); });
+    changes ("a pedal's knob", [&] { board.pedals().front()->module->params()[1]->set (0.77f); });
+    changes ("a pedal switched", [&] { board.switchPedal (0, ! board.pedals()[0]->module->enabled); });
+    changes ("another scene", [&] { board.chooseScene (1); });
+    changes ("a scene's name", [&] { board.nameScene (1, "Loud"); });
+    changes ("what chooses a scene", [&] { board.sceneSwitch (1).learn (Param::codeOf (1, 22)); });
     changes ("a key range", [&] { p.setRange (20, 90); });
     changes ("what moves a knob", [&] { p.chain.organ().params()[0]->learn (Param::codeOf (1, 20)); });
     changes ("what switches an effect", [&] { p.chain.effectAt (0).onOff.learn (Param::codeOf (1, 21)); });

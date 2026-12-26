@@ -150,7 +150,7 @@ Chain::Chain (Source source)
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createAmplifier, createEq, createVocoder, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
                                                          createConvolution, createTape, createLimiter,
-                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper, createAnalogColor };
+                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper, createAnalogColor, createPedalboard };
 
 Chain::~Chain() = default;
 
@@ -213,7 +213,7 @@ int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)
     }
 
     auto& m = *effects[(size_t) place];
-    for (auto* p : m.params()) p->reset();
+    m.apply ({});
     m.forgetLearned();
     m.enabled = true;
     m.cameWithSound = false;
@@ -421,7 +421,7 @@ juce::uint64 Chain::stamp() const noexcept
 
 /** One bad sample would stay in a reverb's or a delay's tail for good, and silence everything after it, even
     at a mix of 0%: nothing times NaN is still NaN. So a block that has one is dropped, and what made it starts over. */
-static bool isFinite (const juce::AudioBuffer<float>& buffer)
+bool isFinite (const juce::AudioBuffer<float>& buffer)
 {
     auto sum = 0.0f;
     for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
@@ -511,7 +511,11 @@ juce::uint64 Chain::edits() const noexcept
     add (instrument());
     if (arp != nullptr) add (*arp);
     if (seq != nullptr) add (*seq);
-    for (int i = 0; i < numEffects(); ++i) add (effectAt (i));
+    for (int i = 0; i < numEffects(); ++i)
+    {
+        add (effectAt (i));
+        for (auto* m : effectAt (i).inner()) add (*m);
+    }
     return h;
 }
 

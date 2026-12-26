@@ -4,6 +4,8 @@
 #include <cstdio>
 #include "Tests.h"
 #include "effects/Sequencer.h"
+#include "effects/Pedalboard.h"
+#include "ui/PedalboardPanel.h"
 
 #if JUCE_WINDOWS
  #define EK_POPEN _popen
@@ -341,6 +343,7 @@ int main (int argc, char** argv)
         cost ("delay", [] { return std::unique_ptr<juce::AudioProcessor> (createDelay().release()); });
         cost ("tape", [] { return std::unique_ptr<juce::AudioProcessor> (createTape().release()); });
         cost ("amp", [] { return std::unique_ptr<juce::AudioProcessor> (createAmplifier().release()); });
+        cost ("pedalboard", [] { return std::unique_ptr<juce::AudioProcessor> (createPedalboard().release()); });
         cost ("reverb", [] { return std::unique_ptr<juce::AudioProcessor> (createReverb().release()); });
        #undef EASYKEYS_COST
         return 0;
@@ -622,6 +625,27 @@ int main (int argc, char** argv)
             while (c.numEffects() > 3) c.removeEffect (3);
             c.swapEffect (0, "drive"); c.effectAt (2).enabled = true;
             view.show (c.effectAt (2)); save ("two-drives");
+            {
+                auto& board = dynamic_cast<Pedalboard&> (*c.swapEffect (0, "pedalboard"));
+                board.applyPreset (board.factoryPresets()[0]);
+                view.show (board); save ("pedalboard-first");
+                board.applyPreset (board.factoryPresets()[4]);
+                view.show (board); save ("pedalboard-metal");
+                if (auto* p = dynamic_cast<PedalboardPanel*> (view.shownPanel()))
+                {
+                    p->choose (nullptr); save ("pedalboard-whole");
+                    for (const auto& x : board.pedals()) if (x->type.id == "tuner") p->choose (x);
+                    save ("pedalboard-tuner");
+                    p->openPicker(); save ("pedal-picker");
+                    p->picking()->showGroup ("Drive"); save ("pedal-picker-drive");
+                }
+                view.openStage (board); save ("stage-metal");
+                for (const auto& p : board.pedals()) if (p->type.id == "tuner") p->module->enabled = true;
+                while (board.addPedal ("tape-echo") != nullptr) {}
+                juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+                save ("stage-full"); view.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
+                view.show (board); save ("pedalboard-full");
+            }
             c.loadState (*before);
             view.show (c.instrument());
         }

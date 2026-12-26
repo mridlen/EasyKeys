@@ -29,6 +29,7 @@ struct ParamControl
     virtual ~ParamControl() = default;
     virtual Param& controlled() = 0;
     virtual bool canLearn() { return true; }
+    virtual bool takesPresses() { return false; } // notes and program changes too, as foot controllers send
     virtual bool hasMenuOfItsOwn() { return false; } // which then offers to learn
 };
 

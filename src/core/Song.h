@@ -115,6 +115,10 @@ public:
     void forEachModule (const std::function<void (Module&)>&) const; // of the layout on show, and the inputs
     void forEachControl (const std::function<void (Param&)>&) const;
 
+    /** Finds out which notes and program changes are for a pedal's or a scene's switch, so that they don't also play or
+        pick a layout. Message thread, now and then. */
+    void claimPresses();
+
     /** Clears the buffer and fills it with the mix. MIDI program changes pick a layout by its
         position. Audio thread. */
     /** clicks: where the click goes, so that it can be left out of recordings; without it, it is added in. */
@@ -198,7 +202,11 @@ private:
     std::atomic<Layout*> active { nullptr };
     Layout* shown = nullptr;
 
+    std::array<std::atomic<juce::uint64>, 64> claimed {}; // a bit for each note of each channel, and then for each program
+    bool isClaimed (const juce::MidiMessage&) const noexcept;
+
     // Audio thread
+    juce::MidiBuffer forInputs; // wheels and pedals, which an input's effects can follow too
     std::vector<PartJob> jobs; // of every layout that is awake
     Layout* playing = nullptr;
     int pendingProgram = -1;

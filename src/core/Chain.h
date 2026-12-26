@@ -173,4 +173,7 @@ private:
     juce::SmoothedValue<float> duck { 1.0f };
 };
 
+/** Whether there is no NaN or infinity in it. */
+bool isFinite (const juce::AudioBuffer<float>&);
+
 } // namespace ek

@@ -108,7 +108,7 @@ public:
     virtual juce::String status() const { return {}; }
 
     /** What would put that right, where one press can do it. */
-    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin, chooseImpulse, chooseRecording };
+    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin, chooseImpulse, chooseRecording, chooseCapture, chooseCaptureOrImpulse };
     virtual Remedy remedy() const { return Remedy::none; }
 
     /** Whether it makes sound, or is about to, without a key being held. Audio thread. */
@@ -140,6 +140,7 @@ public:
     /** Settings that come with it, offered by its Presets button beside the player's own. */
     struct FactoryPreset { juce::String name; Settings settings; };
     virtual std::vector<FactoryPreset> factoryPresets() const { return {}; }
+    virtual void applyPreset (const FactoryPreset& p) { apply (p.settings); }
 
     /** Switching is crossfaded on the audio thread, so it never clicks. */
     std::atomic<bool> enabled { true };
@@ -164,6 +165,12 @@ public:
             beat.store (f.beatForWaves(), std::memory_order_relaxed);
             beatsInBar.store (f.beatsInBar, std::memory_order_relaxed);
         }
+        void set (const Clock& c) noexcept // for effects inside another
+        {
+            tempo.store (c.tempo.load (std::memory_order_relaxed), std::memory_order_relaxed);
+            beat.store (c.beat.load (std::memory_order_relaxed), std::memory_order_relaxed);
+            beatsInBar.store (c.beatsInBar.load (std::memory_order_relaxed), std::memory_order_relaxed);
+        }
     };
     Clock clock;
 
@@ -182,11 +189,16 @@ public:
     {
         for (auto* p : paramList) p->forget();
         for (auto* p : extraParams()) p->forget();
+        for (auto* m : inner()) m->forgetLearned();
         onOff.forget();
     }
 
     /** Settings that come and go, such as those of a plugin. They are saved by whoever has them. Message thread. */
     virtual std::vector<Param*> extraParams() const { return {}; }
+
+    /** Effects that are inside this one, as pedals are on a pedalboard. They have settings and switches of their own,
+        which can follow controllers like any other, and are saved by whoever has them. Message thread. */
+    virtual std::vector<Module*> inner() const { return {}; }
 
     /** As shown to the player: a plugin goes by its own name. */
     virtual juce::String displayName() const { return info.name; }

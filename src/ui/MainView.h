@@ -9,6 +9,7 @@
 #include "LayoutBar.h"
 #include "LearnView.h"
 #include "ModulePanel.h"
+#include "PedalboardPanel.h"
 #include "PlayerPanel.h"
 #include "PluginPanel.h"
 #include "PluginsView.h"
@@ -55,6 +56,11 @@ public:
     bool loadPreset (Module&, const juce::String& name);
     juce::Result savePreset (Module&, const juce::String& name);
     void select (Part&);
+    juce::Component* shownPanel() const { return panel.get(); }
+    void openStage (Pedalboard&); // over everything else
+    StageView* stage() const { return stageView.get(); }
+    void tryPedal (const PedalType*); // null to stop
+    void plugIn (AudioInput::Kind);   // a guitar or a bass, and shows its pedals
     enum class Screen { sound, keysplit, parts, mixer, notes }; // the mixer is the whole song's, and parts that of the layout
     void showScreen (Screen);
     void showSplit (bool b) { showScreen (b ? Screen::keysplit : Screen::sound); }
@@ -149,6 +155,13 @@ private:
     void leaveInput();
     void openInputs();
     void putRight (Module::Remedy);
+    void putRight (Module&, Module::Remedy); // where it depends on what needs it
+    bool isShown (const Module&) const;      // its panel is, or the pedalboard's with it on
+    void chooseCapture (Module&);
+    void checkStage(); // another layout may have another board, or none
+    std::unique_ptr<StageView> stageView;
+    std::shared_ptr<std::atomic<int>> demoNow = std::make_shared<std::atomic<int>> (0); // goes up with each, so that one that is still being made knows
+    juce::ThreadPool demoMaker { juce::ThreadPoolOptions {}.withNumberOfThreads (1).withThreadName ("Pedal demo") };
     void later (std::function<void (MainView&)>); // for buttons that delete themselves by what they do
     void showAudioSettings();
     void showCredits();

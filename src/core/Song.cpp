@@ -1,4 +1,5 @@
 #include "Song.h"
+#include "../effects/Pedalboard.h"
 #include <bit>
 #include "../effects/Arpeggiator.h"
 #include "../effects/Sequencer.h"
@@ -172,7 +173,11 @@ void Song::forEachModule (const std::function<void (Module&)>& f) const
         if (auto* a = c.arpeggiator()) f (*a);
         if (auto* q = c.sequencer()) f (*q);
         f (c.instrument());
-        for (int i = 0; i < c.numEffects(); ++i) f (c.effectAt (i));
+        for (int i = 0; i < c.numEffects(); ++i)
+        {
+            f (c.effectAt (i));
+            for (auto* m : c.effectAt (i).inner()) f (*m);
+        }
     };
     for (auto* p : shown->keysplit.parts()) chain (p->chain);
     for (auto* in : liveInputs) chain (in->chain);
@@ -190,7 +195,11 @@ void Song::forEachControl (const std::function<void (Param&)>& f) const
         if (auto* a = c.arpeggiator()) all (*a);
         if (auto* q = c.sequencer()) all (*q);
         all (c.instrument());
-        for (int i = 0; i < c.numEffects(); ++i) all (c.effectAt (i));
+        for (int i = 0; i < c.numEffects(); ++i)
+        {
+            all (c.effectAt (i));
+            for (auto* m : c.effectAt (i).inner()) all (*m);
+        }
     };
     auto& s = const_cast<Song&> (*this);
     f (s.level);
@@ -204,6 +213,37 @@ void Song::forEachControl (const std::function<void (Param&)>& f) const
         chain (p->chain);
     }
     for (auto* in : liveInputs) { all (*in); chain (in->chain); }
+}
+
+void Song::claimPresses()
+{
+    std::array<juce::uint64, 64> bits {};
+    const auto claim = [&bits] (const Param& p)
+    {
+        const auto code = p.learned.code;
+        if (code < 0 || ! Param::isPress (code)) return;
+        const auto isNote = Param::isNote (code);
+        const auto channel = code / 256 - (isNote ? Param::noteChannels : Param::programChannels) - 1, number = code % 256 & 127;
+        bits[(size_t) ((isNote ? 0 : 32) + channel * 2 + number / 64)] |= juce::uint64 (1) << (number % 64);
+    };
+    forEachModule ([&] (Module& m)
+    {
+        claim (m.onOff);
+        const auto* board = dynamic_cast<Pedalboard*> (&m);
+        if (board == nullptr) return;
+        for (auto* p : board->extraParams()) claim (*p);
+        if (board->takesPrograms()) std::fill (bits.begin() + 32, bits.end(), ~juce::uint64 (0));
+    });
+    for (size_t i = 0; i < bits.size(); ++i) claimed[i].store (bits[i], std::memory_order_relaxed);
+}
+
+bool Song::isClaimed (const juce::MidiMessage& m) const noexcept
+{
+    const auto isNote = m.isNoteOn(); // one that comes up always may, as the key may have been down before
+    if (! isNote && ! m.isProgramChange()) return false;
+    const auto number = isNote ? m.getNoteNumber() : m.getProgramChangeNumber();
+    const auto bits = claimed[(size_t) ((isNote ? 0 : 32) + (m.getChannel() - 1) * 2 + number / 64)].load (std::memory_order_relaxed);
+    return ((bits >> (number % 64)) & 1) != 0;
 }
 
 void Song::clear()
@@ -246,7 +286,7 @@ AudioInput* Song::reserveInput()
 
 AudioInput* Song::addInput (AudioInput::Kind kind)
 {
-    const juce::String base = kind == AudioInput::Kind::voice ? "Voice" : kind == AudioInput::Kind::guitar ? "Guitar" : "Input";
+    const juce::String base = kind == AudioInput::Kind::voice ? "Voice" : kind == AudioInput::Kind::guitar ? "Guitar" : kind == AudioInput::Kind::bass ? "Bass" : "Input";
     const auto taken = [this] (auto test) { return std::any_of (liveInputs.begin(), liveInputs.end(), test); };
     auto name = base;
     for (int i = 2; taken ([&] (auto* in) { return in->name == name; }); ++i) name = base + " " + juce::String (i);
@@ -484,6 +524,7 @@ void Song::prepare (double sampleRate, int maxBlock)
     for (auto& in : inputPool)
         if (in != nullptr) in->prepare (rate, block);
     for (auto* b : { &keys, &one }) b->setSize (2, block);
+    forInputs.ensureSize (4096);
     jobs.resize ((size_t) (numSlots * Keysplit::maxJobs));
     track.prepare (rate, block);
     keysGain.reset (rate, 0.02);
@@ -554,8 +595,11 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     voices.beat = beat;
     voices.beatsInBar = beatsInBar.choiceIndex() + 2;
     voices.runs = runs;
+    forInputs.clear();
+    for (const auto e : in)
+        if (e.numBytes == 3 && (e.data[0] & 0xf0) == 0xb0 && e.data[1] < 120 && e.data[1] != 64) forInputs.addEvent (e.data, 3, e.samplePosition);
     for (auto& v : visibleInputs)
-        if (auto* input = v.load(); input != nullptr && input->renderAdding (out, feed, voices.live, voices))
+        if (auto* input = v.load(); input != nullptr && input->renderAdding (out, feed, voices.live, voices, forInputs))
             if (const auto i = input->position.load(); i >= 0)
             {
                 voices.count = juce::jmax (voices.count, i + 1);
@@ -581,6 +625,7 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     for (const auto e : in)
     {
         const auto m = e.getMessage();
+        if (isClaimed (m)) continue;
         if (m.isProgramChange())
         {
             pendingProgram = m.getProgramChangeNumber();

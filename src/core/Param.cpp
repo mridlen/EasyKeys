@@ -131,9 +131,28 @@ int Param::codeOf (const juce::MidiMessage& m, float& value)
     return -1;
 }
 
+int Param::pressOf (const juce::MidiMessage& m, float& value)
+{
+    if (m.isNoteOnOrOff())
+    {
+        value = m.isNoteOn() ? 1.0f : 0.0f;
+        return codeOf (m.getChannel() + noteChannels, m.getNoteNumber());
+    }
+    if (! m.isProgramChange()) return -1;
+    value = 1.0f;
+    return codeOf (m.getChannel() + programChannels, m.getProgramChangeNumber());
+}
+
 juce::String Param::nameOfController (int code)
 {
-    const auto c = code % 256, channel = code / 256;
+    const auto c = code % 256;
+    if (isPress (code))
+    {
+        const auto ch = code / 256 - (isNote (code) ? noteChannels : programChannels);
+        return (isNote (code) ? "Note " + juce::MidiMessage::getMidiNoteName (c, true, true, 4) : "Program " + juce::String (c + 1))
+               + (ch == 1 ? juce::String() : " (channel " + juce::String (ch) + ")");
+    }
+    const auto channel = code / 256;
     if (c == masterVolume) return "Master volume";
     const juce::String number = "CC " + juce::String (c), where = channel == 1 ? juce::String() : ", channel " + juce::String (channel);
     const auto* name = c == 1 ? "Mod wheel" : c == 7 ? "Volume" : c == 10 ? "Pan" : c == 11 ? "Expression" : nullptr;
@@ -188,7 +207,7 @@ void Param::saveLearned (juce::XmlElement& xml, const juce::String& attribute) c
 void Param::loadLearned (const juce::XmlElement& xml, const juce::String& attribute)
 {
     const auto n = xml.getIntAttribute (attribute, -1), code = n % 65536;
-    const auto isGood = n >= 0 && code / 256 >= 1 && code / 256 <= 16 && code % 256 <= masterVolume;
+    const auto isGood = n >= 0 && ((code / 256 >= 1 && code / 256 <= 16 && code % 256 <= masterVolume) || (isPress (code) && code % 256 < 128));
     if (isGood) { learn (code); learned.isLatching = n >= 65536; }
     else        forget();
 }

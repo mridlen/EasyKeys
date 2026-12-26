@@ -67,7 +67,7 @@ EK_TEST ("adding, swapping and removing effects")
 {
     const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
     Chain c, d;
-    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 23, "starts with the usual ones, and a limiter last");
+    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 24, "starts with the usual ones, and a limiter last");
     check (c.effectAt (5).enabled && ! c.effectAt (0).enabled && Chain (Chain::Source::audioInput).effectAt (5).enabled, "the limiter is on, for an input too");
     check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb limiter", "two drives");
     c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
@@ -744,7 +744,7 @@ EK_TEST ("effects that color")
         check (m->factoryPresets().size() >= 6, m->info.id + " has ready-made presets");
         for (const auto& p : m->factoryPresets())
         {
-            m->apply (p.settings);
+            m->applyPreset (p);
             const auto x = run (*m, chord, 3.0);
             const auto change = juce::Decibels::gainToDecibels (rms (x, second, 3 * second) / rms (plain, second, 3 * second));
             float peak = 0; for (auto v : x) peak = juce::jmax (peak, std::abs (v));

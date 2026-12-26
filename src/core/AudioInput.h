@@ -12,7 +12,7 @@ namespace ek
 class AudioInput final : public Module
 {
 public:
-    enum class Kind { voice, guitar, other };
+    enum class Kind { voice, guitar, other, bass };
 
     AudioInput();
 
@@ -40,13 +40,12 @@ private:
     std::atomic<State> state { State::free };
 
     /** False if it is free. Otherwise dry() is then what a vocoder hears. */
-    bool renderAdding (juce::AudioBuffer<float>& out, const AudioFeed&, bool live, const VoiceFeed& clock = {}); // clock: the song's tempo and beat
+    bool renderAdding (juce::AudioBuffer<float>& out, const AudioFeed&, bool live, const VoiceFeed& clock, juce::MidiBuffer& controllers); // clock: the song's tempo and beat
     const float* dry() const { return buffer.getReadPointer (2); }
     std::atomic<int> position { -1 }; // among the song's inputs
 
     Param *level, *pan, *mute;
     juce::AudioBuffer<float> buffer;
-    juce::MidiBuffer none;
     juce::SmoothedValue<float> left, right;
     std::atomic<float> peak { 0.0f };
 };

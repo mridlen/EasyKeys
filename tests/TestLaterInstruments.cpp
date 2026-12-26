@@ -552,8 +552,8 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
         const auto quiet = rich (0, 0.1f), lead = rich (3, 0.9f);
         check (quiet < -25.0 && lead > -14.0, "clean, or distorted: " + juce::String (quiet, 1) + ", " + juce::String (lead, 1) + " dB");
         const auto fizz = [&] (float cabinet) { amp->apply ({ { "model", 3 }, { "gain", 0.7f }, { "cabinet", cabinet } }); const auto x = through (*amp, tone (200, 0.2f))[0]; double e = 0; for (int h = 35; h < 60; h += 2) e += std::pow (partOf (x, 200.0 * h), 2.0); return std::sqrt (e) / partOf (x, 200); };
-        for (int cab = 1; cab <= 6; ++cab) check (fizz ((float) cab) < 0.5 * fizz (0), "a loudspeaker takes the fizz away: " + juce::String (cab));
-        for (int model = 0; model < 6; ++model)
+        for (int cab = 1; cab <= 9; ++cab) check (fizz ((float) cab) < 0.5 * fizz (0), "a loudspeaker takes the fizz away: " + juce::String (cab));
+        for (int model = 0; model < 9; ++model)
             for (float gain : { 0.0f, 0.5f, 1.0f })
             {
                 amp->apply ({ { "model", (float) model }, { "gain", gain } });
@@ -574,10 +574,10 @@ EK_GROUP ("8-bit computer", "ornaments", "8-bit console", "16-bit console", "mod
                 for (double sr : { 44100.0, 192000.0 })
                 {
                     const auto y = through (*e, noise, sr);
-                    check (std::all_of (y[0].begin(), y[0].end(), [] (float v) { return std::isfinite (v) && std::abs (v) < 12.0f; }), e->info.name + " is stable however it is set");
+                    check (std::all_of (y[0].begin(), y[0].end(), [] (float v) { return std::isfinite (v) && std::abs (v) < 12.0f; }), e->info.name + " is stable however it is set: " + juce::String (*std::max_element (y[0].begin(), y[0].end())) + (k > 0 && e == amp.get() ? " " + amp->param ("model").text() + ", " + amp->param ("cabinet").text() : juce::String()));
                 }
             }
-            for (const auto& preset : e->factoryPresets()) { e->apply (preset.settings); check (rmsOf (through (*e, tone (220, 0.2f))[0], 0.4, 0.9) > 0.02, e->info.name + ": " + preset.name); }
+            for (const auto& preset : e->factoryPresets()) { e->applyPreset (preset); check (rmsOf (through (*e, tone (220, 0.2f))[0], 0.4, 0.9) > 0.02, e->info.name + ": " + preset.name); }
         }
         // A sound that brings an amplifier: it is there with that sound, and goes with it
         Chain c;

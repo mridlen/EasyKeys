@@ -20,8 +20,20 @@ void AudioInput::setUp (Kind kind)
         return nullptr;
     };
     if (kind == Kind::other) return;
-    in.param ("comp").set (kind == Kind::voice ? 0.4f : 0.25f);
-    if (kind == Kind::voice) in.param ("lowCut").set (0.55f); // about 100 Hz, below any voice
+    if (kind == Kind::guitar || kind == Kind::bass)
+    {
+        // Something to play through at once: a board of pedals into an amplifier
+        while (chain.numEffects() > 0) chain.removeEffect (0);
+        const auto isBass = kind == Kind::bass;
+        auto& board = *chain.addEffect ("pedalboard", 0);
+        for (const auto& p : board.factoryPresets()) if (p.name == (isBass ? "Bass, Everyday" : "First Board")) board.applyPreset (p);
+        auto& amp = *chain.addEffect ("amp", 1);
+        for (const auto& p : amp.factoryPresets()) if (p.name == (isBass ? "Clean Bass" : "Chiming Combo")) amp.applyPreset (p);
+        chain.addEffect ("limiter", 2);
+        return;
+    }
+    in.param ("comp").set (0.4f);
+    in.param ("lowCut").set (0.55f); // about 100 Hz, below any voice
     if (auto* r = effect ("reverb"))
     {
         r->param ("mix").set (0.18f);
@@ -40,7 +52,7 @@ void AudioInput::prepareToPlay (double sampleRate, int maxBlock)
     }
 }
 
-bool AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& feed, bool isLive, const VoiceFeed& songClock)
+bool AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& feed, bool isLive, const VoiceFeed& songClock, juce::MidiBuffer& controllers)
 {
     VoiceFeed clockFeed; // only the clock: an input's own effects don't listen to the others
     clockFeed.tempo = songClock.tempo;
@@ -63,7 +75,7 @@ bool AudioInput::renderAdding (juce::AudioBuffer<float>& out, const AudioFeed& f
     const auto n = out.getNumSamples();
     juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), 2, n);
     chain.input().listenTo (feed);
-    chain.render (view, none, clockFeed, buffer.getWritePointer (2));
+    chain.render (view, controllers, clockFeed, buffer.getWritePointer (2));
     left.applyGain (view.getWritePointer (0), n);
     right.applyGain (view.getWritePointer (1), n);
 

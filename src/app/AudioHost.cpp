@@ -249,13 +249,47 @@ void AudioHost::receive (const juce::MidiMessage& m, int keyboard)
     collector.addMessageToQueue (keyboards::wrap (m, keyboard)); // one message, so that nothing comes between its parts
 }
 
+void AudioHost::playDemo (std::shared_ptr<const juce::AudioBuffer<float>> d)
+{
+    demoPlays = d != nullptr && isPrepared;
+    demos.give (std::move (d));
+}
+
+void AudioHost::addDemo (juce::AudioBuffer<float>& to) noexcept
+{
+    const auto step = 1.0f / (0.008f * (float) rateHz);
+    for (int i = 0; i < to.getNumSamples(); ++i)
+    {
+        if (demos.hasNew()) // what still plays fades out first
+        {
+            demoGain -= step;
+            if (const auto* d = demos.current(); d == nullptr || demoAt >= d->getNumSamples() || demoGain <= 0.0f)
+            {
+                demos.take();
+                demoAt = 0;
+                demoGain = 1.0f;
+                demoPlays.store (demos.current() != nullptr, std::memory_order_relaxed);
+            }
+        }
+        const auto* d = demos.current();
+        if (d == nullptr) return;
+        if (demoAt >= d->getNumSamples()) { demoPlays.store (demos.hasNew(), std::memory_order_relaxed); return; }
+        for (int ch = 0; ch < 2; ++ch) to.addSample (ch, i, demoGain * d->getSample (juce::jmin (ch, d->getNumChannels() - 1), demoAt));
+        ++demoAt;
+    }
+}
+
 void AudioHost::noteMoved (const juce::MidiMessage& m)
 {
     auto value = 0.0f;
-    const auto code = Param::codeOf (m, value);
+    auto code = Param::codeOf (m, value);
+    if (code < 0) code = Param::pressOf (m, value);
     if (code < 0) return;
+    const auto now = juce::Time::getMillisecondCounterHiRes();
     const juce::ScopedLock l (movedLock);
-    if (moved.size() < 4096) moved.push_back ({ code, value, juce::Time::getMillisecondCounterHiRes() }); // more only if nobody has looked for a long time
+    if (moved.size() >= 4096) return; // only if nobody has looked for a long time
+    moved.push_back ({ code, value, now });
+    if (Param::isProgram (code)) moved.push_back ({ code, 0.0f, now }); // pressed and let go: the next one is another press
 }
 
 std::vector<AudioHost::Moved> AudioHost::takeMoved()
@@ -332,6 +366,7 @@ void AudioHost::prepare (double sr, int maxBlock, double outputLatencyMs)
     recorder.prepare (sr);
     song.prepare (sr, block);
     rateHz = sr;
+    rateForDemos = rateHz;
     outputMs = outputLatencyMs;
     halfBlockMs = 500.0 * maxBlock / sr;
     if (! isPlugin())
@@ -366,11 +401,15 @@ void AudioHost::receiveFromDaw (const juce::MidiBuffer& fromDaw, int numSamples)
             continue; // the DAW's tempo is for later
         midiCount.fetch_add (1, std::memory_order_relaxed);
         auto value = 0.0f;
-        if (const auto code = Param::codeOf (m, value); code >= 0)
+        auto code = Param::codeOf (m, value);
+        if (code < 0) code = Param::pressOf (m, value);
+        const auto tell = [this, code] (float v)
         {
             const auto scope = movedFromDaw.write (1); // dropped if nobody has looked for a long time
-            if (scope.blockSize1 > 0) movedRing[(size_t) scope.startIndex1] = { code, value, juce::Time::getMillisecondCounterHiRes() };
-        }
+            if (scope.blockSize1 > 0) movedRing[(size_t) scope.startIndex1] = { code, v, juce::Time::getMillisecondCounterHiRes() };
+        };
+        if (code >= 0) tell (value);
+        if (code >= 0 && Param::isProgram (code)) tell (0.0f); // pressed and let go: the next one is another press
         if (m.isControllerOfType (64) && pedalIsSwitch.load (std::memory_order_relaxed)) continue;
         midi.addEvent (m, juce::jlimit (0, juce::jmax (0, numSamples - 1), e.samplePosition));
     }
@@ -449,6 +488,8 @@ void AudioHost::process (const float* const* in, int numIn, float* const* out, i
             slice.addEvents (midi, done, n, -done);
             song.render (part, slice, feed, &clicked);
         }
+
+        addDemo (clicked);
 
         auto* l = part.getWritePointer (0);
         auto* r = part.getWritePointer (1);

@@ -2235,7 +2235,7 @@ EK_TEST ("songs and layouts")
             auto& c = s.current();
             switch (r.nextInt (4))
             {
-                case 0: s.addInput ((AudioInput::Kind) r.nextInt (3)); break;
+                case 0: s.addInput ((AudioInput::Kind) r.nextInt (4)); break;
                 case 1: if (! s.inputs().empty()) s.removeInput (*s.inputs()[(size_t) r.nextInt ((int) s.inputs().size())]); break;
                 case 2: s.inputsLive = ! s.inputsLive; s.keysLevel.set (r.nextFloat()); c.level.set (r.nextFloat()); s.takeKeysPeak(); break;
                 default:

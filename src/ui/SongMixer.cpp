@@ -131,7 +131,8 @@ SongMixer::SongMixer (Song& s) : song (s)
     {
         juce::PopupMenu m;
         m.addItem (1, "Voice");
-        m.addItem (2, "Guitar or bass");
+        m.addItem (2, "Guitar, with pedals and an amplifier");
+        m.addItem (4, "Bass, with pedals and an amplifier");
         m.addItem (3, "Something else, without effects");
         juce::Component::SafePointer<SongMixer> self (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [self] (int r)
