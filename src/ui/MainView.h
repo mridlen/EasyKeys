@@ -70,7 +70,7 @@ public:
     Layout* addLayout (bool copyCurrent);
     Part& selectedPart() const { return *part; }
     void setAudioProblem (juce::String p) { topBar.setProblem (std::move (p)); }
-    void saveSession();
+    void saveSession (bool withSong = true); // without, all but the song, which hasn't changed
     void reloadSession(); // from the settings, which have been replaced: for a DAW opening a project
     LearnView& learning() { return learnView; }
 
@@ -116,6 +116,8 @@ public:
 
 private:
     void timerCallback() override; // for saving
+    juce::uint64 savedEdits = 0;
+    int timesSkipped = 0;
     struct Follower final : juce::Timer // for what is done on the keyboard
     {
         explicit Follower (std::function<void()> f, int hz = 30) : call (std::move (f)) { startTimerHz (hz); }

@@ -357,6 +357,12 @@ void PluginWorker::makeSound()
             for (int ch = 0; ch < 2 && hasInput; ++ch) buffer.copyFrom (ch, 0, shared.audio[ch], n);
             if (const auto r = shared.resets.load (std::memory_order_relaxed); r != resets) { resets = r; plugin->reset(); }
 
+            // The song's time. Without a song it goes on from where it was.
+            const auto bpm = std::isfinite (shared.tempo) && shared.tempo > 0.0 ? shared.tempo : 120.0;
+            tempo = bpm;
+            beatsInBar = juce::jlimit (1, 32, shared.beatsInBar);
+            if (std::isfinite (shared.beat) && shared.beat >= 0.0) beat = shared.beat;
+
             // In pieces no longer than it was told to expect
             for (int from = 0; from < n; from += block)
             {
@@ -370,6 +376,7 @@ void PluginWorker::makeSound()
                     else                       plugin->processBlock (part, n > block ? notes : midi);
                 }
                 played += m;
+                beat = beat.load() + m / rate * bpm / 60.0;
             }
             for (int ch = 0; ch < 2; ++ch)
                 if (outs > 0) juce::FloatVectorOperations::copy (shared.audio[ch], buffer.getReadPointer (juce::jmin (ch, outs - 1)), n);
@@ -403,9 +410,12 @@ juce::Optional<juce::AudioPlayHead::PositionInfo> PluginWorker::getPosition() co
     const auto seconds = (double) samples / rate;
     p.setTimeInSamples (samples);
     p.setTimeInSeconds (seconds);
-    p.setBpm (120.0);
-    p.setPpqPosition (seconds * 2.0);
-    p.setTimeSignature (TimeSignature { 4, 4 });
+    const auto bar = beatsInBar.load();
+    const auto now = beat.load();
+    p.setBpm (tempo.load());
+    p.setPpqPosition (now);
+    p.setPpqPositionOfLastBarStart (std::floor (now / bar) * bar);
+    p.setTimeSignature (TimeSignature { bar, 4 });
     p.setIsPlaying (true);
     return p;
 }

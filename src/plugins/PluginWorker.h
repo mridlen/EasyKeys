@@ -72,6 +72,8 @@ private:
     juce::MidiBuffer midi;
     juce::uint32 resets = 0;
     std::atomic<juce::int64> played { 0 };
+    std::atomic<double> tempo { 120.0 }, beat { 0.0 }; // where the piece that is being made begins
+    std::atomic<int> beatsInBar { 4 };
     std::thread sound;
 };
 

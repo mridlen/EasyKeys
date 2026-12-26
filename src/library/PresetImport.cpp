@@ -1293,7 +1293,7 @@ Module::Settings virusSettings (Bytes a, Bytes ti = nullptr)
     const auto bend1 = atPitch (about64 (a[74])), bend2 = atPitch (about64 (a[75]));
     if (a[74] == a[75]) routes.add (R::lfo1, R::toPitch, bend1);
     else { routes.add (R::lfo1, R::toPitch1, bend1); routes.add (R::lfo1, R::toPitch2, bend2); }
-    const auto isTable2 = osc2.model == wavetable;
+    const auto isTable2 = osc2.model == (float) wavetable;
     routes.add (R::lfo1, R::toShape1, 0.5f * about64 (a[76]));
     routes.add (R::lfo1, R::toShape2, 0.5f * about64 (a[76]));
     routes.add (R::lfo1, R::toResonance, about64 (a[77]));

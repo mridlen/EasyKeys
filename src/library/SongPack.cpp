@@ -77,7 +77,7 @@ juce::Result SongPack::write (const juce::File& to, const std::vector<std::pair<
         }
         const auto entry = "songs/" + juce::String ((int) i) + ".song";
         auto text = std::make_unique<juce::MemoryInputStream> (juce::MemoryBlock (song.toString().toRawUTF8(), song.toString().getNumBytesAsUTF8()), true);
-        zip.addEntry (text.release(), 9, entry, juce::Time::getCurrentTime());
+        zip.addEntry (std::move (text), 9, entry, juce::Time::getCurrentTime());
         auto* e = contents.createNewChildElement ("Song");
         e->setAttribute ("name", list[i].first);
         e->setAttribute ("entry", entry);
@@ -89,7 +89,7 @@ juce::Result SongPack::write (const juce::File& to, const std::vector<std::pair<
     if (setList != nullptr) contents.addChildElement (setList->toXml().release());
 
     const auto text = contents.toString();
-    zip.addEntry (new juce::MemoryInputStream (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()), true), 9, contentsName, juce::Time::getCurrentTime());
+    zip.addEntry (std::make_unique<juce::MemoryInputStream> (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()), true), 9, contentsName, juce::Time::getCurrentTime());
 
     juce::TemporaryFile temp (to); // only replaces what is there once it is whole
     {

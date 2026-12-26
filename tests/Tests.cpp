@@ -239,7 +239,7 @@ int main (int argc, char** argv)
         const auto peak = play (*plugin, 1.5, 60);
         check (peak > 0.01f && peak <= 1.0f, "it plays a note: " + juce::String (peak));
 
-        if (std::unique_ptr<juce::AudioProcessorEditor> editor (plugin->createEditorIfNeeded()); editor != nullptr)
+        if (std::unique_ptr<juce::AudioProcessorEditor> editor (plugin->createEditorAndMakeActive()); editor != nullptr)
         {
             check (editor->getWidth() >= 800 && editor->getHeight() >= 500, "its screen opens");
             editor->setSize (1000, 625);
@@ -262,6 +262,15 @@ int main (int argc, char** argv)
         juce::MemoryBlock reopened;
         again->getStateInformation (reopened);
         check (reopened == state, "and opens from it as it was");
+        if (auto other = make()) // some DAWs do both on a thread of their own, before the screen has had its turn
+        {
+            juce::MemoryBlock atOnce;
+            std::atomic<bool> isDone { false };
+            std::thread daw ([&] { other->setStateInformation (state.getData(), (int) state.getSize()); other->getStateInformation (atOnce); isDone = true; });
+            for (int i = 0; i < 1000 && ! isDone; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
+            daw.join();
+            check (atOnce == state, "and says so at once when asked");
+        }
         again->prepareToPlay (44100.0, 256);
         const auto replayed = play (*again, 1.5, 64, 256);
         check (replayed > 0.01f && replayed <= 1.0f, "and plays again: " + juce::String (replayed));

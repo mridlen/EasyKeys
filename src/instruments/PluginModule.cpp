@@ -264,7 +264,7 @@ void PluginModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
 {
     const juce::ScopedTryLock l (using_);
     const auto isEffect = ! info.isInstrument; // which lets the sound through while the plugin can't have it
-    if (l.isLocked() && link != nullptr) link->render (buffer, midi, isEffect);
+    if (l.isLocked() && link != nullptr) link->render (buffer, midi, isEffect, { clock.tempo.load (std::memory_order_relaxed), clock.beat.load (std::memory_order_relaxed), clock.beatsInBar.load (std::memory_order_relaxed) });
     else if (! isEffect) buffer.clear();
 }
 

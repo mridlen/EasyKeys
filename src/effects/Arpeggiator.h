@@ -91,6 +91,7 @@ private:
     std::array<Key, maxKeys> keys {};
     int numKeys = 0;
     bool wasOn = false, pedalDown = false;
+    int pedalChannel = 1;
     std::array<bool, 128> sounding {};
     int numSounding = 0;
     int offIn = -1; // samples from the start of the block until the notes end; -1 for no end set

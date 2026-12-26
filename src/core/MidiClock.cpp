@@ -31,8 +31,11 @@ void MidiClock::reopen()
     for (const auto& d : juce::MidiOutput::getAvailableDevices())
         if (wanted.contains (d.name))
             if (auto o = juce::MidiOutput::openDevice (d.identifier)) now.push_back (std::move (o));
-    const std::scoped_lock l (outputsLock);
-    outputs.swap (now); // the old ones close outside the lock, below
+    {
+        const std::scoped_lock l (outputsLock);
+        outputs.swap (now);
+    }
+    notify(); // it sleeps while there is nowhere to send to. The old ones close here, outside the lock.
 }
 
 void MidiClock::heard (double beat, double tempo, bool trackPlays, double whenHeard) noexcept
@@ -45,8 +48,11 @@ void MidiClock::heard (double beat, double tempo, bool trackPlays, double whenHe
 
 void MidiClock::sendInstead (std::function<void (const juce::MidiMessage&)> f)
 {
-    const std::scoped_lock l (outputsLock);
-    instead = std::move (f);
+    {
+        const std::scoped_lock l (outputsLock);
+        instead = std::move (f);
+    }
+    notify();
 }
 
 void MidiClock::send (const juce::MidiMessage& m)
@@ -72,7 +78,7 @@ void MidiClock::run()
         {
             nextTick = -1.0;
             wasPlaying = false;
-            wait (20);
+            wait (hasOutputs ? 20 : -1); // no song plays yet, or nobody listens
             continue;
         }
 
@@ -136,12 +142,10 @@ bool MidiClock::received (const juce::MidiMessage& m, double now)
         lastTick = now;
         return true;
     }
-    if (m.isMidiStart())
-    {
-        if (follows.load (std::memory_order_relaxed)) ++startCount;
-        return true;
-    }
-    return m.isMidiStop() || m.isMidiContinue() || m.isSongPositionPointer();
+    if (m.isSongPositionPointer()) return true;
+    if (! follows.load (std::memory_order_relaxed)) return false; // a keyboard's own transport buttons, for the backing track
+    if (m.isMidiStart()) ++startCount;
+    return m.isMidiStart() || m.isMidiStop() || m.isMidiContinue();
 }
 
 double MidiClock::followedTempo() const

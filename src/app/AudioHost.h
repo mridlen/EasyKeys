@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <map>
 #include <optional>
 #include "../core/Song.h"
 #include "../core/Urgency.h"
@@ -86,6 +87,8 @@ public:
 
     /** A message from the keyboard of that name, as a MIDI input gives it. */
     void heardFrom (const juce::String& keyboard, const juce::MidiMessage&);
+    /** Lets go of the keys, pedal and wheels that this keyboard left down, as it was unplugged and can't any more. */
+    void letGo (const juce::String& keyboard);
     /** The keyboard a key was last pressed on, and how many keys have been, to tell a new one. */
     std::pair<juce::String, int> lastPlayed() const;
     bool hasQueued(); // MIDI that the next block will hear: for the tests
@@ -133,6 +136,11 @@ private:
     std::array<juce::String, keyboards::count> numbers;
     juce::String playedOn;
     int keysPlayed = 0;
+    juce::Array<juce::MidiDeviceInfo> opened; // message thread
+    /** What is down on a keyboard, for when it is unplugged. The keys have the keyboard's number and one. */
+    struct Held { std::array<std::array<juce::int8, 128>, 16> keys {}; std::array<bool, 16> pedal {}, wheel {}, bent {}; };
+    juce::CriticalSection heldLock;
+    std::map<juce::String, Held> held;
     juce::MidiBuffer spread; // with markers for the keyboards
     DawPosition daw;
     juce::CriticalSection movedLock;

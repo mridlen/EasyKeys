@@ -1761,7 +1761,7 @@ EK_TEST ("exporting songs")
         juce::ZipFile::Builder z;
         const auto add = [&] (const juce::String& path, const juce::String& text)
         {
-            z.addEntry (new juce::MemoryInputStream (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()), true), 0, path, juce::Time::getCurrentTime());
+            z.addEntry (std::make_unique<juce::MemoryInputStream> (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()), true), 0, path, juce::Time::getCurrentTime());
         };
         add ("EasyKeys pack.xml", "<EasyKeysPack version=\"1\"><Recording file=\"../../evil.flac\"/><Track name=\"../../evil.wav\" entry=\"t\"/>"
                                   "<Song name=\"../Evil\" entry=\"s\"/></EasyKeysPack>");

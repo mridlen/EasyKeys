@@ -241,7 +241,7 @@ bool PluginLink::answer (double seconds) noexcept
     return true;
 }
 
-void PluginLink::render (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, bool keepsInput) noexcept
+void PluginLink::render (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, bool keepsInput, SongTime song) noexcept
 {
     const auto total = buffer.getNumSamples();
     if (current.load() != State::running)
@@ -285,6 +285,9 @@ void PluginLink::render (juce::AudioBuffer<float>& buffer, const juce::MidiBuffe
 
         shared->midiBytes = (int) (to - shared->midi);
         shared->frames = n;
+        shared->tempo = song.tempo;
+        shared->beat = song.beat < 0.0 ? -1.0 : song.beat + from / rate.load() * song.tempo / 60.0;
+        shared->beatsInBar = song.beatsInBar;
         shared->resets.store (resets.load(), std::memory_order_relaxed);
         juce::FloatVectorOperations::copy (shared->audio[0], l, n);
         juce::FloatVectorOperations::copy (shared->audio[1], r, n);

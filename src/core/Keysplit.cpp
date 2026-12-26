@@ -87,8 +87,8 @@ void Part::prepareToPlay (double sampleRate, int maxBlock)
     caughtUp.ensureSize (4096);
     asleep = wasHeard = pedalDown = false;
     quietFor = 0;
-    movedControls.fill ({});
-    movedBend = {};
+    forgetGiven();
+    behind = 0;
     for (auto* s : { &left, &right })
     {
         s->reset (sampleRate, 0.02);
@@ -104,8 +104,8 @@ void Part::route (const juce::MidiBuffer& in)
     {
         forgetKeys();
         asleep = pedalDown = false;
-        movedControls.fill ({});
-        movedBend = {};
+        forgetGiven();
+        behind = 0;
         routed.addEvent (juce::MidiMessage::allSoundOff (1), 0);
         routed.addEvent (juce::MidiMessage::pitchWheel (1, 8192), 0);
         routed.addEvent (juce::MidiMessage::controllerEvent (1, 1, 0), 0);
@@ -178,50 +178,67 @@ void Part::route (const juce::MidiBuffer& in)
     }
 }
 
-/** Looks for a reason to wake up among what has been routed here. If there is none, keeps track of
-    the wheels and pedals for later. */
-bool Part::staysAsleep (juce::uint64 stamp, const VoiceFeed& voices)
+void Part::forgetGiven() noexcept
+{
+    given.fill ({});
+    givenBend = {};
+}
+
+bool Part::isNews (const juce::MidiMessage& m) noexcept
+{
+    const auto isIt = [&m] (Moved& last, int value)
+    {
+        const auto channel = (juce::int8) m.getChannel();
+        if (last.channel == channel && last.value == value) return false;
+        last = { channel, value };
+        return true;
+    };
+    if (m.isPitchWheel()) return isIt (givenBend, m.getPitchWheelValue());
+    if (! m.isController()) return false;
+    const auto c = m.getControllerNumber();
+    if (c >= 120) forgetGiven(); // it may put everything back
+    return isPosition (c) && isIt (given[(size_t) c], m.getControllerValue());
+}
+
+/** Looks for a reason to wake up among what has been routed here. If there is none, the sound is told where the wheels and
+    pedals are, and plays on unheard until it has glided there: a little in each block, so that there is nothing left to do
+    in the one with the first note. */
+bool Part::staysAsleep (juce::uint64 stamp, const VoiceFeed& voices, int n)
 {
     auto wakes = chain.wantsToPlay (voices) || stamp != seen || ! chain.isSettled();
-    for (const auto e : routed) wakes = wakes || e.getMessage().isNoteOn();
+    for (const auto e : routed)
+    {
+        const auto m = e.getMessage();
+        wakes = wakes || m.isNoteOn() || (m.isController() && m.getControllerNumber() < 120 && ! isPosition (m.getControllerNumber()));
+    }
+    caughtUp.clear();
     if (! wakes)
     {
         for (const auto e : routed)
-        {
-            const auto m = e.getMessage();
-            if (m.isController() && m.getControllerNumber() < 120) // those above are commands, not positions
-                movedControls[(size_t) m.getControllerNumber()] = { (juce::int8) m.getChannel(), m.getControllerValue() };
-            else if (m.isPitchWheel())
-                movedBend = { (juce::int8) m.getChannel(), m.getPitchWheelValue() };
-        }
+            if (const auto m = e.getMessage(); isNews (m)) caughtUp.addEvent (m, 0);
+        if (! caughtUp.isEmpty()) behind = (int) (getSampleRate() * 0.05); // longer than any of them glides
+        catchUp (juce::jmin (n, behind));
         return true;
     }
-
-    caughtUp.clear();
-    for (int c = 0; c < (int) movedControls.size(); ++c)
-        if (auto& m = movedControls[(size_t) c]; m.channel > 0)
-        {
-            caughtUp.addEvent (juce::MidiMessage::controllerEvent (m.channel, c, m.value), 0);
-            m = {};
-        }
-    if (movedBend.channel > 0) caughtUp.addEvent (juce::MidiMessage::pitchWheel (movedBend.channel, movedBend.value), 0);
-    movedBend = {};
-    if (! caughtUp.isEmpty())
-    {
-        // Wheels glide to where they were put. That must be over before the note begins, so the
-        // sound first runs for a moment without being heard.
-        juce::AudioBuffer<float> unheard (buffer.getArrayOfWritePointers(), 2, juce::jmin (64, buffer.getNumSamples()));
-        chain.player().isUnheard = true;
-        for (int done = 0; done < (int) (getSampleRate() * 0.05); done += unheard.getNumSamples())
-        {
-            chain.render (unheard, caughtUp);
-            caughtUp.clear();
-        }
-        chain.player().isUnheard = false;
-    }
+    catchUp (behind); // only if the wheels have moved in the last moment
     asleep = false;
     quietFor = 0;
     return false;
+}
+
+void Part::catchUp (int samples)
+{
+    chain.isUnheard = true;
+    while (samples > 0)
+    {
+        const auto n = juce::jmin (samples, buffer.getNumSamples());
+        juce::AudioBuffer<float> unheard (buffer.getArrayOfWritePointers(), 2, n);
+        chain.render (unheard, caughtUp);
+        caughtUp.clear();
+        samples -= n;
+        behind -= n;
+    }
+    chain.isUnheard = false;
 }
 
 void Part::rest()
@@ -262,12 +279,15 @@ bool Part::make (int n, const juce::MidiBuffer& midi, const VoiceFeed& voices, b
         fromRanges.clear();
     }
     const auto stamp = chain.stamp(); // before making any sound, so that a change during that isn't missed
-    if (asleep && staysAsleep (stamp, voices))
+    if (std::exchange (givenStamp, stamp) != stamp) forgetGiven(); // there may be another instrument, which was told nothing
+    if (asleep && staysAsleep (stamp, voices, n))
     {
         for (auto* s : { &left, &right }) s->setCurrentAndTargetValue (s->getTargetValue());
         made = 0.0f;
         return true;
     }
+
+    for (const auto e : routed) isNews (e.getMessage()); // told now, as it is awake
 
     juce::AudioBuffer<float> view (buffer.getArrayOfWritePointers(), 2, n);
     chain.render (view, routed, voices); // a muted part keeps playing, so unmuting joins in mid-note
@@ -314,8 +334,9 @@ void Part::loadExtra (const juce::XmlElement& xml)
     if (auto* c = xml.getChildByName ("Chain"))
     {
         chain.forgetLearned(); // also by instruments that aren't in use
-        if (c->getChildByAttribute ("id", "plugin") == nullptr) chain.plugin().unload();
-        chain.player().clear(); // or a kit from before would still be there when the sample player is chosen
+        if (c->getChildByAttribute ("id", "plugin") == nullptr)
+            if (auto* p = chain.pluginIfMade()) p->unload();
+        if (auto* p = chain.playerIfMade()) p->clear(); // or a kit from before would still be there when the sample player is chosen
         chain.loadState (*c);
     }
     link = xml.getStringAttribute ("link");
@@ -570,19 +591,26 @@ bool Keysplit::divide (Part& old, int pieces)
     if (to - from + 1 < pieces) { from = lo; to = hi; }
     const auto firstOf = [&] (int i) { return i == 0 ? lo : i == pieces ? hi + 1 : from + i * (to - from + 1) / pieces; };
 
+    std::vector<Part*> made; // all of them first, as there may not be room for each
+    for (int i = 1; i < pieces; ++i)
+    {
+        if (auto* p = addPart()) { p->setRange (firstOf (i), firstOf (i + 1) - 1); made.push_back (p); continue; }
+        for (auto* p : made) removePart (*p);
+        return false;
+    }
+
     const auto state = old.saveState();
     auto place = std::find (playing.begin(), playing.end(), &old) - playing.begin();
     for (int i = 1; i < pieces; ++i)
     {
-        auto* p = addPart();
-        if (p == nullptr) return false;
+        auto* p = made[(size_t) i - 1];
         const auto colour = p->colour; // its own, not a copy of the other's
         p->loadState (*state);
         p->chain.sequencer()->empty(); // or each piece would play the pattern
         p->colour = colour;
         p->setRange (firstOf (i), firstOf (i + 1) - 1);
-        std::rotate (playing.begin() + ++place, playing.end() - 1, playing.end()); // next to the one before it
     }
+    std::rotate (playing.begin() + place + 1, playing.end() - (pieces - 1), playing.end()); // next to the one it came from, in order
     old.setRange (lo, firstOf (1) - 1);
     relink();
     return true;
@@ -669,7 +697,7 @@ bool Keysplit::isKeyHeld() const
     return false;
 }
 
-void Keysplit::endLoops() { for (auto* p : playing) p->chain.player().endLoops(); }
+void Keysplit::endLoops() { for (auto* p : playing) if (auto* player = p->chain.playerIfMade()) player->endLoops(); }
 
 void Keysplit::settle()
 {

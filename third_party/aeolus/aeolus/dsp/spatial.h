@@ -77,6 +77,7 @@ public:
     void setListenerPosition(float x, float y) noexcept { _listenerPosition = {x, y}; }
 
     void recalculate();
+    void makeRoom() { _delayLine.reserve(2048); } // EasyKeys: for 15 m
 
     size_t getPostFxSamplesCount() const { return _delayLine.size(); }
 

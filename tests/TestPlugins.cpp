@@ -109,6 +109,26 @@ EK_TEST ("plugins")
     check (run (0.0001, { on (69) }, 5000) > 0.4f && std::abs (hertz() - 440.0) < 20.0, "in blocks longer than it can take at once");
     run (0.1, { off (69) });
 
+    {
+        // The song's time
+        VoiceFeed song; song.tempo = 93.0; song.beatsInBar = 3;
+        auto beat = 30.0, worst = 0.0;
+        auto bpm = 0.0f;
+        for (int i = 0; i < 40; ++i)
+        {
+            juce::MidiBuffer midi;
+            if (i == 0) midi.addEvent (on (TestPlugin::tellsTime), 0);
+            if (i == 39) midi.addEvent (off (TestPlugin::tellsTime), 0);
+            song.beat = beat;
+            b.setSize (2, 256); c.render (b, midi, song);
+            if (i > 5) { bpm = b.getSample (0, 0); worst = juce::jmax (worst, std::abs (b.getSample (1, 0) * 100.0 - beat)); }
+            beat += 256.0 / 48000.0 * 93.0 / 60.0;
+        }
+        check (std::abs (bpm - 3.093f) < 1.0e-4f, "it hears the song's tempo and bars: " + juce::String (bpm, 4));
+        check (worst < 0.001, "and where it is: off by " + juce::String (worst, 5) + " beats");
+        run (0.1);
+    }
+
     // Its controls
     auto* level = m.extraParams()[0]; auto* high = m.extraParams()[1];
     check (level->spec.name == "Level" && level->get() == 0.5f && high->spec.kind == Param::Kind::toggle, "it has controls");

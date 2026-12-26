@@ -199,7 +199,7 @@ namespace madeUp
     static juce::MemoryBlock zip (const std::vector<std::pair<juce::String, juce::MemoryBlock>>& files)
     {
         juce::ZipFile::Builder builder;
-        for (const auto& [name, data] : files) builder.addEntry (new juce::MemoryInputStream (data, true), 5, name, {});
+        for (const auto& [name, data] : files) builder.addEntry (std::make_unique<juce::MemoryInputStream> (data, true), 5, name, {});
         juce::MemoryOutputStream out;
         builder.writeToStream (out, nullptr);
         return out.getMemoryBlock();

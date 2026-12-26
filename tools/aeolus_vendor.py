@@ -93,6 +93,16 @@ sub('aeolus/voice.cpp',
  ('    , _delayLine{SAMPLE_RATE}\n', '    , _delayLine{4096} // EasyKeys: enough for any pipe above 5.4 Hz\n'),
  ('    _delay = (int) jmin((float)_delayLine.size(), 0.5f * dt * SAMPLE_RATE_F);', '    _delay = (int) jmin((float)_delayLine.size() - 1.0f, 0.5f * dt * SAMPLE_RATE_F);'))
 
+# Each pipe's place has a delay of its own length, set when it speaks: room for it is made beforehand
+sub('aeolus/dsp/delay.h',
+ ('    void resize(size_t size);\n', '    void resize(size_t size);\n    void reserve(size_t size) { _buffer.reserve(size); } // EasyKeys\n'))
+sub('aeolus/dsp/spatial.h',
+ ('    void recalculate();\n', '    void recalculate();\n    void makeRoom() { _delayLine.reserve(2048); } // EasyKeys: for 15 m\n'))
+sub('aeolus/voice.h',
+ ('    void reset();\n', '    void reset();\n    void makeRoom() { _spatialSource.makeRoom(); } // EasyKeys\n'))
+sub('aeolus/voice.cpp',
+ ('    for (auto& voice : _voices)\n        _idleVoices.append(&voice);\n', '    for (auto& voice : _voices)\n    {\n        voice.makeRoom(); // EasyKeys: here, not when it speaks. A copy of a voice would lose it.\n        _idleVoices.append(&voice);\n    }\n'))
+
 # The same for the chiff's resonator, which holds one period of the pipe (2,700 samples for 16 Hz)
 sub('aeolus/dsp/chiff.cpp',
  ('    , _pipeResonator{SAMPLE_RATE}\n', '    , _pipeResonator{4096} // EasyKeys: a period of any pipe above 10.8 Hz\n'),

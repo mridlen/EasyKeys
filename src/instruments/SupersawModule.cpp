@@ -1,5 +1,4 @@
 #include "SupersawModule.h"
-#include <complex>
 #include <numeric>
 
 namespace ek
@@ -77,42 +76,10 @@ SupersawModule::SupersawModule() : Module ({ "supersaw", "Supersaw", "Detuned sa
     glide = &add (std::move (s));
     touch = &add (Param::percent ("touch", "Touch", 0.3f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
-
-    // Keeps the lower half of what there is at double rate
-    for (int i = 0; i < taps; ++i)
-    {
-        const auto x = (float) (i - taps / 2), pi = juce::MathConstants<float>::pi;
-        const auto sinc = x == 0.0f ? 0.5f : std::sin (0.5f * pi * x) / (pi * x);
-        const auto w = 2.0f * pi * (float) (i + 1) / (float) (taps + 1);
-        kernel[(size_t) i] = sinc * (0.42f - 0.5f * std::cos (w) + 0.08f * std::cos (2.0f * w));
-    }
-    const auto sum = std::accumulate (kernel.begin(), kernel.end(), 0.0f);
-    for (auto& k : kernel) k /= sum;
 }
 
 std::vector<Page> SupersawModule::panel()
 {
-    Graph filter;
-    filter.type = Graph::Type::curve;
-    filter.curve = [this] (float x)
-    {
-        const auto hz = 20.0f * std::pow (900.0f, x);
-        const std::complex<float> s (0.0f, hz / cutoff->natural());
-        const auto k = 2.0f - 1.95f * resonance->get();
-        const auto low = [&] (float kk) { return 1.0f / (s * s + kk * s + 1.0f); };
-        std::complex<float> h;
-        switch (filterType->choiceIndex())
-        {
-            case 0:  h = low (1.4f) * low (k); break;
-            case 1:  h = low (k); break;
-            case 2:  h = k * s * low (k); break;
-            default: h = s * s * low (k); break;
-        }
-        return juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (std::abs (h), -60.0f) + 36.0f) / 60.0f);
-    };
-    filter.dragX = "cutoff";
-    filter.dragY = "resonance";
-    filter.watched = { "cutoff", "resonance", "filterType" };
     const auto envelopeGraph = [] (const juce::String& id)
     {
         Graph g;
@@ -131,7 +98,7 @@ std::vector<Page> SupersawModule::panel()
                                 { { "detune", "Detune" }, { "mix", "Sides" }, { "width", "Width" }, { "lowCut", "Thin out" } } } },
               { "Oscillator 2", 1.0f, { { { "wave2", "" } }, { { "octave2", "" } }, { { "tune2", "Tune" }, { "level2", "Level" } } } },
               { "Sub and noise", 0.6f, { {}, {}, { { "sub", "Sub" }, { "noise", "Noise" } } } } },
-            { { "Filter", 1.1f, { { { "filterType", "" } }, { { "cutoff", "Cutoff" }, { "resonance", "Resonance" }, { "envelope", "Envelope" }, { "track", "Key track" } } }, filter },
+            { { "Filter", 1.1f, { { { "filterType", "" } }, { { "cutoff", "Cutoff" }, { "resonance", "Resonance" }, { "envelope", "Envelope" }, { "track", "Key track" } } } },
               { "Filter envelope", 1.0f, { knobs ("filter") }, envelopeGraph ("filter") },
               { "Loudness envelope", 1.0f, { knobs ("loud") }, envelopeGraph ("loud") } } } },
         { "Movement", {
@@ -496,11 +463,7 @@ void SupersawModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         at = (at + 2) & 63;
         for (size_t ch = 0; ch < 2; ++ch)
         {
-            auto& h = history[ch];
-            h[(size_t) ((at - 1) & 63)] = sums[ch][0];
-            h[(size_t) at] = sums[ch][1];
-            float sum = 0.0f;
-            for (int tap = 0; tap < taps; ++tap) sum += kernel[(size_t) tap] * h[(size_t) ((at - tap) & 63)];
+            const auto sum = HalfBand::next (history[ch], at, sums[ch][0], sums[ch][1]);
             dc[ch] += (sum - dc[ch]) * blockDc;
             out[ch][i] = (sum - dc[ch]) * loud;
         }

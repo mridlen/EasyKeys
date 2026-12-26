@@ -41,6 +41,85 @@
 namespace ek
 {
 
+namespace
+{
+struct Kind
+{
+    juce::String id;
+    std::unique_ptr<Module> (*make)();
+};
+
+template <typename T> std::unique_ptr<Module> make() { return std::make_unique<T>(); }
+
+/** Every instrument there is, in the order that the names below count on. */
+const std::vector<Kind>& kinds()
+{
+    static const auto all = []
+    {
+        std::vector<Kind> v {
+            { "obxf", make<ObxfModule> },
+            { "sampler", make<SamplerModule> },
+            { "fm", make<FmModule> },
+            { "vocoder", make<VocoderModule> },
+            { "organ", make<OrganModule> },
+            { "ladder", make<LadderModule> },
+            { "clav", make<ClavModule> },
+            { "wave", make<WaveModule> },
+            { "player", make<PlayerModule> },
+            { "plugin", make<PluginModule> },
+            { "supersaw", make<SupersawModule> },
+            { "bassline", make<BassLineModule> },
+            { "mono", make<MonoSynthModule> },
+            { "poly", make<VintagePolyModule> },
+            { "fmmatrix", make<FmMatrixModule> },
+            { "grand", make<GrandPolyModule> },
+            { "morph", make<MorphLeadModule> },
+            { "hyper", make<HyperSynthModule> },
+            { "patch", make<PatchSynthModule> },
+            { "pipe", make<PipeOrganModule> },
+            { "pin", make<PinSynthModule> },
+            { "duo", make<DuoSynthModule> },
+            { "atomic", make<AtomicModule> },
+            { "binaural", make<BinauralModule> },
+            { "computer8", make<ComputerChipModule> },
+            { "console8", make<Console8Module> },
+            { "console16", make<Console16Module> },
+            { "piano", make<PianoModule> },
+            { "guitar", make<GuitarModule> },
+            { "bass", make<BassModule> },
+            { "voice", make<VoiceModule> }
+        };
+        for (const auto& later : laterInstruments()) v.push_back ({ later.id, later.make });
+        return v;
+    }();
+    return all;
+}
+
+constexpr int vocoderAt = 3, playerAt = 8, pluginAt = 9;
+} // namespace
+
+int Chain::placeOf (const juce::String& id)
+{
+    const auto& all = kinds();
+    for (size_t i = 0; i < all.size(); ++i) if (all[i].id == id) return (int) i;
+    return -1;
+}
+
+/** Made when it is first wanted, as a song may have hundreds of sounds and each plays only one. It then stays, with its settings.
+    Message thread; the audio thread only looks at the one that has been chosen. */
+Module& Chain::made (int i) const
+{
+    auto& m = instruments[(size_t) i];
+    if (m == nullptr)
+    {
+        const std::scoped_lock l (making); // the sound card may start meanwhile, and prepares what there is
+        auto fresh = kinds()[(size_t) i].make();
+        if (rate > 0.0) fresh->prepare (rate, block);
+        m = std::move (fresh);
+    }
+    return *m;
+}
+
 Chain::Chain (Source source)
 {
     if (source == Source::audioInput)
@@ -49,38 +128,8 @@ Chain::Chain (Source source)
     }
     else
     {
-        instruments.push_back (std::make_unique<ObxfModule>());
-        instruments.push_back (std::make_unique<SamplerModule>());
-        instruments.push_back (std::make_unique<FmModule>());
-        instruments.push_back (std::make_unique<VocoderModule>());
-        instruments.push_back (std::make_unique<OrganModule>());
-        instruments.push_back (std::make_unique<LadderModule>());
-        instruments.push_back (std::make_unique<ClavModule>());
-        instruments.push_back (std::make_unique<WaveModule>());
-        instruments.push_back (std::make_unique<PlayerModule>());
-        instruments.push_back (std::make_unique<PluginModule>());
-        instruments.push_back (std::make_unique<SupersawModule>());
-        instruments.push_back (std::make_unique<BassLineModule>());
-        instruments.push_back (std::make_unique<MonoSynthModule>());
-        instruments.push_back (std::make_unique<VintagePolyModule>());
-        instruments.push_back (std::make_unique<FmMatrixModule>());
-        instruments.push_back (std::make_unique<GrandPolyModule>());
-        instruments.push_back (std::make_unique<MorphLeadModule>());
-        instruments.push_back (std::make_unique<HyperSynthModule>());
-        instruments.push_back (std::make_unique<PatchSynthModule>());
-        instruments.push_back (std::make_unique<PipeOrganModule>());
-        instruments.push_back (std::make_unique<PinSynthModule>());
-        instruments.push_back (std::make_unique<DuoSynthModule>());
-        instruments.push_back (std::make_unique<AtomicModule>());
-        instruments.push_back (std::make_unique<BinauralModule>());
-        instruments.push_back (std::make_unique<ComputerChipModule>());
-        instruments.push_back (std::make_unique<Console8Module>());
-        instruments.push_back (std::make_unique<Console16Module>());
-        instruments.push_back (std::make_unique<PianoModule>());
-        instruments.push_back (std::make_unique<GuitarModule>());
-        instruments.push_back (std::make_unique<BassModule>());
-        instruments.push_back (std::make_unique<VoiceModule>());
-        for (const auto& later : laterInstruments()) instruments.push_back (later.make());
+        instruments.resize (kinds().size());
+        made (0);
         arp = std::make_unique<Arpeggiator>();
         seq = std::make_unique<Sequencer>();
         seq->nameOfKey = [this] (int key) { return instrument().keyName (key); };
@@ -158,7 +207,9 @@ int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)
         if (place < 0) // only after using dozens; then the one that has been idle for longest goes
             for (int i = 0; i < poolSize; ++i)
                 if (isFree (i) && (place < 0 || lastUsed[(size_t) i] < lastUsed[(size_t) place])) place = i;
-        effects[(size_t) place] = known == types.end() ? std::make_unique<PluginModule> (true) : makers[known - types.begin()]();
+        auto fresh = known == types.end() ? std::make_unique<PluginModule> (true) : makers[known - types.begin()]();
+        const std::scoped_lock l (making);
+        effects[(size_t) place] = std::move (fresh);
     }
 
     auto& m = *effects[(size_t) place];
@@ -170,51 +221,57 @@ int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)
     return place;
 }
 
-ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&> (*instruments[0]); }
-SamplerModule& Chain::sampler() const noexcept { return static_cast<SamplerModule&> (*instruments[1]); }
-FmModule& Chain::fm() const noexcept           { return static_cast<FmModule&> (*instruments[2]); }
-VocoderModule& Chain::vocoder() const noexcept { return static_cast<VocoderModule&> (*instruments[3]); }
-OrganModule& Chain::organ() const noexcept     { return static_cast<OrganModule&> (*instruments[4]); }
-LadderModule& Chain::ladder() const noexcept     { return static_cast<LadderModule&> (*instruments[5]); }
-ClavModule& Chain::clav() const noexcept       { return static_cast<ClavModule&> (*instruments[6]); }
-WaveModule& Chain::wave() const noexcept       { return static_cast<WaveModule&> (*instruments[7]); }
-PlayerModule& Chain::player() const noexcept   { return static_cast<PlayerModule&> (*instruments[8]); }
-PluginModule& Chain::plugin() const noexcept   { return static_cast<PluginModule&> (*instruments[9]); }
-SupersawModule& Chain::supersaw() const noexcept { return static_cast<SupersawModule&> (*instruments[10]); }
-BassLineModule& Chain::bassLine() const noexcept { return static_cast<BassLineModule&> (*instruments[11]); }
-MonoSynthModule& Chain::monoSynth() const noexcept { return static_cast<MonoSynthModule&> (*instruments[12]); }
-VintagePolyModule& Chain::vintagePoly() const noexcept { return static_cast<VintagePolyModule&> (*instruments[13]); }
-FmMatrixModule& Chain::fmMatrix() const noexcept { return static_cast<FmMatrixModule&> (*instruments[14]); }
-GrandPolyModule& Chain::grandPoly() const noexcept { return static_cast<GrandPolyModule&> (*instruments[15]); }
-MorphLeadModule& Chain::morphLead() const noexcept { return static_cast<MorphLeadModule&> (*instruments[16]); }
-HyperSynthModule& Chain::hyperSynth() const noexcept { return static_cast<HyperSynthModule&> (*instruments[17]); }
-PatchSynthModule& Chain::patchSynth() const noexcept { return static_cast<PatchSynthModule&> (*instruments[18]); }
-PipeOrganModule& Chain::pipeOrgan() const noexcept { return static_cast<PipeOrganModule&> (*instruments[19]); }
-PinSynthModule& Chain::pinSynth() const noexcept { return static_cast<PinSynthModule&> (*instruments[20]); }
-AtomicModule& Chain::atomic() const noexcept { return static_cast<AtomicModule&> (*instruments[22]); }
-DuoSynthModule& Chain::duoSynth() const noexcept { return static_cast<DuoSynthModule&> (*instruments[21]); }
-BinauralModule& Chain::binaural() const noexcept { return static_cast<BinauralModule&> (*instruments[23]); }
-ComputerChipModule& Chain::computerChip() const noexcept { return static_cast<ComputerChipModule&> (*instruments[24]); }
-Console8Module& Chain::console8() const noexcept { return static_cast<Console8Module&> (*instruments[25]); }
-Console16Module& Chain::console16() const noexcept { return static_cast<Console16Module&> (*instruments[26]); }
-PianoModule& Chain::piano() const noexcept { return static_cast<PianoModule&> (*instruments[27]); }
-PluckedModule& Chain::guitar() const noexcept { return static_cast<PluckedModule&> (*instruments[28]); }
-PluckedModule& Chain::bass() const noexcept { return static_cast<PluckedModule&> (*instruments[29]); }
-VoiceModule& Chain::voice() const noexcept { return static_cast<VoiceModule&> (*instruments[30]); }
+ObxfModule& Chain::synth() const noexcept      { return static_cast<ObxfModule&> (made (0)); }
+SamplerModule& Chain::sampler() const noexcept { return static_cast<SamplerModule&> (made (1)); }
+FmModule& Chain::fm() const noexcept           { return static_cast<FmModule&> (made (2)); }
+VocoderModule& Chain::vocoder() const noexcept { return static_cast<VocoderModule&> (made (3)); }
+OrganModule& Chain::organ() const noexcept     { return static_cast<OrganModule&> (made (4)); }
+LadderModule& Chain::ladder() const noexcept     { return static_cast<LadderModule&> (made (5)); }
+ClavModule& Chain::clav() const noexcept       { return static_cast<ClavModule&> (made (6)); }
+WaveModule& Chain::wave() const noexcept       { return static_cast<WaveModule&> (made (7)); }
+PlayerModule& Chain::player() const noexcept   { return static_cast<PlayerModule&> (made (8)); }
+PluginModule& Chain::plugin() const noexcept   { return static_cast<PluginModule&> (made (9)); }
+SupersawModule& Chain::supersaw() const noexcept { return static_cast<SupersawModule&> (made (10)); }
+BassLineModule& Chain::bassLine() const noexcept { return static_cast<BassLineModule&> (made (11)); }
+MonoSynthModule& Chain::monoSynth() const noexcept { return static_cast<MonoSynthModule&> (made (12)); }
+VintagePolyModule& Chain::vintagePoly() const noexcept { return static_cast<VintagePolyModule&> (made (13)); }
+FmMatrixModule& Chain::fmMatrix() const noexcept { return static_cast<FmMatrixModule&> (made (14)); }
+GrandPolyModule& Chain::grandPoly() const noexcept { return static_cast<GrandPolyModule&> (made (15)); }
+MorphLeadModule& Chain::morphLead() const noexcept { return static_cast<MorphLeadModule&> (made (16)); }
+HyperSynthModule& Chain::hyperSynth() const noexcept { return static_cast<HyperSynthModule&> (made (17)); }
+PatchSynthModule& Chain::patchSynth() const noexcept { return static_cast<PatchSynthModule&> (made (18)); }
+PipeOrganModule& Chain::pipeOrgan() const noexcept { return static_cast<PipeOrganModule&> (made (19)); }
+PinSynthModule& Chain::pinSynth() const noexcept { return static_cast<PinSynthModule&> (made (20)); }
+AtomicModule& Chain::atomic() const noexcept { return static_cast<AtomicModule&> (made (22)); }
+DuoSynthModule& Chain::duoSynth() const noexcept { return static_cast<DuoSynthModule&> (made (21)); }
+BinauralModule& Chain::binaural() const noexcept { return static_cast<BinauralModule&> (made (23)); }
+ComputerChipModule& Chain::computerChip() const noexcept { return static_cast<ComputerChipModule&> (made (24)); }
+Console8Module& Chain::console8() const noexcept { return static_cast<Console8Module&> (made (25)); }
+Console16Module& Chain::console16() const noexcept { return static_cast<Console16Module&> (made (26)); }
+PianoModule& Chain::piano() const noexcept { return static_cast<PianoModule&> (made (27)); }
+PluckedModule& Chain::guitar() const noexcept { return static_cast<PluckedModule&> (made (28)); }
+PluckedModule& Chain::bass() const noexcept { return static_cast<PluckedModule&> (made (29)); }
+VoiceModule& Chain::voice() const noexcept { return static_cast<VoiceModule&> (made (30)); }
 InputModule& Chain::input() const noexcept     { return static_cast<InputModule&> (*instruments[0]); }
 
 Module* Chain::instrumentWithId (const juce::String& id) const
 {
-    for (auto& m : instruments) if (m->info.id == id) return m.get();
-    return nullptr;
+    if (instruments.size() < 2) return instruments[0]->info.id == id ? instruments[0].get() : nullptr;
+    const auto i = placeOf (id);
+    return i >= 0 ? &made (i) : nullptr;
 }
+
+Module* Chain::madeAlready (int i) const { return i < (int) instruments.size() ? instruments[(size_t) i].get() : nullptr; }
+VocoderModule* Chain::vocoderIfMade() const { return static_cast<VocoderModule*> (madeAlready (vocoderAt)); }
+PlayerModule* Chain::playerIfMade() const   { return static_cast<PlayerModule*> (madeAlready (playerAt)); }
+PluginModule* Chain::pluginIfMade() const   { return static_cast<PluginModule*> (madeAlready (pluginAt)); }
 
 void Chain::use (Module& m)
 {
     for (size_t i = 0; i < instruments.size(); ++i)
         if (instruments[i].get() == &m) { current = (int) i; if (seq != nullptr) seq->forDrums = ! m.drumKeys().empty(); }
     if (instruments.size() < 2) return; // an audio input
-    if (&m == &plugin()) plugin().wake(); else plugin().suspend();
+    if (auto* p = pluginIfMade()) { if (&m == p) p->wake(); else p->suspend(); }
     m.chosen(); // what is big is made only when it is played, such as the pipe organ
 }
 
@@ -253,7 +310,7 @@ void Chain::setOrder (const std::vector<int>& v)
 
 void Chain::suspendPlugins()
 {
-    if (instruments.size() > 1) plugin().suspend();
+    if (auto* p = pluginIfMade()) p->suspend();
     for (auto& m : effects) if (auto* p = dynamic_cast<PluginModule*> (m.get())) p->suspend();
 }
 
@@ -318,9 +375,13 @@ void Chain::moveEffect (int from, int to)
 
 void Chain::prepare (double sampleRate, int maxBlock)
 {
+    const std::scoped_lock l (making);
     rate = sampleRate;
     block = maxBlock;
-    for (auto& m : instruments) m->prepare (rate, block);
+    waiting.ensureSize (maxWaiting);
+    waiting.clear();
+    nothing.clear();
+    for (auto& m : instruments) if (m != nullptr) m->prepare (rate, block);
     for (auto& m : effects) if (m != nullptr) m->prepare (rate, block);
     if (arp != nullptr) arp->prepare (rate, block);
     if (seq != nullptr) seq->prepare (rate, block);
@@ -343,7 +404,7 @@ bool Chain::wantsToPlay (const VoiceFeed& voices) const noexcept { return seq !=
 bool Chain::isSettled() const noexcept
 {
     return order.load() == playingOrder && current.load() == playingInstrument && ! duck.isSmoothing()
-           && instruments[(size_t) playingInstrument]->info.id != "vocoder"; // which goes on listening, and shows it
+           && (instruments.size() < 2 || playingInstrument != vocoderAt); // which goes on listening, and shows it
 }
 
 juce::uint64 Chain::stamp() const noexcept
@@ -394,15 +455,29 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
 
     buffer.clear();
     auto& source = *instruments[(size_t) playingInstrument];
-    if (source.info.id == "vocoder") static_cast<VocoderModule&> (source).listenTo (voices);
+    const auto isInput = instruments.size() < 2;
+    if (! isInput && playingInstrument == vocoderAt) static_cast<VocoderModule&> (source).listenTo (voices);
+    if (! isInput && playingInstrument == playerAt) static_cast<PlayerModule&> (source).isUnheard = isUnheard;
     if (arp != nullptr) arp->run (midi, buffer.getNumSamples(), voices);
     if (seq != nullptr) seq->run (midi, buffer.getNumSamples(), voices);
     if (voices.hasBeat()) // for an instrument with an LFO that follows the tempo
     {
-        source.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
-        source.clock.beat.store (voices.beatForWaves(), std::memory_order_relaxed);
+        source.clock.set (voices);
     }
-    source.process (buffer, midi);
+    // What is played while another instrument is about to take over is for that one. This one ends in a moment.
+    if (wantedInstrument != playingInstrument)
+    {
+        for (const auto e : midi) if (e.numBytes <= 3 && waiting.data.size() < maxWaiting - 16) waiting.addEvent (e.data, e.numBytes, 0);
+        source.process (buffer, nothing);
+        nothing.clear();
+    }
+    else if (! waiting.isEmpty())
+    {
+        waiting.addEvents (midi, 0, -1, 0);
+        source.process (buffer, waiting);
+        waiting.clear();
+    }
+    else source.process (buffer, midi);
     if (! isFinite (buffer)) { buffer.clear(); source.reset(); }
     if (dry != nullptr)
         for (int i = 0; i < buffer.getNumSamples(); ++i) dry[i] = 0.5f * (buffer.getSample (0, i) + buffer.getSample (1, i));
@@ -415,8 +490,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
         auto& e = *effects[(size_t) slot (playingOrder, i)];
         if (voices.hasBeat()) // only a song has a clock, and catching up keeps the last
         {
-            e.clock.tempo.store (voices.tempo, std::memory_order_relaxed);
-            e.clock.beat.store (voices.beatForWaves(), std::memory_order_relaxed);
+            e.clock.set (voices);
         }
         if (e.info.id == "vocoder-effect") static_cast<VocoderEffect&> (e).listenTo (voices, instruments.size() > 1);
         e.process (buffer, midi);
@@ -432,6 +506,7 @@ juce::uint64 Chain::edits() const noexcept
     const auto add = [&] (const Module& m)
     {
         h = (h ^ ((juce::uint64) m.changeCount() * 2 + (m.enabled.load() ? 1 : 0))) * 0x100000001b3ull;
+        h = (h ^ (juce::uint64) (m.onOff.learned.code + 1)) * 0x100000001b3ull;
     };
     add (instrument());
     if (arp != nullptr) add (*arp);
@@ -456,7 +531,7 @@ std::unique_ptr<juce::XmlElement> Chain::saveState() const
 
 void Chain::forgetLearned()
 {
-    for (auto& m : instruments) m->forgetLearned();
+    for (auto& m : instruments) if (m != nullptr) m->forgetLearned();
     for (auto& m : effects) if (m != nullptr) m->forgetLearned();
     if (arp != nullptr) arp->forgetLearned();
     if (seq != nullptr) seq->forgetLearned();
@@ -479,8 +554,7 @@ void Chain::loadState (const juce::XmlElement& xml, bool keepsLearned)
     for (auto* e : xml.getChildWithTagNameIterator ("Module"))
     {
         const auto id = e->getStringAttribute ("id");
-        for (auto& m : instruments)
-            if (m->info.id == id) { m->loadState (*e, keepsLearned); use (*m); }
+        if (auto* m = instrumentWithId (id)) { m->loadState (*e, keepsLearned); use (*m); }
 
         if ((int) after.size() >= maxEffects) continue;
         auto place = -1;

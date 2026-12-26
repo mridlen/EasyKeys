@@ -157,6 +157,7 @@ const int32_t Dx7Note::mtsLogFreqToNoteLogFreq = (1 << 24) / log(2.);
 Dx7Note::Dx7Note(std::shared_ptr<TuningState> ts, MTSClient *mtsc)
 : tuning_state_(ts), mtsClient(mtsc) {
     initialised_ = false;
+    fb_buf_[0] = fb_buf_[1] = 0;
     for(int op=0;op<6;op++) {
         params_[op].phase = 0;
         params_[op].gain_out = 0;
@@ -224,7 +225,7 @@ void Dx7Note::initPortamento(const Dx7Note &srcNote) {
 
 void Dx7Note::compute(int32_t *buf, int32_t lfo_val, int32_t lfo_delay, const Controllers *ctrls) {
     // ==== PITCH ====
-    uint32_t pmd = pitchmoddepth_ * lfo_delay;  // Q32
+    uint32_t pmd = (uint32_t)pitchmoddepth_ * (uint32_t)lfo_delay;  // Q32
     int32_t senslfo = pitchmodsens_ * (lfo_val - (1 << 23));
     int32_t pmod_1 = (((int64_t) pmd) * (int64_t) senslfo) >> 39;
     pmod_1 = abs(pmod_1);

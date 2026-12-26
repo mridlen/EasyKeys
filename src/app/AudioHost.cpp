@@ -69,9 +69,20 @@ juce::String AudioHost::useInputs()
 
 void AudioHost::openAllKeyboards()
 {
-    for (const auto& d : juce::MidiInput::getAvailableDevices())
-        if (! d.name.containsIgnoreCase ("Midi Through") && ! devices.isMidiInputDeviceEnabled (d.identifier))
-            devices.setMidiInputDeviceEnabled (d.identifier, true);
+    const auto available = juce::MidiInput::getAvailableDevices();
+    // Those that were unplugged are closed, or one that comes back at the same place would count as open and not be heard
+    for (int i = opened.size(); --i >= 0;)
+        if (! available.contains (opened[i]))
+        {
+            devices.setMidiInputDeviceEnabled (opened[i].identifier, false);
+            letGo (opened[i].name);
+            opened.remove (i);
+        }
+    for (const auto& d : available)
+    {
+        if (! d.name.containsIgnoreCase ("Midi Through")) devices.setMidiInputDeviceEnabled (d.identifier, true); // nothing if it is already
+        if (devices.isMidiInputDeviceEnabled (d.identifier)) opened.addIfNotAlreadyThere (d); // also one that JUCE opened again by itself
+    }
     numberNewKeyboards();
 }
 
@@ -169,7 +180,43 @@ void AudioHost::heardFrom (const juce::String& name, const juce::MidiMessage& m)
         playedOn = name;
         ++keysPlayed;
     }
-    receive (m, numberOf (name));
+    const auto number = numberOf (name);
+    if (m.isNoteOnOrOff() || m.isPitchWheel() || m.isControllerOfType (1) || m.isControllerOfType (64))
+    {
+        const juce::ScopedLock l (heldLock);
+        auto& h = held[name];
+        const auto ch = (size_t) (m.getChannel() - 1);
+        if (m.isNoteOn())            h.keys[ch][(size_t) m.getNoteNumber()] = (juce::int8) (number + 1); // as a key comes up with the number it went down with
+        else if (m.isNoteOff())      h.keys[ch][(size_t) m.getNoteNumber()] = 0;
+        else if (m.isPitchWheel())   h.bent[ch] = m.getPitchWheelValue() != 8192;
+        else if (m.isControllerOfType (1)) h.wheel[ch] = m.getControllerValue() > 0;
+        else                         h.pedal[ch] = m.getControllerValue() > 0;
+    }
+    receive (m, number);
+}
+
+void AudioHost::letGo (const juce::String& name)
+{
+    Held was;
+    {
+        const juce::ScopedLock l (heldLock);
+        const auto it = held.find (name);
+        if (it == held.end()) return;
+        was = it->second;
+        held.erase (it);
+    }
+    using M = juce::MidiMessage;
+    const auto number = numberOf (name);
+    const auto say = [this] (M m, int from) { m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001); receive (m, from); };
+    for (int ch = 1; ch <= 16; ++ch)
+    {
+        const auto c = (size_t) (ch - 1);
+        for (int key = 0; key < 128; ++key)
+            if (const auto k = was.keys[c][(size_t) key]; k > 0) say (M::noteOff (ch, key), k - 1);
+        if (was.pedal[c]) say (M::controllerEvent (ch, 64, 0), number);
+        if (was.wheel[c]) say (M::controllerEvent (ch, 1, 0), number);
+        if (was.bent[c])  say (M::pitchWheel (ch, 8192), number);
+    }
 }
 
 std::pair<juce::String, int> AudioHost::lastPlayed() const
@@ -190,10 +237,12 @@ void AudioHost::receive (const juce::MidiMessage& m, int keyboard)
     if (m.isActiveSense()) return;
     if (clock.received (m, juce::Time::getMillisecondCounterHiRes()))
     {
-        if (m.isMidiStart() && clock.follows) { song.startBeat(); song.clockRuns = true; }
-        if (m.isMidiStop() && clock.follows) song.clockRuns = false;
+        if (m.isMidiStart()) song.startBeat();
+        if (m.isMidiStart() || m.isMidiContinue()) song.clockRuns = true;
+        if (m.isMidiStop()) song.clockRuns = false;
         return;
     }
+    if (m.isSysEx()) return; // nothing here uses them, and they may be long
     ++midiCount;
     noteMoved (m);
     if (m.isControllerOfType (64) && pedalIsSwitch.load (std::memory_order_relaxed)) return;
@@ -313,7 +362,7 @@ void AudioHost::receiveFromDaw (const juce::MidiBuffer& fromDaw, int numSamples)
     for (const auto e : fromDaw)
     {
         const auto m = e.getMessage();
-        if (m.isActiveSense() || m.isMidiClock() || m.isMidiStart() || m.isMidiStop() || m.isMidiContinue() || m.isSongPositionPointer())
+        if (m.isSysEx() || m.isActiveSense() || m.isMidiClock() || m.isMidiStart() || m.isMidiStop() || m.isMidiContinue() || m.isSongPositionPointer())
             continue; // the DAW's tempo is for later
         midiCount.fetch_add (1, std::memory_order_relaxed);
         auto value = 0.0f;

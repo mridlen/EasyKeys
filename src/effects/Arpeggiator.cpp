@@ -445,6 +445,7 @@ void Arpeggiator::take (const juce::MidiMessage& m, int at, juce::MidiBuffer& to
     {
         // Not passed on, as it would hold the notes of the pattern into each other. It holds the keys instead.
         pedalDown = m.getControllerValue() >= 64;
+        pedalChannel = m.getChannel();
         releaseUp();
         if (numKeys == 0) endNotes (at, to);
         return;
@@ -479,7 +480,8 @@ void Arpeggiator::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
         {
             // The keys that are down were sounding by themselves, and go into the pattern instead
             for (int i = 0; i < numKeys; ++i) out.addEvent (juce::MidiMessage::noteOff (1, keys[(size_t) i].note), 0);
-            pedalDown = false;
+            // The pedal holds the keys from here on, so the instrument must not go on holding every note
+            if (pedalDown) out.addEvent (juce::MidiMessage::controllerEvent (pedalChannel, 64, 0), 0);
             if (numKeys > 0)
             {
                 const auto firstKeys = keys;
@@ -494,6 +496,7 @@ void Arpeggiator::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
             for (int i = numKeys; --i >= 0;)
                 if (keys[(size_t) i].isDown) out.addEvent (juce::MidiMessage::noteOn (1, keys[(size_t) i].note, keys[(size_t) i].velocity), 0);
                 else                         removeKey (i);
+            if (pedalDown) out.addEvent (juce::MidiMessage::controllerEvent (pedalChannel, 64, 127), 0); // and back again
         }
     }
 
@@ -513,6 +516,7 @@ void Arpeggiator::run (juce::MidiBuffer& midi, int n, const VoiceFeed& feed)
             {
                 for (int i = 0; i < numKeys; ++i) if (keys[(size_t) i].note == m.getNoteNumber()) { removeKey (i); break; }
             }
+            else if (m.isControllerOfType (64)) { pedalDown = m.getControllerValue() >= 64; pedalChannel = m.getChannel(); }
             else if (m.isAllNotesOff() || m.isAllSoundOff()) numKeys = 0;
             out.addEvent (m, e.samplePosition);
         }

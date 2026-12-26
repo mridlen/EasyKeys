@@ -83,11 +83,13 @@ bool Recorder::start (const juce::File& f)
     drain();
     finishFile(); // one that was still being finished
     trouble = {};
+    lost = 0; // what was lost before isn't missing from this one
     writer = std::move (w);
     recordingFile = f;
     fileStart = pushed.load();
     fileEnd = std::numeric_limits<juce::int64>::max();
     recording = active = true;
+    notify();
     return true;
 }
 
@@ -122,6 +124,7 @@ void Recorder::keepLast (int minutes)
     std::vector<juce::uint8> fresh ((size_t) (ringFrames * bytesPerFrame), 0);
     ring.swap (fresh); // the old memory is let go here, not on the audio thread
     active = recording.load() || minutes > 0;
+    notify();
 }
 
 double Recorder::keptSeconds() const
@@ -229,7 +232,13 @@ void Recorder::run()
 {
     while (! threadShouldExit())
     {
-        wait (40);
+        auto hasWork = true;
+        {
+            const juce::ScopedLock sl (lock);
+            hasWork = active.load() || writer != nullptr || saving.load();
+        }
+        wait (hasWork ? 40 : -1); // asleep until there is something to write
+        if (threadShouldExit()) break;
         juce::File to;
         std::vector<juce::uint8> copy;
         juce::int64 frames = 0;

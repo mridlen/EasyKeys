@@ -47,6 +47,11 @@ static bool hasNeon() {
 }
 #endif
 
+// Phases go round, which only unsigned numbers are promised to do (EasyKeys)
+static inline int32_t wrapped(int32_t a, int32_t b) {
+  return (int32_t)((uint32_t)a + (uint32_t)b);
+}
+
 void FmOpKernel::compute(int32_t *output, const int32_t *input,
                          int32_t phase0, int32_t freq,
                          int32_t gain1, int32_t gain2, bool add) {
@@ -62,18 +67,18 @@ void FmOpKernel::compute(int32_t *output, const int32_t *input,
     if (add) {
       for (int i = 0; i < N; i++) {
         gain += dgain;
-        int32_t y = Sin::lookup(phase + input[i]);
+        int32_t y = Sin::lookup(wrapped(phase, input[i]));
         int32_t y1 = ((int64_t)y * (int64_t)gain) >> 24;
         output[i] += y1;
-        phase += freq;
+        phase = wrapped(phase, freq);
       }
     } else {
       for (int i = 0; i < N; i++) {
         gain += dgain;
-        int32_t y = Sin::lookup(phase + input[i]);
+        int32_t y = Sin::lookup(wrapped(phase, input[i]));
         int32_t y1 = ((int64_t)y * (int64_t)gain) >> 24;
         output[i] = y1;
-        phase += freq;
+        phase = wrapped(phase, freq);
       }
     }
   }
@@ -96,7 +101,7 @@ void FmOpKernel::compute_pure(int32_t *output, int32_t phase0, int32_t freq,
         int32_t y = Sin::lookup(phase);
         int32_t y1 = ((int64_t)y * (int64_t)gain) >> 24;
         output[i] += y1;
-        phase += freq;
+        phase = wrapped(phase, freq);
       }
     } else {
       for (int i = 0; i < N; i++) {
@@ -104,7 +109,7 @@ void FmOpKernel::compute_pure(int32_t *output, int32_t phase0, int32_t freq,
         int32_t y = Sin::lookup(phase);
         int32_t y1 = ((int64_t)y * (int64_t)gain) >> 24;          
         output[i] = y1;
-        phase += freq;
+        phase = wrapped(phase, freq);
       }
     }
   }
@@ -126,20 +131,20 @@ void FmOpKernel::compute_fb(int32_t *output, int32_t phase0, int32_t freq,
       gain += dgain;
       int32_t scaled_fb = (y0 + y) >> (fb_shift + 1);
       y0 = y;
-      y = Sin::lookup(phase + scaled_fb);
+      y = Sin::lookup(wrapped(phase, scaled_fb));
       y = ((int64_t)y * (int64_t)gain) >> 24;
       output[i] += y;
-      phase += freq;
+      phase = wrapped(phase, freq);
     }
   } else {
     for (int i = 0; i < N; i++) {
       gain += dgain;
       int32_t scaled_fb = (y0 + y) >> (fb_shift + 1);
       y0 = y;
-      y = Sin::lookup(phase + scaled_fb);
+      y = Sin::lookup(wrapped(phase, scaled_fb));
       y = ((int64_t)y * (int64_t)gain) >> 24;
       output[i] = y;
-      phase += freq;
+      phase = wrapped(phase, freq);
     }
   }
   fb_buf[0] = y0;

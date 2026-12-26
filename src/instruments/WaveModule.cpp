@@ -80,17 +80,6 @@ WaveModule::WaveModule() : Module ({ "wave", "Wavetable Synth", "Waves that move
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
 
     for (auto& x : shown) x = -1.0f;
-
-    // Keeps the lower half of what there is at double rate
-    for (int i = 0; i < taps; ++i)
-    {
-        const auto x = (float) (i - taps / 2);
-        const auto sinc = x == 0.0f ? 0.5f : std::sin (0.5f * pi * x) / (pi * x);
-        const auto w = twoPi * (float) (i + 1) / (float) (taps + 1);
-        kernel[(size_t) i] = sinc * (0.42f - 0.5f * std::cos (w) + 0.08f * std::cos (2.0f * w));
-    }
-    const auto sum = std::accumulate (kernel.begin(), kernel.end(), 0.0f);
-    for (auto& k : kernel) k /= sum;
 }
 
 /** Where in the wave to read, for a place in the cycle. */
@@ -615,11 +604,7 @@ void WaveModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffe
             at = (at + 2) & 63;
             for (size_t ch = 0; ch < 2; ++ch)
             {
-                auto& h = history[ch];
-                h[(size_t) ((at - 1) & 63)] = sums[ch][2 * i];
-                h[(size_t) at] = sums[ch][2 * i + 1];
-                float sum = 0.0f;
-                for (int t = 0; t < taps; ++t) sum += kernel[(size_t) t] * h[(size_t) ((at - t) & 63)];
+                const auto sum = HalfBand::next (history[ch], at, sums[ch][2 * i], sums[ch][2 * i + 1]);
                 dc[ch] += (sum - dc[ch]) * blockDc;
                 out[ch][done + i] = (sum - dc[ch]) * gain;
             }

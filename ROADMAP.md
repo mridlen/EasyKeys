@@ -12,6 +12,12 @@ How work goes in:
 
 ## Next
 
+### What the code review left
+From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (see In review):
+- Still to read line by line: the instruments and our changes to `third_party`. They were run hard, not read.
+- The envelope is written out in 14 instruments and the smoothed saw in 11. To be shared only when one of them is worked on anyway.
+- To try with a real keyboard: unplugged while a key is down, and plugged in again.
+
 ### What the tests don't cover yet
 From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
 saved (disk full, folder not writable), and a song file from a newer EasyKeys.
@@ -72,17 +78,19 @@ of its output, perhaps from after it had healed, was at its usual level with lef
 (for that look) was followed by the sound coming back. About 6700 rounds of random switching, adding, moving and removing
 of effects, on one thread and on several, did not bring it about. **Next time**: don't touch anything, hold some notes and
 run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it is lost inside EasyKeys or after it.
+A possible cause is gone since the code review: in the Linux downloads the OB could leave the processor so that other synths and effects with an LFO
+made invalid numbers. It isn't known to be this bug.
 
 ## In review
 
-- **PR #33** (asked 2026-12-25):
-  - The sequencer, the arpeggiator and the click no longer drop a step that falls between two blocks of sound: at 44.1 kHz and
-    120 BPM that was one in 256. Listen to "Jam - Acid riff" again, in case there is a second cause.
-  - Tooltips come up at what they belong to, and whole.
-  - "<", ">" and the arrow keys stay with the sounds that were searched for.
-  - *Keyboard: On* and *Keyboard: Off* on the sequencer page.
-  - Tap uses every tap, *Decimal BPM* allows tenths, and tapping along with a backing track finds its first beat. Could follow:
-    working the tempo out from the recording itself, with Tap to choose between half and double.
+- **The Supersaw's filter knobs, and the code review with its fixes** (asked 2026-12-25):
+  - Whole knobs for the Supersaw's cutoff, resonance, envelope and key track, in place of the filter's picture. With a backing track loaded they were dots.
+  - On every panel the knobs come first now, and a picture gets what is left or goes. Where a page is still too full, its knobs are all a little smaller.
+    The same trouble showed on 10 other instruments, found by the test that now has a backing track too.
+  - The report, and all 23 of its findings fixed. For the player: a keyboard's own Start and Stop buttons work, the arpeggiator switched on
+    with the pedal down no longer leaves notes hanging, an unplugged keyboard lets go of its keys, plugins follow the song's tempo, no note is lost
+    while the instrument is changed, and the Modelled Guitar and Bass are as loud at every sample rate. A sound takes 2.3 MB rather than 6.4.
+  - In the Linux downloads, a synth played after the OB could go silent and stay so. Found by GitHub's tests of this.
 
 ## Ideas mentioned, not scheduled
 - **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
@@ -96,6 +104,14 @@ run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it i
 
 ## Done
 
+- **PR #33**:
+  - The sequencer, the arpeggiator and the click no longer drop a step that falls between two blocks of sound: at 44.1 kHz and
+    120 BPM that was one in 256. Listen to "Jam - Acid riff" again, in case there is a second cause.
+  - Tooltips come up at what they belong to, and whole.
+  - "<", ">" and the arrow keys stay with the sounds that were searched for.
+  - *Keyboard: On* and *Keyboard: Off* on the sequencer page.
+  - Tap uses every tap, *Decimal BPM* allows tenths, and tapping along with a backing track finds its first beat. Could follow:
+    working the tempo out from the recording itself, with Tap to choose between half and double.
 - **PR #32**: the jam box: a sequencer in every sound, with one Play for all of them, four patterns each, recording, and thirty ready-made
   patterns, that can be transposed; sounds that no keyboard plays, only their sequencer; the Analog Drums and the Punch Drums, in the style of the TR-808 and the TR-909, computed and not sampled, with
   sixteen kits each. And a stronger Analog Color, which could hardly be heard.

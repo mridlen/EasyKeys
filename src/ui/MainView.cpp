@@ -1730,18 +1730,25 @@ void MainView::showCredits()
 void MainView::timerCallback()
 {
     showName();
-    saveSession();
+    // Writing out a large song takes a while, on the thread that draws, so only if something seems to have changed. Every
+    // fifteen seconds it is done regardless, for what can't be seen that way.
+    const auto isDue = song.edits() != savedEdits || ++timesSkipped >= 10;
+    saveSession (isDue);
 }
 
-void MainView::saveSession()
+void MainView::saveSession (bool withSong)
 {
-    const auto state = song.saveState();
-    layouts.setEdited (state->toString() != cleanSong);
+    if (withSong)
+    {
+        savedEdits = song.edits(); // before the state, so that a change in between is seen the next time
+        timesSkipped = 0;
+        const auto state = song.saveState();
+        layouts.setEdited (state->toString() != cleanSong);
+        // The song itself is stored, not a reference to its file, so the next start sounds
+        // exactly like this one even if nothing was saved or the file has been changed since.
+        if (settings != nullptr) settings->setValue ("song", state.get());
+    }
     if (settings == nullptr) return;
-
-    // The song itself is stored, not a reference to its file, so the next start sounds
-    // exactly like this one even if nothing was saved or the file has been changed since.
-    settings->setValue ("song", state.get());
     settings->setValue ("layout", song.indexOf (song.current()));
     if (const auto set = sets.saveState()) settings->setValue ("set", set.get());
     else                                   settings->removeValue ("set");

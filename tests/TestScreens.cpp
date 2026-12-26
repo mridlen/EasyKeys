@@ -218,7 +218,7 @@ EK_TEST ("every knob is whole on every panel")
                 const auto b = child->getBounds();
                 // Its dial is as wide as it can be above the 20 pixels of its name; squeezed to a line, it is a dot of 4
                 const auto dial = juce::jmin (b.getWidth(), b.getHeight() - 20) - 6;
-                check (dial >= 24 && parent.getLocalBounds().contains (b),
+                check (dial >= 24 && b.getHeight() >= Knob::height - 20 && parent.getLocalBounds().contains (b),
                        where + ": " + child->getTitle() + " is a whole knob " + b.toString());
             }
             else if (dynamic_cast<Switch*> (child) != nullptr || dynamic_cast<Selector*> (child) != nullptr)
@@ -226,28 +226,33 @@ EK_TEST ("every knob is whole on every panel")
             else inspect (*child, where);
         }
     };
+    juce::String when;
     const auto look = [&] (Module& m, int page)
     {
         view.show (m, page);
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
-        inspect (view, m.info.id + " page " + juce::String (page + 1));
+        inspect (view, m.info.id + " page " + juce::String (page + 1) + when); // at once: the chain's strip soon goes back to the instrument that plays
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (5);
     };
-    for (Module* m : std::initializer_list<Module*> { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(),
-                                                     &c.wave(), &c.supersaw(), &c.bassLine(), &c.monoSynth(), &c.vintagePoly(),
-                                                     &c.fmMatrix(), &c.grandPoly(), &c.morphLead(), &c.hyperSynth(), &c.patchSynth(),
-                                                     &c.pinSynth(), &c.duoSynth(), &c.atomic(), &c.binaural(), &c.computerChip(), &c.console8(), &c.console16(), &c.pipeOrgan(), &c.piano(), &c.guitar(), &c.bass(), &c.voice(), &c.player() })
-        for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p);
-    for (const auto& later : laterInstruments()) { auto* m = c.instrumentWithId (later.id); for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p); }
-    const auto before = c.saveState();
-    while (c.numEffects() > 0) c.removeEffect (0);
-    for (auto& t : Chain::effectTypes())
+    for (const auto tracked : { false, true }) // a backing track's bar takes height from the panel
     {
-        if (t.id == "plugin-effect") continue;
-        if (c.numEffects() == Chain::maxEffects) c.removeEffect (0);
-        if (auto* e = c.addEffect (t.id, c.numEffects()))
-            for (int p = 0; p < (int) e->panel().size(); ++p) look (*e, p);
+        if (tracked) { view.setTrack (temp.getChildFile ("not there.wav")); when = ", with a backing track"; }
+        for (Module* m : std::initializer_list<Module*> { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(),
+                                                         &c.wave(), &c.supersaw(), &c.bassLine(), &c.monoSynth(), &c.vintagePoly(),
+                                                         &c.fmMatrix(), &c.grandPoly(), &c.morphLead(), &c.hyperSynth(), &c.patchSynth(),
+                                                         &c.pinSynth(), &c.duoSynth(), &c.atomic(), &c.binaural(), &c.computerChip(), &c.console8(), &c.console16(), &c.pipeOrgan(), &c.piano(), &c.guitar(), &c.bass(), &c.voice(), &c.player() })
+            for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p);
+        for (const auto& later : laterInstruments()) { auto* m = c.instrumentWithId (later.id); for (int p = 0; p < (int) m->panel().size(); ++p) look (*m, p); }
+        const auto before = c.saveState();
+        while (c.numEffects() > 0) c.removeEffect (0);
+        for (auto& t : Chain::effectTypes())
+        {
+            if (t.id == "plugin-effect") continue;
+            if (c.numEffects() == Chain::maxEffects) c.removeEffect (0);
+            if (auto* e = c.addEffect (t.id, c.numEffects()))
+                for (int p = 0; p < (int) e->panel().size(); ++p) look (*e, p);
+        }
+        c.loadState (*before);
     }
-    c.loadState (*before);
 }
 
 EK_TEST ("keysplit and mixer on screen")

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../core/Module.h"
+#include "HalfBand.h"
 
 namespace ek
 {
@@ -120,9 +121,8 @@ private:
     float driveNow = 0.0f, gainNow = 0.0f;
     std::array<std::array<float, 2 * every>, 2> bus {};
     std::array<float, 2> squash {}, tone {};
-    static constexpr int taps = 31;
-    std::array<float, taps> kernel {}; // halves the rate again
-    std::array<std::array<float, 64>, 2> history {};
+    static constexpr int taps = HalfBand::taps; // halves the rate again
+    std::array<HalfBand::History, 2> history {};
     int at = 0, quiet = 0;
     std::array<float, 2> dc {};
 };

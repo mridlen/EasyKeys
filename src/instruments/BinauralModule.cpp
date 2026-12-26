@@ -121,16 +121,6 @@ BinauralModule::BinauralModule()
     ribbonRange = &add (Param::linear ("ribbonRange", "Ribbon bends by", 0.0f, 24.0f, 7.0f, "st"));
     chorus = &add (Param::choice ("chorus", "Chorus", { "Off", "I", "II", "I and II" }, 0));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
-
-    for (int i = 0; i < taps; ++i)
-    {
-        const auto x = (float) (i - taps / 2), pi = juce::MathConstants<float>::pi;
-        const auto sinc = x == 0.0f ? 0.5f : std::sin (0.5f * pi * x) / (pi * x);
-        const auto w = 2.0f * pi * (float) (i + 1) / (float) (taps + 1);
-        kernel[(size_t) i] = sinc * (0.42f - 0.5f * std::cos (w) + 0.08f * std::cos (2.0f * w));
-    }
-    const auto sum = std::accumulate (kernel.begin(), kernel.end(), 0.0f);
-    for (auto& k : kernel) k /= sum;
 }
 
 bool BinauralModule::playsOwn() const
@@ -849,11 +839,7 @@ void BinauralModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
         float dry[2];
         for (size_t ch = 0; ch < 2; ++ch)
         {
-            auto& h = history[ch];
-            h[(size_t) ((at - 1) & 63)] = sums[ch][0];
-            h[(size_t) at] = sums[ch][1];
-            float sum = 0.0f;
-            for (int tap = 0; tap < taps; ++tap) sum += kernel[(size_t) tap] * h[(size_t) ((at - tap) & 63)];
+            const auto sum = HalfBand::next (history[ch], at, sums[ch][0], sums[ch][1]);
             dc[ch] += (sum - dc[ch]) * blockDc;
             dry[ch] = sum - dc[ch];
         }

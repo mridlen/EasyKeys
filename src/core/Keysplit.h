@@ -53,11 +53,18 @@ public:
     /** Nothing that is played reaches it: it is left to its sequencer, except while that records. */
     bool isDeaf() const noexcept { return noKeyboard->isOn(); }
     bool hears (int fromKeyboard, const juce::MidiMessage&) const noexcept;
+    /** Whether a controller says where something is, so that it can be told again later: not a command (120 and up), nor one that
+        only means something in the order it came in, data entry (6, 38, 96, 97) for a number that was chosen (98 to 101). */
+    static constexpr bool isPosition (int controller) noexcept
+    {
+        return controller >= 0 && controller < 96 ? controller != 6 && controller != 38 : controller > 101 && controller < 120;
+    }
     /** Accepts the two ends in either order. */
     void setRange (int a, int b);
 
     float takePeak() { return peak.exchange (0.0f); }
     bool isAsleep() const { return asleep; } // audio thread, or while there is none
+    bool isCatchingUp() const { return behind > 0; } // the same: asleep, but the wheels have just moved
 
     std::vector<Page> panel() override { return {}; }
     void prepareToPlay (double, int) override;
@@ -88,15 +95,20 @@ private:
     bool isKeyHeld() const { return numHeld + heldInRanges > 0 || (! asleep && chain.isBusy()); } // or as good as
     void route (const juce::MidiBuffer&);
     void forgetKeys();
-    bool staysAsleep (juce::uint64 stamp, const VoiceFeed&);
+    bool staysAsleep (juce::uint64 stamp, const VoiceFeed&, int samples);
+    void catchUp (int samples); // plays on unheard, as the wheels have moved
     void rest(); // falls asleep at once
 
     // Most sounds of a large keysplit are silent most of the time. They sleep then, which costs
     // next to nothing, until one of their keys is struck or a setting is changed.
     struct Moved { juce::int8 channel = 0; int value = 0; }; // channel 0 if it hasn't
-    std::array<Moved, 120> movedControls; // while asleep, to be caught up with
-    Moved movedBend;
+    std::array<Moved, 120> given; // what the sound was last told, so that it isn't told the same again
+    Moved givenBend;
+    juce::uint64 givenStamp = 0;
+    void forgetGiven() noexcept;
+    bool isNews (const juce::MidiMessage&) noexcept; // and notes it down
     juce::MidiBuffer caughtUp;
+    int behind = 0; // samples to play on unheard, asleep, until the wheels have glided to where they are
     bool asleep = false, wasHeard = false, pedalDown = false;
     juce::uint64 seen = 0;
     int quietFor = 0;

@@ -23,17 +23,6 @@ BassLineModule::BassLineModule() : Module ({ "bassline", "Bass Line", "One squel
     loudDecay = &add (std::move (s));
     drive = &add (Param::percent ("drive", "Drive", 0.0f));
     volume = &add (Param::linear ("volume", "Volume", -24.0f, 12.0f, 0.0f, "dB", 1));
-
-    // Keeps the lower half of what there is at double rate
-    for (int i = 0; i < taps; ++i)
-    {
-        const auto x = (float) (i - taps / 2), pi = juce::MathConstants<float>::pi;
-        const auto sinc = x == 0.0f ? 0.5f : std::sin (0.5f * pi * x) / (pi * x);
-        const auto w = 2.0f * pi * (float) (i + 1) / (float) (taps + 1);
-        kernel[(size_t) i] = sinc * (0.42f - 0.5f * std::cos (w) + 0.08f * std::cos (2.0f * w));
-    }
-    const auto sum = std::accumulate (kernel.begin(), kernel.end(), 0.0f);
-    for (auto& k : kernel) k /= sum;
 }
 
 static float feedbackOf (float resonance) { return 4.15f * std::pow (juce::jlimit (0.0f, 1.0f, resonance), 0.8f); }
@@ -244,10 +233,7 @@ void BassLineModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiB
             sum[half] = shaped * loud * (1.0f + 0.8f * accentNow);
         }
         at = (at + 2) & 63;
-        history[(size_t) ((at - 1) & 63)] = sum[0];
-        history[(size_t) at] = sum[1];
-        float filtered = 0.0f;
-        for (int tap = 0; tap < taps; ++tap) filtered += kernel[(size_t) tap] * history[(size_t) ((at - tap) & 63)];
+        const auto filtered = HalfBand::next (history, at, sum[0], sum[1]);
         dc += (filtered - dc) * blockDc;
         dcOut = filtered - dc;
         out[0][i] = out[1][i] = dcOut * gain;

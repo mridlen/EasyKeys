@@ -429,9 +429,11 @@ void PluckedModule::play (int i, int fret, int key, float velocity, int way)
     s.pluck = 1.0f;
     s.pluckStep = 1.0f / juce::jmax (4.0f, seconds * rate);
     s.pluckSoft = 1.0f - std::exp (-twoPi * juce::jmin (cutoff, 0.4f * rate) / rate);
-    // As loud for a slow pluck as for a quick one, and for a low string as for a high one
+    // As loud at any sample rate, where a pluck goes into the string in more or fewer pieces (it was set by ear at 48 kHz),
+    const auto perSample = rate / 48000.0f;
+    // for a slow pluck as for a quick one, and for a low string as for a high one
     const auto evens = std::pow (juce::jlimit (0.2f, 5.0f, 1300.0f / cutoff), 0.55f);
-    s.pluckSize = size * std::pow (velocity, 1.35f) * s.pluckStep * 26.0f * evens * std::sqrt (440.0f / (440.0f * std::pow (2.0f, (s.to - 69.0f) / 12.0f))) * 0.5f;
+    s.pluckSize = size * std::pow (velocity, 1.35f) * s.pluckStep * perSample * 26.0f * evens * std::sqrt (440.0f / (440.0f * std::pow (2.0f, (s.to - 69.0f) / 12.0f))) * 0.5f;
     s.bite = slaps ? 0.75f : pops ? 0.95f : 0.0f;
 
     const auto spot = slaps ? 0.42f : pops ? 0.12f : juce::jlimit (0.02f, 0.5f, place->natural() * 0.01f * std::pow (2.0f, (float) juce::jmax (0, fret) / 24.0f));
@@ -469,11 +471,12 @@ void PluckedModule::join (String& s, int fret, int key, float velocity, bool sli
         return;
     }
     s.note = s.to; s.pace = 1.0f;
+    const auto perSample = rate / 48000.0f; // as in strike()
     // A finger coming down is a small blow; one going away plucks a little
     s.pluck = 1.0f;
     s.pluckStep = 1.0f / juce::jmax (4.0f, 0.0007f * rate);
     s.pluckSoft = 1.0f - std::exp (-twoPi * (goesUp ? 1700.0f : 2300.0f) / rate);
-    s.pluckSize = (goesUp ? 0.45f : 0.7f) * std::pow (velocity, 1.2f) * s.pluckStep * 9.0f * std::pow (2.0f, -(s.to - 69.0f) / 24.0f);
+    s.pluckSize = (goesUp ? 0.45f : 0.7f) * std::pow (velocity, 1.2f) * s.pluckStep * perSample * 9.0f * std::pow (2.0f, -(s.to - 69.0f) / 24.0f);
     s.noise = 0.1f;
     s.pulses = 1; s.pulseIn = 0; s.choking = false;
     if (fret > 0) hand = juce::jlimit (juce::jmax (0, fret - 3), fret, hand);
