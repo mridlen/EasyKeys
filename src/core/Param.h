@@ -76,7 +76,14 @@ public:
     static constexpr int masterVolume = 128; // not a controller, but some volume sliders send it
     static int codeOf (int channel, int controller) { return channel * 256 + controller; }
     static int codeOf (const juce::MidiMessage&, float& value); // -1 if it isn't from a slider, knob or button
-    static bool isSustainPedal (int code) noexcept { return code >= 0 && code % 256 == 64; }
+    /** Some foot controllers send notes or program changes from their switches. Only a switch that says so learns
+        them (see ParamControl::takesPresses), and what it learned no longer plays or picks a layout. */
+    static int pressOf (const juce::MidiMessage&, float& value); // -1 if it is neither
+    static bool isNote (int code) noexcept    { return code / 256 > noteChannels && code / 256 <= noteChannels + 16; }
+    static bool isProgram (int code) noexcept { return code / 256 > programChannels && code / 256 <= programChannels + 16; }
+    static bool isPress (int code) noexcept   { return isNote (code) || isProgram (code); }
+    static constexpr int noteChannels = 32, programChannels = 64;
+    static bool isSustainPedal (int code) noexcept { return code >= 0 && code % 256 == 64 && ! isPress (code); }
     static juce::String nameOfController (int code);
 
     void learn (int code);

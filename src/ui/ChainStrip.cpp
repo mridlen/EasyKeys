@@ -14,6 +14,7 @@ public:
     // Its lamp can follow a button or pedal, as can the arpeggiator's and the sequencer's; an instrument isn't switched off
     Param& controlled() override { return module.onOff; }
     bool canLearn() override { return ! module.info.isInstrument; }
+    bool takesPresses() override { return canLearn(); }
     bool hasMenuOfItsOwn() override { return isEffect(); }
 
     Tile (ChainStrip& s, Module& m) : module (m), strip (s)

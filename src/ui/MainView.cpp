@@ -1,4 +1,7 @@
 #include "MainView.h"
+#include "../effects/Amplifier.h"
+#include "../effects/Capture.h"
+#include "../effects/PedalDemo.h"
 #include "../instruments/Recordings.h"
 #include "../core/Randomizer.h"
 #include "PerformanceView.h"
@@ -174,6 +177,10 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
 
 MainView::~MainView()
 {
+    stageView = nullptr;
+    panel = nullptr; // whose pedal picker stops what it plays as it goes
+    ++*demoNow;
+    demoMaker.removeAllJobs (true, 10000);
     readier = nullptr;
     controllers = nullptr;
     follower = nullptr;
@@ -229,6 +236,7 @@ void MainView::resized()
     if (strip) strip->setBounds (r.removeFromTop (54));
     r.removeFromTop (8);
     if (panel) panel->setBounds (r);
+    if (stageView) stageView->setBounds (surface.getLocalBounds());
 }
 
 void MainView::show (Module& m, int page)
@@ -249,6 +257,16 @@ void MainView::show (Module& m, int page)
         if (input == nullptr) p->setOnPresets ([this, plugin] (juce::Component& button) { showPresets (*plugin, button); });
         panel = std::move (p);
     }
+    else if (auto* board = dynamic_cast<Pedalboard*> (&m))
+    {
+        auto p = std::make_unique<PedalboardPanel> (*board);
+        p->onLearn = [this] (juce::Component& c) { learnView.open (&c); topBar.showLearning (true); };
+        p->onStage = [this, board] { openStage (*board); };
+        p->onTry = [this] (const PedalType* t) { tryPedal (t); };
+        p->onRemedy = [this] (Module& pedal, Module::Remedy r) { putRight (pedal, r); };
+        p->setOnPresets ([this, board] (juce::Component& button) { showPresets (*board, button); });
+        panel = std::move (p);
+    }
     else
     {
         if (auto* seq = dynamic_cast<Sequencer*> (&m); seq != nullptr && input == nullptr)
@@ -258,13 +276,8 @@ void MainView::show (Module& m, int page)
             seq->playFromKeyboard = [this] (bool on) { keysplit().playFromKeyboard (*part, on); };
         }
         auto p = std::make_unique<ModulePanel> (m);
-        p->onRemedy = [this, module = &m] (Module::Remedy r)
-        {
-            if (auto* c = dynamic_cast<ConvolutionReverb*> (module); c != nullptr && r == Module::Remedy::chooseImpulse) chooseRecording (*module, "Choose a recording of a space (an impulse response)", 64, [c] (const juce::String& f) { c->setOwn (f); });
-            else if (auto* t = dynamic_cast<TakesRecording*> (module); t != nullptr && r == Module::Remedy::chooseRecording) chooseRecording (*module, t->asksFor(), 256, [t] (const juce::String& f) { t->setOwn (f); });
-            else putRight (r);
-        };
-        if (input == nullptr) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });
+        p->onRemedy = [this, module = &m] (Module::Remedy r) { putRight (*module, r); };
+        if (input == nullptr || ! m.info.isInstrument) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });
         if (input == nullptr && randomizer::canChange (m)) p->setOnSurprise ([this, module = &m] (juce::Component& button) { showSurprise (*module, button); });
         p->showPage (page);
         panel = std::move (p);
@@ -290,6 +303,7 @@ void MainView::select (Part& p)
         show (p.sound().instrument());
     }
     refreshNames();
+    checkStage();
 }
 
 void MainView::showScreen (Screen s)
@@ -326,6 +340,96 @@ void MainView::putRight (Module::Remedy r)
     if (r != Module::Remedy::addVoice) return;
     // Muted, so that only the vocoder is heard. It listens all the same.
     if (auto* in = addInput (AudioInput::Kind::voice)) in->param ("mute").set (1.0f);
+}
+
+void MainView::putRight (Module& m, Module::Remedy r)
+{
+    auto* amp = dynamic_cast<TakesAmpFiles*> (&m);
+    const auto cabinet = [this, &m, amp] { chooseRecording (m, "Choose a recording of a cabinet (an impulse response)", 64, [amp] (const juce::String& f) { amp->setCabinet (f); }); };
+    if (amp != nullptr && r == Module::Remedy::chooseImpulse) return cabinet();
+    if (amp != nullptr && r == Module::Remedy::chooseCapture) return chooseCapture (m);
+    if (amp != nullptr && r == Module::Remedy::chooseCaptureOrImpulse)
+    {
+        juce::PopupMenu menu;
+        menu.addItem (1, "An amplifier: a capture of a real one (.nam)...");
+        menu.addItem (2, "A cabinet: an impulse response (.wav)...");
+        juce::Component::SafePointer<MainView> self (this);
+        menu.showMenuAsync (juce::PopupMenu::Options().withMousePosition(), [self, &m, cabinet] (int chosen)
+        {
+            if (self == nullptr || chosen == 0 || ! self->isShown (m)) return;
+            if (chosen == 1) self->chooseCapture (m); else cabinet();
+        });
+        return;
+    }
+    if (auto* c = dynamic_cast<ConvolutionReverb*> (&m); c != nullptr && r == Module::Remedy::chooseImpulse)
+        return chooseRecording (m, "Choose a recording of a space (an impulse response)", 64, [c] (const juce::String& f) { c->setOwn (f); });
+    if (auto* t = dynamic_cast<TakesRecording*> (&m); t != nullptr && r == Module::Remedy::chooseRecording)
+        return chooseRecording (m, t->asksFor(), 256, [t] (const juce::String& f) { t->setOwn (f); });
+    putRight (r);
+}
+
+bool MainView::isShown (const Module& m) const
+{
+    if (const auto* p = dynamic_cast<ModulePanel*> (panel.get())) return &p->shows() == &m;
+    if (const auto* p = dynamic_cast<PedalboardPanel*> (panel.get())) return p->shows (m);
+    return false;
+}
+
+void MainView::chooseCapture (Module& m)
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose a capture of an amplifier (.nam)", juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads"), "*.nam");
+    juce::Component::SafePointer<MainView> self (this);
+    using B = juce::FileBrowserComponent;
+    chooser->launchAsync (B::openMode | B::canSelectFiles, [self, &m] (const juce::FileChooser& c)
+    {
+        if (self == nullptr || c.getResult() == juce::File() || ! self->isShown (m)) return; // by now it may have been taken out
+        juce::String name;
+        if (const auto done = Capture::import (c.getResult(), name); done.failed()) { self->topBar.setProblem (done.getErrorMessage()); return; }
+        self->topBar.setProblem ({});
+        dynamic_cast<TakesAmpFiles&> (m).setCapture (name);
+        self->keyboard.takeFocus();
+    });
+}
+
+void MainView::openStage (Pedalboard& board)
+{
+    stageView = std::make_unique<StageView> (board, [this] { later ([] (MainView& v) { v.stageView = nullptr; v.keyboard.takeFocus(); }); });
+    surface.addAndMakeVisible (*stageView);
+    stageView->setBounds (surface.getLocalBounds());
+}
+
+void MainView::checkStage()
+{
+    if (stageView == nullptr) return;
+    auto isThere = false;
+    song.forEachModule ([&] (Module& m) { isThere = isThere || stageView->shows (m); });
+    if (isThere) return;
+    stageView = nullptr;
+    if (part == nullptr) return;
+    auto& chain = part->sound();
+    for (int i = 0; i < chain.numEffects(); ++i)
+        if (auto* board = dynamic_cast<Pedalboard*> (&chain.effectAt (i))) return openStage (*board);
+}
+
+void MainView::tryPedal (const PedalType* type)
+{
+    const auto turn = ++*demoNow;
+    host.playDemo ({});
+    if (type == nullptr) return;
+    juce::Component::SafePointer<MainView> self (this);
+    demoMaker.addJob ([self, type, turn, now = demoNow, sr = host.demoRate()]
+    {
+        auto sound = std::make_shared<juce::AudioBuffer<float>> (renderPedalDemo (*type, sr, [&] { return now->load() != turn; }));
+        if (sound->getNumSamples() == 0) return;
+        juce::MessageManager::callAsync ([self, sound, turn, now] { if (self != nullptr && now->load() == turn) self->host.playDemo (sound); });
+    });
+}
+
+void MainView::plugIn (AudioInput::Kind kind)
+{
+    auto* in = addInput (kind);
+    if (in == nullptr) return topBar.setProblem ("There is no room for another input");
+    edit (*in);
 }
 
 AudioInput* MainView::addInput (AudioInput::Kind kind)
@@ -372,6 +476,7 @@ void MainView::removeInput (AudioInput& in)
         if (v.input == gone) v.select (*v.part);
         v.song.removeInput (*gone);
         v.mixer.update();
+        v.checkStage();
     });
 }
 
@@ -589,10 +694,16 @@ void MainView::showSongMenu (juce::Component& button)
     m.addItem (7, "Import songs...");
     m.addSeparator();
     m.addItem (3, song.track.exists() ? "Change backing track..." : "Add backing track...");
+    m.addSeparator();
+    const auto isRoom = (int) song.inputs().size() < Song::maxInputs;
+    m.addItem (9, "Plug in a guitar, with pedals and an amplifier", isRoom);
+    m.addItem (10, "Plug in a bass, with pedals and an amplifier", isRoom);
     juce::Component::SafePointer<MainView> self (this);
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button), [self] (int r)
     {
         if (self == nullptr || r == 0) return;
+        if (r == 9) return self->plugIn (AudioInput::Kind::guitar);
+        if (r == 10) return self->plugIn (AudioInput::Kind::bass);
         if (r == 2) return self->askToSave (Saving::song);
         if (r == 3) return self->chooseTrack();
         if (r == 4) return self->showSetLists();
@@ -1086,6 +1197,7 @@ void MainView::followControllers()
         if (const auto beats = host.dawBeatsInBar.load(); beats >= 2 && beats <= 7 && beats != song.beatsInBar.choiceIndex() + 2)
             song.beatsInBar.set ((float) (beats - 2) / 5.0f);
     }
+    song.claimPresses();
     const auto moved = host.takeMoved();
     if (moved.empty()) return;
     song.sync(); // a program change may have come just before
@@ -1113,7 +1225,12 @@ void MainView::followControllers()
         {
             if (song.track.isPlaying()) song.track.pause(); else song.track.play();
         }
-        song.forEachModule ([&] (Module& x) { if (pressed (x.onOff)) x.enabled = ! x.enabled; });
+        song.forEachModule ([&] (Module& x)
+        {
+            if (pressed (x.onOff)) x.enabled = ! x.enabled;
+            if (auto* board = dynamic_cast<Pedalboard*> (&x); board != nullptr && board->takesPrograms() && Param::isProgram (m.code) && m.value >= 0.5f)
+                board->chooseScene (m.code % 256);
+        });
     }
 }
 
@@ -1195,6 +1312,7 @@ bool MainView::keyPressed (const juce::KeyPress& k)
     }
     if (k == juce::KeyPress::spaceKey) { setPlaying (! isPlaying()); return true; }
     if (k == juce::KeyPress::escapeKey && learnView.isOpen()) { learnView.close(); return true; }
+    if (k == juce::KeyPress::escapeKey && stageView != nullptr) { stageView = nullptr; return true; }
     if (k == juce::KeyPress::escapeKey) { host.panic(); return true; }
     if (k == juce::KeyPress ('s', juce::ModifierKeys::commandModifier, 0)) { chooseWhatToSave(); return true; }
     return false;
@@ -1213,6 +1331,7 @@ void MainView::chooseWhatToSave()
 
 bool MainView::isInPart (const Module& m) const
 {
+    if (input != nullptr && input->chain.positionOf (m) >= 0) return true; // or in the input that is on show
     const auto& chain = part->sound();
     return &m == &chain.instrument() || chain.positionOf (m) >= 0 || static_cast<const Module*> (chain.arpeggiator()) == &m || static_cast<const Module*> (chain.sequencer()) == &m;
 }
@@ -1330,7 +1449,7 @@ void MainView::showPresets (Module& m, juce::Component& button)
         if (r == saveItem) return self->askPresetName (*module);
         if (r == startItem || r >= readyFrom)
         {
-            module->apply (r >= readyFrom ? ready[(size_t) (r - readyFrom)].settings : Module::Settings {});
+            if (r >= readyFrom) module->applyPreset (ready[(size_t) (r - readyFrom)]); else module->apply ({});
             const auto* shown = dynamic_cast<ModulePanel*> (self->panel.get());
             if (shown != nullptr && &shown->shows() == module) self->show (*module, shown->currentPage());
             return self->showName();
@@ -1602,8 +1721,7 @@ void MainView::chooseRecording (Module& takes, const juce::String& title, int mo
     {
         if (self == nullptr || c.getResult() == juce::File()) return;
         // Only while it is still on show: by now it may have been taken out
-        auto* shown = dynamic_cast<ModulePanel*> (self->panel.get());
-        if (shown == nullptr || &shown->shows() != &takes) return;
+        if (! self->isShown (takes)) return;
         if ((double) c.getResult().getSize() > (double) mostMegabytes * 1024 * 1024) { self->topBar.setProblem ("That file is too big"); return; }
         juce::String name;
         const auto done = SampleStore::import (c.getResult(), name, [] { return false; }); // a few seconds of sound, copied at once

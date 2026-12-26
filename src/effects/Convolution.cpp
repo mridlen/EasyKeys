@@ -1,5 +1,6 @@
 #include "Convolution.h"
 #include "EffectTools.h"
+#include "ImpulseQueue.h"
 #include "../instruments/Samples.h"
 #include "Resources.h"
 
@@ -40,9 +41,6 @@ const Shape shapes[] {
     { 2.0f,  0.8f, 0.85f,  0,   0.0f,  0.0f,  1.0f, false }, // plate
     { 2.2f,  0.6f, 0.5f,   0,   0.0f,  0.0f,  1.0f, true  }, // spring
 };
-
-/** Reads every convolution's impulse responses into shape, one thread for all of them. */
-struct SharedQueue { juce::dsp::ConvolutionMessageQueue queue; };
 
 /** A short fade at the end, and a longer one when it is shortened, so it never stops with a click. */
 void fadeOut (juce::AudioBuffer<float>& b, double sr, float length)
@@ -380,7 +378,7 @@ private:
 
     static constexpr float loudness = 4.0f; // makes up for how quietly JUCE normalises a space
 
-    juce::SharedResourcePointer<SharedQueue> queue;
+    juce::SharedResourcePointer<ImpulseQueue> queue;
     juce::dsp::Convolution convolution;
     Param *space, *length, *predelay, *lowcut, *highcut, *width, *mix;
     double rate = 0.0;

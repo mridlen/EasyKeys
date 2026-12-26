@@ -34,6 +34,21 @@ std::unique_ptr<Module> createGrainDelay();
 
 std::unique_ptr<Module> createLooper(); // in Looper.cpp
 
+std::unique_ptr<Module> createPedalboard(); // in Pedalboard.cpp
+
+// In GuitarPedals.cpp: only for the pedalboard, see pedalTypes()
+std::unique_ptr<Module> createStompDrive();
+std::unique_ptr<Module> createOctaver();
+std::unique_ptr<Module> createBender();
+std::unique_ptr<Module> createVibe();
+std::unique_ptr<Module> createGate();
+std::unique_ptr<Module> createBoost();
+std::unique_ptr<Module> createVolumePedal();
+std::unique_ptr<Module> createGraphicEq();
+std::unique_ptr<Module> createTalker();
+std::unique_ptr<Module> createTouchFilter();
+std::unique_ptr<Module> createTuner();
+
 // In Pedals.cpp
 std::unique_ptr<Module> createCompressor();
 std::unique_ptr<Module> createLimiter();

@@ -180,6 +180,12 @@ were made for EasyKeys. The recordings are made by the program itself.
 
 **SIMDe** by Evan Nemerson and contributors. Licence: MIT. https://github.com/simd-everywhere/simde
 
+**NeuralAmpModelerCore** by Steven Atkinson and contributors plays captures of amplifiers (`.nam` files). Licence: MIT. https://github.com/sdatkinson/NeuralAmpModelerCore
+
+**Eigen** by Benoît Jacob, Gaël Guennebaud and contributors does its arithmetic. Licence: MPL-2.0. https://eigen.tuxfamily.org
+
+**JSON for Modern C++** by Niels Lohmann, included in NeuralAmpModelerCore, reads the files. Licence: MIT. https://github.com/nlohmann/json
+
 **Barlow** typeface, copyright 2017 The Barlow Project Authors. Licence: SIL Open Font License 1.1. https://github.com/jpt/barlow
 
 ## Names

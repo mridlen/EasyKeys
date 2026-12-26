@@ -47,6 +47,12 @@ Param* LearnView::chosenParam() const
 bool LearnView::take (int code, float value)
 {
     if (! isOpen()) return false;
+    if (Param::isPress (code))
+    {
+        // Notes and program changes, from a foot controller's switches: only for what is a switch itself
+        auto* c = dynamic_cast<ParamControl*> (chosen.getComponent());
+        if (c == nullptr || ! c->takesPresses() || value < 0.5f) return false;
+    }
     lastMoved = code;
     auto* p = chosenParam();
     if (p == nullptr || ! isListening) return false;
@@ -85,7 +91,7 @@ void LearnView::refresh()
 
     auto* p = chosenParam();
     forget.setVisible (p != nullptr && p->learned.code >= 0);
-    latching.setVisible (forget.isVisible() && p->spec.kind == Param::Kind::toggle);
+    latching.setVisible (forget.isVisible() && p->spec.kind == Param::Kind::toggle && ! Param::isProgram (p->learned.code));
     if (latching.isVisible()) latching.setButtonText (p->learned.isLatching ? "On while down" : "Each press switches");
     repaint();
 }
@@ -106,6 +112,8 @@ juce::String LearnView::message() const
     const auto* p = chosenParam();
     const juce::String moved = lastMoved >= 0 ? " Last moved: " + Param::nameOfController (lastMoved) + "." : juce::String();
     if (p == nullptr) return "Tap anything outlined, then move a slider, knob or button on your keyboard." + moved;
+    if (auto* c = dynamic_cast<ParamControl*> (chosen.getComponent()); c->takesPresses() && p->learned.code < 0)
+        return "Now press a switch on your foot controller, or a button on your keyboard. A note or a program change will do." + moved;
     if (p->learned.code < 0) return "Now move a slider, knob or button on your keyboard." + moved;
 
     auto s = "Follows " + Param::nameOfController (p->learned.code) + ".";

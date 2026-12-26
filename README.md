@@ -10,7 +10,7 @@ your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 - [Instruments](#instruments): [drum machines](#drum-machines), [guitars and basses](#guitars-and-basses), [mallets and bells](#mallets-and-bells),
   [organs and keys](#organs-and-keys), [samplers](#samplers), [plugins](#plugins), and synths: [analog monos](#synths-analog-monos), [analog polys](#synths-analog-polys),
   [chiptune](#synths-chiptune), [digital](#synths-digital), [virtual analog](#synths-virtual-analog), [voices](#synths-voices)
-- [Effects](#effects)
+- [Effects](#effects), and [playing a guitar or bass through EasyKeys](#playing-a-guitar-or-bass): pedals, scenes, amplifiers and captures
 - [Playing](#playing), [the sequencer](#the-sequencer-a-jam-box), [keyboards and keysplits](#keyboards-and-keysplits), [songs and set lists](#songs-and-set-lists),
   [inputs, backing tracks and recording](#inputs-backing-tracks-and-recording), [sounds and presets](#sounds-and-presets),
   [the computer](#the-computer)
@@ -251,9 +251,11 @@ Up to ten in each sound, in any order, and more than one of a kind if you like. 
 to add, swap, copy or remove. The effects' *Presets* buttons offer ready-made settings beside your own. *Plugins* that
 are effects go in the same row.
 
-- **Amplifier**: six amplifiers (clean, tweed, British, lead, bass and acoustic) with gain, tone controls, presence, a
-  power stage that sags, and a gate; then a loudspeaker cabinet out of six, or none, and where the microphone stands. For
-  the guitars and basses, and for anything else. Thirteen presets
+- **Amplifier**: nine amplifiers (clean, tweed, British, lead, bass, acoustic, a chiming combo, modern high gain and modern
+  bass) with gain, tone controls, presence, a power stage that sags, and a gate; then a loudspeaker cabinet out of nine, or
+  none, and where the microphone stands. *Tone: Linked* makes bass, middle and treble pull on each other as in a real
+  amplifier. It also plays captures of real amplifiers and your own cabinet recordings:
+  see [below](#captures-and-cabinets-of-your-own). For the guitars and basses, and for anything else
 - **Analog Color**: a little warmth, weight or shine, as from good studio equipment, for finishing a sound rather than distorting
   it. Tubes add the octaves, a transformer thickens the lows, a console rounds off the peaks, and an exciter wakes up the highs;
   with body and air to tilt the tone, and a picture of the overtones it adds. It does as much for a soft sound as for a loud one,
@@ -280,6 +282,7 @@ are effects go in the same row.
 - **Looper**: records what you play, goes round with it and adds more on top, with one press or footswitch to record, play and
   add, and another to stop and clear. Loops of up to a minute, as long as you played or to the next whole beat or bar,
   forwards or backwards, and older layers can fade. A loop isn't saved with the song
+- **Pedalboard**: up to fourteen guitar and bass pedals in a row, with scenes: see [below](#playing-a-guitar-or-bass)
 - **Phaser**
 - **Reverb**: a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width, modulation, early
   reflections, ducking and a pre-delay that can follow the tempo
@@ -291,6 +294,35 @@ are effects go in the same row.
 - **Tremolo**, which can follow the tempo too, its pulses on the beat
 - **Vocoder**, which gives your words to any sound you put it on, in up to 40 bands
 - **Wah**
+
+## Playing a guitar or bass
+
+*Song > Plug in a guitar* (or *a bass*) adds an input with a pedalboard and an amplifier on it, ready to play once the input's socket is
+chosen in the song mixer. Inputs start switched off, as a laptop's own microphone and speakers would howl. For the shortest delay, use an audio
+interface with an instrument (Hi-Z) input and a small buffer, 128 samples or fewer; the input's page says what the delay is.
+
+- **The pedalboard** is an effect like any other, so it goes on a synth or an organ too. *+ Pedal* shows every pedal there is, in groups,
+  with a line in plain words on what each does and what kind of pedal it is in the style of. **Try it** plays a short riff on a modelled guitar or bass,
+  first without the pedal and then with it, so that you can hear them all without a guitar at hand.
+  There are a tuner, boosts, compressors, a noise gate, overdrives, distortions and fuzzes, wahs, an octaver, a whammy, choruses, phasers, a vibe,
+  tremolos, echoes, reverbs, a looper and more; for bass a drive that keeps the lows clean, a fuzz, an envelope filter, a compressor, an equalizer and a preamp
+- Click a pedal to turn its knobs, and its silver switch to turn it on and off. Drag it to move it. Right-click it, or hold a finger on it, to swap, copy or remove it.
+  *More* shows everything else the effect in it can do. *Boards* has twelve ready-made boards beside your own
+- **Scenes**: eight a board. A scene is which pedals are on and how their knobs are set, all changed with one press. Press an unused
+  one and it starts as things are now; what you change next belongs to it. Echoes and reverbs ring on when they are switched off, unless *Echoes ring on* is off (click beside the pedals)
+- **A foot controller**: right-click a scene or a pedal's switch, choose *Connect a footswitch*, and press it. Any MIDI controller that sends
+  control changes, notes or program changes will do; a note or program that is connected no longer plays or changes layouts.
+  With *Programs choose scenes*, programs 1 to 8 choose the scenes without connecting anything. An expression pedal can be connected to any
+  knob; the wahs and the whammy follow one on controller 11 (or the mod wheel) by themselves, and volume pedals follow controller 7
+- **Stage view** shows the scenes, the pedals and the tuner over the whole window, to read and press while standing. `Escape` closes it
+
+### Captures and cabinets of your own
+
+- **Captures** (`.nam` files, from [Neural Amp Modeler](https://www.neuralampmodeler.com)) are real amplifiers and pedals learned by a neural
+  network. Thousands are shared by players. Choose *Your own capture* as the amplifier and then the file; it is copied to *My amplifiers*. Whether
+  the loudspeaker is in it is up to its maker: if it is, switch the cabinet off
+- **Cabinets** (impulse responses: `.wav`, `.aiff` or `.flac`): choose *Your own recording* as the cabinet
+- Both go with a song that is exported to another computer. Mind their makers' terms before you pass them on
 
 ## Playing
 
@@ -386,7 +418,7 @@ third stay in step.
 
 ## Inputs, backing tracks and recording
 
-- Up to four audio inputs in a song, for voice or guitar, each with gain, low cut, gate, compressor
+- Up to four audio inputs in a song, for voice, guitar or bass, each with gain, low cut, gate, compressor
   and the same effects as the keys. They start switched off, and no microphone is opened before
   a song has an input
 - A backing track for each song: WAV, AIFF, FLAC, Ogg or MP3, with a picture to jump around in and a
@@ -543,6 +575,11 @@ a file only you can read. Switching it off deletes the file.
     tools/easykeys-control set module=instrument param=cutoff value=800
     tools/easykeys-control set module=song param=tempo value=128
     tools/easykeys-control add-effect type=delay
+    tools/easykeys-control add-effect type=pedalboard position=1
+    tools/easykeys-control pedal-types
+    tools/easykeys-control add-pedal type=green
+    tools/easykeys-control set module=pedalboard.1 param=drive normalised=0.7
+    tools/easykeys-control scene scene=2 name=Solo
     tools/easykeys-control load-pattern name=House
     tools/easykeys-control play on=true
     tools/easykeys-control add-part where=linked

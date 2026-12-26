@@ -1,4 +1,5 @@
 #include "SongPack.h"
+#include "../effects/Capture.h"
 #include "SamplePacks.h"
 #include "../instruments/Samples.h"
 
@@ -13,6 +14,12 @@ constexpr auto trackPrefix = "packed:"; // a backing track that is in the pack, 
 bool isPlainName (const juce::String& n) { return n.isNotEmpty() && juce::File::createLegalFileName (n) == n && ! n.startsWith ("."); }
 }
 
+/** Where one of the player's own files is: a capture of an amplifier, or else a recording. */
+static juce::File ownFile (const juce::String& name)
+{
+    return (name.endsWithIgnoreCase (".nam") ? Capture::folder() : SampleStore::ownFolder()).getChildFile (name);
+}
+
 void SongPack::Uses::add (const juce::XmlElement& song)
 {
     if (auto* t = song.getChildByName ("Track"))
@@ -24,9 +31,10 @@ void SongPack::Uses::add (const juce::XmlElement& song)
         {
             if (e.getStringAttribute ("id") == "player")
                 for (auto* k : e.getChildWithTagNameIterator ("Key")) recordings.addIfNotAlreadyThere (k->getStringAttribute ("file"));
-            if (e.getStringAttribute ("id") == "convolution")
+            if (const auto id = e.getStringAttribute ("id"); id == "convolution" || id == "amp")
                 if (auto* i = e.getChildByName ("Impulse")) recordings.addIfNotAlreadyThere (i->getStringAttribute ("file"));
             if (auto* r = e.getChildByName ("Recording")) recordings.addIfNotAlreadyThere (r->getStringAttribute ("file")); // the Granular Synth's
+            if (auto* c = e.getChildByName ("Capture")) recordings.addIfNotAlreadyThere (c->getStringAttribute ("file")); // of an amplifier
             if (const auto bank = e.getStringAttribute ("bank"); bank.isNotEmpty()) packs.addIfNotAlreadyThere (bank);
             if (const auto plugin = e.getStringAttribute ("plugin"); plugin.isNotEmpty()) plugins.addIfNotAlreadyThere (plugin);
         }
@@ -61,7 +69,7 @@ juce::Result SongPack::write (const juce::File& to, const std::vector<std::pair<
     }
     for (const auto& r : uses.recordings)
     {
-        const auto f = SampleStore::ownFolder().getChildFile (r);
+        const auto f = ownFile (r);
         if (! isPlainName (r) || ! f.existsAsFile()) { leftOut.add ("the recording " + SampleStore::nameOfOwn (r) + ", which is missing"); continue; }
         zip.addFile (f, 0, "recordings/" + r);
         contents.createNewChildElement ("Recording")->setAttribute ("file", r);
@@ -177,7 +185,7 @@ juce::Result SongPack::install (SongLibrary& library, SetLists& lists, const juc
 {
     // Recordings are named by what is in them, so one that is there already is the same
     for (const auto& r : recordings)
-        if (const auto to = SampleStore::ownFolder().getChildFile (r); ! to.existsAsFile() && ! copyOut ("recordings/" + r, to))
+        if (const auto to = ownFile (r); ! to.existsAsFile() && ! copyOut ("recordings/" + r, to))
             return juce::Result::fail ("Can't write the recording " + SampleStore::nameOfOwn (r) + " to " + to.getParentDirectory().getFullPathName());
 
     // Backing tracks go in their folder; a file of the same name and size is taken to be the same

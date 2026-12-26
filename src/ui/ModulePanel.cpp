@@ -39,7 +39,7 @@ private:
 class ModulePanel::SectionView final : public juce::Component
 {
 public:
-    SectionView (Module& m, const Section& s) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix || s.graph.type == Graph::Type::sequence), accent (m.info.accent),
+    SectionView (Module& m, const Section& s, juce::Colour colour) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix || s.graph.type == Graph::Type::sequence), accent (colour),
                                                   columns (s.columns), ruled (s.ruled)
     {
         for (const auto& line : s.grid)
@@ -262,7 +262,9 @@ public:
     int gridRows() const { return (int) grid.size(); }
 };
 
-ModulePanel::ModulePanel (Module& m) : module (m), pages (m.panel()) 
+ModulePanel::ModulePanel (Module& m) : ModulePanel (m, m.panel(), { m.info.name, m.info.tagline, juce::Colour (m.info.accent) }) {}
+
+ModulePanel::ModulePanel (Module& m, std::vector<Page> p, Look l) : module (m), pages (std::move (p)), look (std::move (l))
 {
     status = module.status();
     madeBy = module.madeBy();
@@ -288,7 +290,7 @@ void ModulePanel::showRemedy()
     remedy = module.remedy();
     fix.setVisible (remedy != Module::Remedy::none);
     fix.setButtonText (remedy == Module::Remedy::addVoice ? "Add a microphone" : remedy == Module::Remedy::getSamples ? "Download..."
-                      : remedy == Module::Remedy::chooseImpulse || remedy == Module::Remedy::chooseRecording ? "Choose a file..." : "Switch inputs live");
+                      : remedy == Module::Remedy::chooseImpulse || remedy == Module::Remedy::chooseRecording || remedy == Module::Remedy::chooseCapture || remedy == Module::Remedy::chooseCaptureOrImpulse ? "Choose a file..." : "Switch inputs live");
     resized(); // the Presets button goes beside it
 }
 
@@ -338,7 +340,7 @@ void ModulePanel::showPage (int i)
         auto& views = rows.emplace_back();
         for (const auto& s : row)
         {
-            views.push_back (std::make_unique<SectionView> (module, s));
+            views.push_back (std::make_unique<SectionView> (module, s, look.accent));
             addAndMakeVisible (*views.back());
         }
     }
@@ -361,16 +363,16 @@ void ModulePanel::mouseDown (const juce::MouseEvent& e)
 
 void ModulePanel::paint (juce::Graphics& g)
 {
-    const auto accent = juce::Colour (module.info.accent);
+    const auto accent = look.accent;
     auto header = getLocalBounds().removeFromTop (headerHeight - 4);
     const auto font = theme::body (21.0f, true);
     g.setFont (font);
     g.setColour (accent);
-    g.drawText (module.info.name, header, juce::Justification::centredLeft);
-    header.removeFromLeft ((int) juce::GlyphArrangement::getStringWidth (font, module.info.name) + 12);
+    g.drawText (look.name, header, juce::Justification::centredLeft);
+    header.removeFromLeft ((int) juce::GlyphArrangement::getStringWidth (font, look.name) + 12);
     g.setFont (theme::body (14.5f));
     g.setColour (status.isEmpty() ? theme::dim : theme::text);
-    const auto about = madeBy.isEmpty() ? module.info.tagline : module.info.tagline + ": " + madeBy;
+    const auto about = madeBy.isEmpty() ? look.about : look.about + ": " + madeBy;
     header.setRight (headerRight());
     g.drawText (status.isEmpty() ? about : status, header.translated (0, 2), juce::Justification::centredLeft);
 

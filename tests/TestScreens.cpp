@@ -1,6 +1,8 @@
 // The screens, without a display, and control from outside.
 
 #include "Tests.h"
+#include "effects/Pedalboard.h"
+#include "ui/PedalboardPanel.h"
 
 EK_TEST ("MIDI learn")
 {
@@ -250,6 +252,27 @@ EK_TEST ("every knob is whole on every panel")
             if (c.numEffects() == Chain::maxEffects) c.removeEffect (0);
             if (auto* e = c.addEffect (t.id, c.numEffects()))
                 for (int p = 0; p < (int) e->panel().size(); ++p) look (*e, p);
+        }
+        // Every pedal on a board, with the knobs that it shows and all its others
+        while (c.numEffects() > 0) c.removeEffect (0);
+        auto& board = dynamic_cast<Pedalboard&> (*c.addEffect ("pedalboard", 0));
+        for (const auto& t : pedalTypes())
+        {
+            while (! board.pedals().empty()) board.removePedal (0);
+            const auto p = board.addPedal (t.id);
+            view.show (board, 0);
+            auto* shown = dynamic_cast<PedalboardPanel*> (view.shownPanel());
+            check (shown != nullptr && p != nullptr, t.name + " is on show");
+            if (shown == nullptr || p == nullptr) continue;
+            const auto pages = PedalboardPanel::pagesOf (*p);
+            for (int n = 0; n < (int) pages.size(); ++n)
+            {
+                shown->choose (p);
+                shown->knobsPanel()->showPage (n);
+                inspect (*shown, "pedal " + t.name + " page " + juce::String (n + 1) + when);
+                for (const auto& r : pages[(size_t) n].rows) for (const auto& s : r) for (const auto& row : s.lines) for (const auto& k : row)
+                    check (p->module->findParam (k.param) != nullptr, t.name + " has the knob " + k.param);
+            }
         }
         c.loadState (*before);
     }

@@ -34,7 +34,15 @@ FetchContent_Declare(fmt
 FetchContent_Declare(clap
     GIT_REPOSITORY https://github.com/free-audio/clap.git
     GIT_TAG e0657772aac32bb40ab383d9bc2e342ee77aab6a SOURCE_SUBDIR none) # 1.2.11
-FetchContent_MakeAvailable(JUCE simde sst_basic_blocks fmt clap)
+# Neural Amp Modeler Core, which plays captures of real amplifiers, and the two header-only libraries that it needs.
+# Its own copy of Eigen is a submodule, and left out.
+FetchContent_Declare(nam
+    GIT_REPOSITORY https://github.com/sdatkinson/NeuralAmpModelerCore.git
+    GIT_TAG c52bc01c510fefeb466b674a6f4441719f690177 GIT_SUBMODULES "" SOURCE_SUBDIR none) # 0.6.2
+FetchContent_Declare(eigen
+    GIT_REPOSITORY https://gitlab.com/libeigen/eigen.git
+    GIT_TAG bc3b39870ecb690a623a3f49149a358b95c5781d SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(JUCE simde sst_basic_blocks fmt clap nam eigen)
 
 # ---- Embedded resources ----------------------------------------------------
 set(PATCH_ZIP ${CMAKE_CURRENT_BINARY_DIR}/obxf_patches.zip)
@@ -60,14 +68,14 @@ add_library(easykeys_core STATIC
     src/instruments/VocoderModule.cpp src/instruments/OrganModule.cpp src/instruments/LadderModule.cpp
     src/instruments/ClavModule.cpp src/instruments/WaveModule.cpp src/instruments/SupersawModule.cpp src/instruments/BassLineModule.cpp src/instruments/MonoSynthModule.cpp src/instruments/VintagePolyModule.cpp src/instruments/FmMatrixModule.cpp src/instruments/GrandPolyModule.cpp src/instruments/MorphLeadModule.cpp src/instruments/HyperSynthModule.cpp src/instruments/PatchSynthModule.cpp src/instruments/PinSynthModule.cpp src/instruments/AtomicModule.cpp src/instruments/DuoSynthModule.cpp src/instruments/BinauralModule.cpp src/instruments/ChipModule.cpp src/instruments/ComputerChipModule.cpp src/instruments/Console8Module.cpp src/instruments/Console16Module.cpp src/instruments/PipeOrganModule.cpp src/instruments/Wavetables.cpp
     src/instruments/PianoModule.cpp src/instruments/Later.cpp src/instruments/MalletsModule.cpp src/instruments/ElectricPianoModule.cpp src/instruments/HeldModule.cpp src/instruments/HeldSounds.cpp src/instruments/StringMachineModule.cpp src/instruments/DrumsModule.cpp src/instruments/PhaseModule.cpp src/instruments/GranularModule.cpp src/instruments/Recordings.cpp src/instruments/SpectralModule.cpp src/instruments/HybridModule.cpp src/instruments/BlocksModule.cpp src/instruments/PluckedModule.cpp src/instruments/VoiceModule.cpp src/instruments/Speech.cpp
-    src/effects/Effects.cpp src/effects/Convolution.cpp src/effects/Arpeggiator.cpp src/effects/Sequencer.cpp src/effects/ReadyPatterns.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp src/effects/TapeAndAmp.cpp src/effects/AnalogColor.cpp src/effects/VocoderEffect.cpp src/effects/Modulators.cpp src/effects/Grains.cpp src/effects/Looper.cpp
+    src/effects/Effects.cpp src/effects/Convolution.cpp src/effects/Arpeggiator.cpp src/effects/Sequencer.cpp src/effects/ReadyPatterns.cpp src/effects/InputModule.cpp src/effects/Rotary.cpp src/effects/Pedals.cpp src/effects/TapeAndAmp.cpp src/effects/Capture.cpp src/effects/GuitarPedals.cpp src/effects/PedalTypes.cpp src/effects/Pedalboard.cpp src/effects/PedalDemo.cpp src/effects/AnalogColor.cpp src/effects/VocoderEffect.cpp src/effects/Modulators.cpp src/effects/Grains.cpp src/effects/Looper.cpp
     src/library/PatchLibrary.cpp src/library/Levels.cpp src/library/PresetImport.cpp src/library/SamplePacks.cpp src/library/SongLibrary.cpp src/library/SetLists.cpp src/library/SongPack.cpp src/library/SetPlayer.cpp
     src/plugins/Bell.cpp src/plugins/PluginLink.cpp src/plugins/PluginWorker.cpp src/plugins/PluginList.cpp src/plugins/ClapFormat.cpp
     src/app/AudioHost.cpp src/app/ControlServer.cpp
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
     src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/PluginPanel.cpp src/ui/PluginsView.cpp src/ui/PluginPicker.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp src/ui/KeyboardNumbers.cpp src/ui/PerformanceView.cpp
-    src/ui/SongMixer.cpp src/ui/SetListsView.cpp src/ui/SongsView.cpp src/ui/TempoView.cpp src/ui/NotesView.cpp src/ui/PatternGrid.cpp src/ui/SequencerGrid.cpp src/ui/InputPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp src/ui/MainViewControl.cpp
+    src/ui/SongMixer.cpp src/ui/SetListsView.cpp src/ui/SongsView.cpp src/ui/TempoView.cpp src/ui/NotesView.cpp src/ui/PatternGrid.cpp src/ui/SequencerGrid.cpp src/ui/InputPanel.cpp src/ui/PedalboardPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp src/ui/MainViewControl.cpp
     third_party/mts-esp/libMTSClient.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc
     third_party/msfa/fm_op_kernel.cc third_party/msfa/freqlut.cc third_party/msfa/lfo.cc third_party/msfa/pitchenv.cc
@@ -107,6 +115,36 @@ target_include_directories(fm_engine SYSTEM INTERFACE third_party)
 add_library(clap_headers INTERFACE)
 target_include_directories(clap_headers SYSTEM INTERFACE ${clap_SOURCE_DIR}/include)
 target_link_libraries(easykeys_core PRIVATE obxf_engine fm_engine clap_headers)
+
+# A library of its own, always made fast: a debug build of it couldn't keep up. Only Capture.cpp knows it.
+# A copy that looks whether a file has the numbers it should have: see src/effects/CaptureChecks.h
+set(NAM_CHECKED ${CMAKE_BINARY_DIR}/nam-checked)
+file(GLOB_RECURSE NAM_FILES RELATIVE ${nam_SOURCE_DIR} ${nam_SOURCE_DIR}/NAM/*.h ${nam_SOURCE_DIR}/NAM/*.cpp)
+set(NAM_SOURCES)
+foreach(f ${NAM_FILES})
+    file(READ ${nam_SOURCE_DIR}/${f} text)
+    string(REPLACE "std::vector<float>::iterator it = weights.begin();" "ek::capture::Reader it (weights);" text "${text}")
+    string(REPLACE "std::vector<float>::iterator" "ek::capture::Reader" text "${text}")
+    string(REGEX REPLACE "([^_A-Za-z])assert\\(" "\\1eigen_assert(" text "${text}") # which throws, and in every build
+    file(GENERATE OUTPUT ${NAM_CHECKED}/${f} CONTENT "${text}")
+    if(f MATCHES "\\.cpp$")
+        list(APPEND NAM_SOURCES ${NAM_CHECKED}/${f})
+    endif()
+endforeach()
+add_library(nam_core STATIC ${NAM_SOURCES})
+target_include_directories(nam_core SYSTEM PUBLIC ${NAM_CHECKED} ${nam_SOURCE_DIR}/Dependencies/nlohmann ${eigen_SOURCE_DIR})
+target_compile_definitions(nam_core PUBLIC NAM_SAMPLE_FLOAT NAM_ENABLE_A2_FAST EIGEN_MPL2_ONLY)
+set_target_properties(nam_core PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON POSITION_INDEPENDENT_CODE ON)
+if(MSVC)
+    target_compile_options(nam_core PRIVATE /utf-8 /bigobj /w /FI${CMAKE_CURRENT_SOURCE_DIR}/src/effects/CaptureChecks.h)
+    target_compile_definitions(nam_core PRIVATE _USE_MATH_DEFINES NOMINMAX)
+else()
+    target_compile_options(nam_core PRIVATE -w "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/src/effects/CaptureChecks.h")
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+        target_compile_options(nam_core PRIVATE -msse4.2) # as the rest: Eigen's types must be the same size on both sides
+    endif()
+endif()
+target_link_libraries(easykeys_core PRIVATE nam_core)
 
 # Aeolus, the pipe organ: compiled in here like the rest, so that JUCE is compiled once; its stops are embedded
 file(GLOB AEOLUS_SOURCES CONFIGURE_DEPENDS third_party/aeolus/aeolus/*.cpp third_party/aeolus/aeolus/dsp/*.cpp)
@@ -193,7 +231,7 @@ endif()
 enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
 set(TEST_FILES tests/Tests.cpp tests/TestInstruments.cpp tests/TestLaterInstruments.cpp tests/TestModels.cpp tests/TestSequencer.cpp tests/TestImports.cpp tests/TestSounds.cpp tests/TestAlike.cpp
-    tests/TestEffects.cpp tests/TestSongs.cpp tests/TestPlugins.cpp tests/TestScreens.cpp tests/TestReview.cpp)
+    tests/TestEffects.cpp tests/TestPedalboard.cpp tests/TestSongs.cpp tests/TestPlugins.cpp tests/TestScreens.cpp tests/TestReview.cpp)
 target_sources(easykeys_tests PRIVATE ${TEST_FILES})
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)
 if(MSVC)
@@ -206,6 +244,8 @@ target_link_libraries(easykeys_test_clap PRIVATE clap_headers)
 set_target_properties(easykeys_test_clap PROPERTIES PREFIX "" SUFFIX ".clap" CXX_VISIBILITY_PRESET hidden)
 add_dependencies(easykeys_tests easykeys_test_clap)
 target_compile_definitions(easykeys_tests PRIVATE EK_TEST_CLAP="$<TARGET_FILE:easykeys_test_clap>")
+# Small captures that come with the library that plays them
+target_compile_definitions(easykeys_tests PRIVATE EK_NAM_MODELS="${nam_SOURCE_DIR}/example_models")
 # Each section a test of its own, in its own process: ctest -R <name>, or --rerun-failed. Their names are read
 # from the files, again whenever one changes.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${TEST_FILES})

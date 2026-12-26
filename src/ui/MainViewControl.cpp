@@ -108,6 +108,9 @@ namespace
         "patterns, load-pattern {part?, name}: ready-made beats and lines for the sequencer",
         "effect-types: the effects there are",
         "add-effect {part?, type, position?}, remove-effect {part?, position}, move-effect {part?, from, to}",
+        "pedal-types: the pedals there are; pedals {part?, board?}: those on a board, and its scenes. \"board\" is the effect's position, needed only if there are several. "
+            "A pedal is a module too, as \"2.3\" or \"pedalboard.3\": the third on the board that is the second effect",
+        "add-pedal {part?, board?, type, position?}, remove-pedal {part?, board?, position}, move-pedal {part?, board?, from, to}, scene {part?, board?, scene, name?}",
         "presets {part?, module?}, load-preset {part?, module?, name}, save-preset {part?, module?, name, replace?}",
         "save-sound {part?, name, replace?}, save-keysplit {name, replace?}",
         "select-part {part}, add-part {where: layer | left | right | linked}, remove-part {part}, unlink-part {part}, move-part {part?, to}",
@@ -160,6 +163,19 @@ juce::var MainView::control (const juce::var& r)
         {
             t.params = { &song.current().level };
             t.name = song.current().name;
+            return t;
+        }
+        else if (name.containsChar ('.')) // a pedal: 2.3 is the third on the board that is the second effect
+        {
+            const auto board = name.upToFirstOccurrenceOf (".", false, false);
+            const auto i = board.getIntValue() - 1, k = name.fromFirstOccurrenceOf (".", false, false).getIntValue() - 1;
+            auto* b = juce::isPositiveAndBelow (i, chain.numEffects()) ? dynamic_cast<Pedalboard*> (&chain.effectAt (i)) : nullptr;
+            for (int e = 0; e < chain.numEffects() && b == nullptr && board == "pedalboard"; ++e) b = dynamic_cast<Pedalboard*> (&chain.effectAt (e));
+            if (b == nullptr || ! juce::isPositiveAndBelow (k, (int) b->pedals().size())) { t.error = "There is no pedal " + name; return t; }
+            const auto& p = *b->pedals()[(size_t) k];
+            t.module = p.module.get();
+            t.params = t.module->params();
+            t.name = p.type.name;
             return t;
         }
         else if (which.isInt() || which.isDouble() || name.containsOnly ("0123456789"))
@@ -417,6 +433,75 @@ juce::var MainView::control (const juce::var& r)
         return done (o);
     }
 
+    if (what == "pedal-types")
+    {
+        juce::Array<juce::var> list;
+        for (const auto& t : pedalTypes())
+        {
+            auto o = object();
+            o->setProperty ("type", t.id);
+            o->setProperty ("name", t.name);
+            o->setProperty ("group", t.group);
+            o->setProperty ("what", t.blurb);
+            o->setProperty ("inTheStyleOf", t.like);
+            list.add (juce::var (o.get()));
+        }
+        auto o = object();
+        o->setProperty ("pedals", list);
+        return done (o);
+    }
+
+    if (what == "pedals" || what == "add-pedal" || what == "remove-pedal" || what == "move-pedal" || what == "scene")
+    {
+        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
+        auto& chain = part->sound();
+        Pedalboard* board = nullptr;
+        for (int i = 0; i < chain.numEffects() && board == nullptr; ++i)
+            if (! has (r, "board") || (int) r["board"] - 1 == i) board = dynamic_cast<Pedalboard*> (&chain.effectAt (i));
+        if (board == nullptr) return failed (has (r, "board") ? "That effect isn't a pedalboard" : "There is no pedalboard in this part: add-effect with the type pedalboard");
+        const auto n = (int) board->pedals().size();
+        if (what == "add-pedal")
+        {
+            if (pedalType (text (r, "type")) == nullptr) return failed ("There is no pedal \"" + text (r, "type") + "\": see pedal-types");
+            if (board->addPedal (text (r, "type"), has (r, "position") ? juce::jlimit (0, n, (int) r["position"] - 1) : n) == nullptr) return failed ("There is no room for another pedal");
+        }
+        if (what == "remove-pedal")
+        {
+            const auto at = (int) r["position"] - 1;
+            if (! juce::isPositiveAndBelow (at, n)) return failed ("There is no pedal " + r["position"].toString());
+            board->removePedal (at);
+        }
+        if (what == "move-pedal")
+        {
+            const auto from = (int) r["from"] - 1, to = (int) r["to"] - 1;
+            if (! juce::isPositiveAndBelow (from, n) || ! juce::isPositiveAndBelow (to, n)) return failed ("Give \"from\" and \"to\", from 1 to " + juce::String (n));
+            board->movePedal (from, to);
+        }
+        if (what == "scene")
+        {
+            const auto i = (int) r["scene"] - 1;
+            if (! juce::isPositiveAndBelow (i, Pedalboard::numScenes)) return failed ("\"scene\" is from 1 to " + juce::String (Pedalboard::numScenes));
+            board->chooseScene (i);
+            if (has (r, "name")) board->nameScene (i, text (r, "name"));
+        }
+        if (what != "pedals") changed();
+        juce::Array<juce::var> list, scenes;
+        for (const auto& p : board->pedals())
+        {
+            auto o = object();
+            o->setProperty ("type", p->type.id);
+            o->setProperty ("name", p->type.name);
+            o->setProperty ("on", p->module->enabled.load());
+            list.add (juce::var (o.get()));
+        }
+        for (int i = 0; i < Pedalboard::numScenes; ++i) if (board->isSceneUsed (i)) { auto o = object(); o->setProperty ("scene", i + 1); o->setProperty ("name", board->sceneName (i)); scenes.add (juce::var (o.get())); }
+        auto o = object();
+        o->setProperty ("pedals", list);
+        o->setProperty ("scenes", scenes);
+        o->setProperty ("scene", board->scene() + 1);
+        return done (o);
+    }
+
     if (what == "add-effect" || what == "remove-effect" || what == "move-effect")
     {
         if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
@@ -470,7 +555,7 @@ juce::var MainView::control (const juce::var& r)
             const auto it = std::find_if (ready.begin(), ready.end(), [&] (const auto& p) { return p.name == name; });
             if (it != ready.end() && ! library.presetExists (name, PatchLibrary::presetKey (*t.module)))
             {
-                t.module->apply (it->settings);
+                t.module->applyPreset (*it);
                 if (const auto* shown = dynamic_cast<ModulePanel*> (panel.get()); shown != nullptr && &shown->shows() == t.module)
                     show (*t.module, shown->currentPage());
             }

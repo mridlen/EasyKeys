@@ -3,6 +3,7 @@
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <map>
 #include <optional>
+#include "../core/Handover.h"
 #include "../core/Song.h"
 #include "../core/Urgency.h"
 #include "../core/Recorder.h"
@@ -69,6 +70,11 @@ public:
         on average, as that is told once for each block. */
     double behindMs() const noexcept { return outputMs.load (std::memory_order_relaxed) + halfBlockMs.load (std::memory_order_relaxed); }
     static float positionOf (float gain) { return std::pow (gain, 0.6f); } // on its slider
+
+    /** Something short to listen to, such as what a pedal sounds like: beside the song, and not recorded. None to stop. Message thread. */
+    void playDemo (std::shared_ptr<const juce::AudioBuffer<float>>);
+    double demoRate() const noexcept { return rateForDemos; } // what it should be made for
+    bool isDemoPlaying() const noexcept { return demoPlays; }
 
     /** Sliders, knobs and buttons moved on the keyboard since this was last called, in order. Message thread. */
     struct Moved { int code; float value; double when; }; // when: as juce::Time::getMillisecondCounterHiRes()
@@ -143,6 +149,13 @@ private:
     std::map<juce::String, Held> held;
     juce::MidiBuffer spread; // with markers for the keyboards
     DawPosition daw;
+    Handover<const juce::AudioBuffer<float>> demos;
+    int demoAt = 0;       // audio thread, as is the next
+    float demoGain = 1.0f;
+    std::atomic<bool> demoPlays { false };
+    std::atomic<double> rateForDemos { 48000.0 };
+    void addDemo (juce::AudioBuffer<float>&) noexcept;
+
     juce::CriticalSection movedLock;
     std::vector<Moved> moved;
     // From the DAW, on the audio thread, which takes no lock
