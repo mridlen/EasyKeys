@@ -31,8 +31,10 @@ All the effects that a sound can have, plugins included, but no instrument, arpe
 - `Chain` always has a source, an instrument or an audio input: it needs a third kind that takes the mix as it comes.
 - Saved with the song, and songs without it sound as they did. Presets, MIDI learn and the control API (`add-effect` and the others go by part) should reach it.
 - It must run on while echoes ring out, and cost nothing while it is empty.
-- To decide: whether the Vocoder effect belongs there, as the microphone it listens to may be in the mix too; and whether a new song starts
-  with anything in the chain (proposed: empty).
+- Decided 2026-12-27: the Vocoder effect is allowed there as well. The microphone it listens to can be muted in the song mixer, so that its plain voice isn't
+  in the mix too.
+- Decided 2026-12-27: a new song starts with none, as long as a limiter without delay is always on. It is: the one in `AudioHost`, with no look-ahead
+  and no switch, comes after the song and the main volume, and recordings have one like it. Keep it so.
 
 ### What the code review left
 From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (see In review):
