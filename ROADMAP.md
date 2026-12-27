@@ -55,14 +55,18 @@ Asked 2026-12-27. All in `LayoutBar` and `TempoView`.
     it is: the track's Play runs the sequencers too, and stopping the sequencers pauses the track.
   - `Space` stays as it is: the track, or the sequencers in a song without one. The README names *Play*, *Tap* and *Start* in several places.
 
-### A search box in the Songs window
+### Finding songs: a search box, and Open recent
 Asked 2026-12-27, for when there are many songs. *Songs...* in the song menu opens the list of all saved songs (`SongsView`): give it a box above the list that leaves
 only the songs whose name has what is typed.
 - As the sounds list does it (`PatchBrowser`): "Search songs" while it is empty, capitals don't matter, and several words may come in any order.
 - The keyboard starts in the box. Down goes to the list, Enter opens the song when one is chosen or only one is left, and Escape empties the box first.
 - What is hidden must not stay chosen, or *Delete* and *Export* would take songs that can't be seen.
 - After a rename or a delete the search stays. A renamed song that no longer fits is shown all the same, or it would seem gone. With nothing found, say so.
-- Not asked, to decide: the song menu's *Open* and the set lists' way to add songs are plain menus of every song, and get long in the same way.
+- **Open recent** (decided 2026-12-27): *Open* in the song menu gets that name and shows only the ten songs opened or saved last, the latest first, with the open one
+  ticked. Every song is in *Songs...*. The order has to be remembered from one start to the next, on this computer; renaming and deleting a song go for
+  this list too. The first time, before anything is remembered, go by when the songs' files were last changed.
+- **Set lists** (decided 2026-12-27): adding songs to a set gets the same search box. It is a menu of every song now (`SetListsView::addSongs`), and a menu can't have a box to type in, so it
+  becomes a small list that opens from the button. Songs that are in the set already stay ticked, and *All of them* stays, for when nothing is searched for.
 
 ### Effects on the master mix
 Asked 2026-12-27. Effects are on each sound or audio input today; the user wants a chain of them on the whole mix too, reached from one of the mixers.
