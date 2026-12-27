@@ -12,6 +12,15 @@ How work goes in:
 
 ## Next
 
+### "Audio" becomes "Settings"
+Asked 2026-12-27. The *Audio* button at the top opens a window that has long held more than audio: the sound device, the keyboards and
+their numbers, and the switch that lets other programs control EasyKeys. Call the button and the window **Settings**.
+- The button (`TopBar.h`), which is 66 wide and needs room for the longer word, and the window's title (`MainView::showAudioSettings`).
+- The texts that send the player there: "Choose one under Audio" (`InputModule.cpp`), "A smaller buffer, under Audio" (`InputPanel.cpp`)
+  and "Keyboard numbers are set in Audio settings" (`SplitView.cpp`). `TestSongs.cpp` looks for "Audio" in the first.
+- `README.md`, in three places: the keyboards' numbers, dropouts, and *Audio > Let other programs on this computer control EasyKeys*.
+- "Audio input" stays: that is a kind of sound, not the window.
+
 ### What the code review left
 From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (see In review):
 - Still to read line by line: the instruments and our changes to `third_party`. They were run hard, not read.
