@@ -29,7 +29,9 @@ only the version numbers were asked for, the rest is proposed.
 - **Songs from 1.0 must always open.** Keep a set of files saved by 1.0 (songs, sounds, set lists, a pack, a VST3 session) in the tests, and open them in every build.
 - **The licence in every download.** Today they hold only the program: no `LICENSE`, no `CREDITS.md` (it is in the program, under *Credits*) and no word on where the source is.
 - **The Mac download** is for Apple processors only, though nothing says so, and the bundle isn't sealed with a signature, not even an ad-hoc one. Build it for both kinds of
-  processor or name it for the one, sign it ad hoc, and try it on a Mac. Without Apple's paid signature, say in the README how to open it.
+  processor or name it for the one, sign it ad hoc (free), and try it on a Mac. Decided 2026-12-27: no paid Apple signature. Instead, proposed: the README says how to allow the
+  download the first time (*System Settings > Privacy & Security > Open Anyway*), and `install.sh` works on a Mac too, for those who would rather build it: a program built
+  on the Mac itself isn't stopped.
 - **Trying it by hand on Windows and macOS**: only Linux has been. Start, sound, a keyboard, download a sample pack, a plugin, save and reopen a song, quit. And the VST3 in a
   real DAW, as its ID can't change afterwards.
 - **The muting bug** (below): found, or knowingly released with. It is the one open bug that could silence somebody on stage.
@@ -37,7 +39,7 @@ only the version numbers were asked for, the rest is proposed.
 **Good to have**
 - The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38 (Ubuntu 24.04, Debian 13 or newer). An AppImage or Flatpak built on an older system would do for both.
   Say what each system needs in the README.
-- An installer for Windows, and signing for Windows and macOS. Both signatures cost money each year.
+- An installer for Windows. Signing it costs money as well.
 - A short page for somebody new: download, first sound, connect a keyboard. The README is a reference.
 - A place to report bugs: a form on GitHub that asks for the version, the system and the song.
 - Tests for a song that can't be saved and a keyboard unplugged and plugged in again (see below), and listening through the instruments (see below).
