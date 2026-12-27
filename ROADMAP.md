@@ -12,8 +12,39 @@ How work goes in:
 
 ## Next
 
+### Release 1.0
+Asked 2026-12-27. From then on each release is 1.0.1, 1.0.2 and so on, not "0.1.0 (build 180)". What was found missing for it, in order of weight;
+only the version numbers were asked for, the rest is proposed.
+
+**Version numbers**
+- The first is `v1.0.0`. After that GitHub adds one to the last number of the newest release by itself, so nobody has to edit a file. 1.1 is chosen by hand, in `CMakeLists.txt`.
+- The number is worked out before the build and given to it, so that the program, the VST3, the tag and the names of the downloads all say the same.
+- Changes to documents alone make no release, or they would use up numbers.
+- Show the version in the program (nothing does today), in *Settings* or *Credits*, so that a report can say which one it is.
+
+**Needed before 1.0**
+- **Songs from a newer EasyKeys.** Songs, sounds and set lists are saved with `format="1"`, but nothing reads it; only song packs refuse a newer one. An older EasyKeys
+  would open a newer song, drop what it doesn't know, and lose it at the next save. The DAW's session (`version="1"`) likewise. The check must be in 1.0 itself: it can't be added to
+  copies that people already have.
+- **Songs from 1.0 must always open.** Keep a set of files saved by 1.0 (songs, sounds, set lists, a pack, a VST3 session) in the tests, and open them in every build.
+- **The licence in every download.** Today they hold only the program: no `LICENSE`, no `CREDITS.md` (it is in the program, under *Credits*) and no word on where the source is.
+- **The Mac download** is for Apple processors only, though nothing says so, and the bundle isn't sealed with a signature, not even an ad-hoc one. Build it for both kinds of
+  processor or name it for the one, sign it ad hoc, and try it on a Mac. Without Apple's paid signature, say in the README how to open it.
+- **Trying it by hand on Windows and macOS**: only Linux has been. Start, sound, a keyboard, download a sample pack, a plugin, save and reopen a song, quit. And the VST3 in a
+  real DAW, as its ID can't change afterwards.
+- **The muting bug** (below): found, or knowingly released with. It is the one open bug that could silence somebody on stage.
+
+**Good to have**
+- The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38 (Ubuntu 24.04, Debian 13 or newer). An AppImage or Flatpak built on an older system would do for both.
+  Say what each system needs in the README.
+- An installer for Windows, and signing for Windows and macOS. Both signatures cost money each year.
+- A short page for somebody new: download, first sound, connect a keyboard. The README is a reference.
+- A place to report bugs: a form on GitHub that asks for the version, the system and the song.
+- Tests for a song that can't be saved and a keyboard unplugged and plugged in again (see below), and listening through the instruments (see below).
+- Release notes for 1.0 written by hand: what EasyKeys is. Later ones can stay automatic.
+
 ### What the code review left
-From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (see In review):
+From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (PR #34):
 - Still to read line by line: the instruments and our changes to `third_party`. They were run hard, not read.
 - The envelope is written out in 14 instruments and the smoothed saw in 11. To be shared only when one of them is worked on anyway.
 - To try with a real keyboard: unplugged while a key is down, and plugged in again.
@@ -83,30 +114,7 @@ made invalid numbers. It isn't known to be this bug.
 
 ## In review
 
-- **Clearer names and buttons, finding songs, and effects on the whole song** (asked 2026-12-27, PR #36):
-  - *Audio* is called *Settings*. The backing track's *Options* became a down arrow at its title, and its Play, Start over and Loop are symbols, side by side.
-  - The layouts' *Options* became an arrow on the tab of the one that is played, which stays wide enough for it. *Tap* is only in the tempo box, where a pedal can still
-    be connected to it, and where the tempo can be typed; tenths switch *Decimal BPM* on.
-  - *Play sequencer* and *Play track* tell the two Plays apart. Only the names changed: sequencers and a backing track are seldom used together, so what happens
-    then stays as it was. *Start* in the tempo box went, as it did the same as *Play sequencer*.
-  - A search box in *Songs...* and for adding songs to a set list. *Open recent* in the song menu has the ten songs opened or saved last, remembered on this computer.
-  - Effects on the whole song, from *Effects* on the *Whole song* strip of the song mixer: before the song's volume, without the click, the Vocoder allowed. A new
-    song has none. The limiter in `AudioHost`, without delay and always on, stays last: keep it so. To try by ear: a compressor on a full mix.
-
-- **Guitar and bass** (asked 2026-12-26): a Pedalboard effect with forty-odd pedals and a picker that says what each does and plays it (*Try it*), eight scenes,
-  footswitches on controllers, notes and programs, a stage view with a large tuner; bass pedals, an octaver and a whammy; three more amplifiers and cabinets, a
-  linked tone stack, the player's own cabinet recordings, and `.nam` captures of real amplifiers. *Plug in a guitar* or *a bass* in the Song menu sets it all up.
-  Made without a guitar or a foot controller at hand: the levels and pitches are measured, the feel is a best guess. To try with real ones: the delay, how the drives
-  answer to picking, the tuner on a real string, and a real foot controller.
-
-- **The Supersaw's filter knobs, and the code review with its fixes** (asked 2026-12-25):
-  - Whole knobs for the Supersaw's cutoff, resonance, envelope and key track, in place of the filter's picture. With a backing track loaded they were dots.
-  - On every panel the knobs come first now, and a picture gets what is left or goes. Where a page is still too full, its knobs are all a little smaller.
-    The same trouble showed on 10 other instruments, found by the test that now has a backing track too.
-  - The report, and all 23 of its findings fixed. For the player: a keyboard's own Start and Stop buttons work, the arpeggiator switched on
-    with the pedal down no longer leaves notes hanging, an unplugged keyboard lets go of its keys, plugins follow the song's tempo, no note is lost
-    while the instrument is changed, and the Modelled Guitar and Bass are as loud at every sample rate. A sound takes 2.3 MB rather than 6.4.
-  - In the Linux downloads, a synth played after the OB could go silent and stay so. Found by GitHub's tests of this.
+Nothing.
 
 ## Ideas mentioned, not scheduled
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
@@ -118,6 +126,28 @@ made invalid numbers. It isn't known to be this bug.
 
 ## Done
 
+- **Clearer names and buttons, finding songs, and effects on the whole song** (asked 2026-12-27, PR #36):
+  - *Audio* is called *Settings*. The backing track's *Options* became a down arrow at its title, and its Play, Start over and Loop are symbols, side by side.
+  - The layouts' *Options* became an arrow on the tab of the one that is played, which stays wide enough for it. *Tap* is only in the tempo box, where a pedal can still
+    be connected to it, and where the tempo can be typed; tenths switch *Decimal BPM* on.
+  - *Play sequencer* and *Play track* tell the two Plays apart. Only the names changed: sequencers and a backing track are seldom used together, so what happens
+    then stays as it was. *Start* in the tempo box went, as it did the same as *Play sequencer*.
+  - A search box in *Songs...* and for adding songs to a set list. *Open recent* in the song menu has the ten songs opened or saved last, remembered on this computer.
+  - Effects on the whole song, from *Effects* on the *Whole song* strip of the song mixer: before the song's volume, without the click, the Vocoder allowed. A new
+    song has none. The limiter in `AudioHost`, without delay and always on, stays last: keep it so. To try by ear: a compressor on a full mix.
+- **Guitar and bass** (PR #35, asked 2026-12-26): a Pedalboard effect with forty-odd pedals and a picker that says what each does and plays it (*Try it*), eight scenes,
+  footswitches on controllers, notes and programs, a stage view with a large tuner; bass pedals, an octaver and a whammy; three more amplifiers and cabinets, a
+  linked tone stack, the player's own cabinet recordings, and `.nam` captures of real amplifiers. *Plug in a guitar* or *a bass* in the Song menu sets it all up.
+  Made without a guitar or a foot controller at hand: the levels and pitches are measured, the feel is a best guess. To try with real ones: the delay, how the drives
+  answer to picking, the tuner on a real string, and a real foot controller.
+- **The Supersaw's filter knobs, and the code review with its fixes** (PR #34, asked 2026-12-25):
+  - Whole knobs for the Supersaw's cutoff, resonance, envelope and key track, in place of the filter's picture. With a backing track loaded they were dots.
+  - On every panel the knobs come first now, and a picture gets what is left or goes. Where a page is still too full, its knobs are all a little smaller.
+    The same trouble showed on 10 other instruments, found by the test that now has a backing track too.
+  - The report, and all 23 of its findings fixed. For the player: a keyboard's own Start and Stop buttons work, the arpeggiator switched on
+    with the pedal down no longer leaves notes hanging, an unplugged keyboard lets go of its keys, plugins follow the song's tempo, no note is lost
+    while the instrument is changed, and the Modelled Guitar and Bass are as loud at every sample rate. A sound takes 2.3 MB rather than 6.4.
+  - In the Linux downloads, a synth played after the OB could go silent and stay so. Found by GitHub's tests of this.
 - **PR #33**:
   - The sequencer, the arpeggiator and the click no longer drop a step that falls between two blocks of sound: at 44.1 kHz and
     120 BPM that was one in 256. Listen to "Jam - Acid riff" again, in case there is a second cause.
