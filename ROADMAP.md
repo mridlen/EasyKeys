@@ -38,13 +38,10 @@ Asked 2026-12-27. All in `LayoutBar` and `TempoView`.
   or a pedal could no longer be connected to it by MIDI learn. Learned pedals keep working. The tooltip and tap tests in `TestScreens.cpp` use the one that goes.
 - **Typing the tempo**: a click on the number in the tempo box makes it a field; Enter sets it, Escape leaves it. Held to the range of the knob. Typing
   tenths, such as 92.5, switches *Decimal BPM* on (proposed). While typing, digits must not change the layout, nor letters play notes. Off while a DAW's tempo is followed.
-- **Two Play buttons**, one for the sequencers here and one for the backing track. They aren't alike: the track's runs the sequencers as well, while
-  this one leaves the track alone when it starts, but pauses it when it stops. The *Start* in the tempo box is a third, for the same as this one.
-  - Proposed, from the user's idea: name them for what they play, *Play sequencer* / *Stop sequencer* here and *Play track* / *Pause track* there, in the room that Tap and
-    Options leave. *Stop sequencer* then leaves the track alone, but the sequencers go with a track that plays: decide whether they
-    should stop by themselves then. *Start* in the tempo box goes, or is named the same.
-  - The other way: one Play for the whole song, that starts the track and the sequencers, and only shows a track's own Play when there is a use for it. Simpler to look
-    at, but the sequencers can then not be run without the track.
+- **Two Play buttons**, one for the sequencers here and one for the backing track: name them for what they play, *Play sequencer* / *Stop sequencer* here and
+  *Play track* / *Pause track* there, in the room that Tap and Options leave. *Start* in the tempo box does the same as the one here: it goes, or gets the same name.
+  - Only the names change. The user doesn't expect people to use sequencers and a backing track together (2026-12-27), so what happens then stays as
+    it is: the track's Play runs the sequencers too, and stopping the sequencers pauses the track.
   - `Space` stays as it is: the track, or the sequencers in a song without one. The README names *Play*, *Tap* and *Start* in several places.
 
 ### Effects on the master mix
