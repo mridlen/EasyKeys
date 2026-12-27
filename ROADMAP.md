@@ -36,7 +36,8 @@ still enough for a finger.
 - Draw them as shapes, as `ChainStrip` does with its arrows. A symbol from a font may look different or be missing on another system.
 - The words stay in the tooltip and as the name for screen readers: *Play track* / *Pause track* and *Start over*. Play's tooltip only says "Space bar" now.
 - MIDI learn on *Play* stays.
-- *Loop*, beside them, could have a symbol too, two arrows going round (proposed), so that the row looks like one thing.
+- *Loop* gets a symbol too, two arrows going round, and moves from the right end of the bar to the other two: Play, Start over, Loop, then the title (decided
+  2026-12-27). It stays lit while it is on, and its tooltip says *Loop*.
 - *Play sequencer* (below) keeps its words. That also tells the two apart.
 
 ### The bar of layouts: a menu on the layout, no Tap, a tempo to type, and two Plays told apart
