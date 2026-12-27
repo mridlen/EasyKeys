@@ -1,4 +1,5 @@
 #include "../plugins/PluginWorker.h"
+#include "../core/Version.h"
 
 namespace ek
 {
@@ -10,7 +11,7 @@ class Worker final : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override    { return "EasyKeys worker"; }
-    const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
+    const juce::String getApplicationVersion() override { return version(); }
     bool moreThanOneInstanceAllowed() override          { return true; }
 
     void initialise (const juce::String&) override

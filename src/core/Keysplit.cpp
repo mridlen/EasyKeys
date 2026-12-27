@@ -1,4 +1,5 @@
 #include "Keysplit.h"
+#include "SavedFormat.h"
 #include "Keyboards.h"
 #include "../instruments/PlayerModule.h"
 #include "../instruments/PluginModule.h"
@@ -718,6 +719,7 @@ std::unique_ptr<juce::XmlElement> Keysplit::saveState() const
 
 bool Keysplit::loadState (const juce::XmlElement& xml)
 {
+    if (saved::isNewer (xml)) return false;
     if (xml.hasTagName ("Chain"))
     {
         while (playing.size() > 1) removePart (*playing.back());

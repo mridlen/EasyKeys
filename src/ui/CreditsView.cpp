@@ -1,4 +1,5 @@
 #include "CreditsView.h"
+#include "../core/Version.h"
 #include "Resources.h"
 
 namespace ek
@@ -20,6 +21,9 @@ CreditsView::CreditsView()
         text.setColour (juce::TextEditor::textColourId, colour);
         text.insertTextAtCaret (s);
     };
+
+    write ("EasyKeys " + juce::String (version()) + "\n", theme::body (15.5f, true), theme::text);
+    write ("Free software, under the GNU Affero General Public License 3.0. The source is at https://github.com/mridlen/EasyKeys\n\n", theme::body (15.5f), theme::text.withAlpha (0.8f));
 
     // Only the little Markdown that CREDITS.md uses: headings and **bold**
     for (const auto& line : juce::StringArray::fromLines (juce::String::fromUTF8 (Resources::CREDITS_md, Resources::CREDITS_mdSize)))

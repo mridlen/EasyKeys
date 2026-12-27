@@ -8,38 +8,24 @@ How work goes in:
 - Before a pull request: the release tests, then the full memory (ASAN) and thread (TSAN) checks from clean builds.
 - Builds use two jobs at most (`-j2`).
 - CI must stay green on Linux, macOS and Windows. Tests wait for conditions, never for fixed times.
+- What an older EasyKeys would lose from a song raises the number in `src/core/SavedFormat.h`. Songs from every release keep opening.
 - Every instrument, sample set, impulse response or library added is credited in `CREDITS.md` and in the app.
 
 ## Next
 
 ### Release 1.0
-Asked 2026-12-27. From then on each release is 1.0.1, 1.0.2 and so on, not "0.1.0 (build 180)". What was found missing for it, in order of weight;
-only the version numbers were asked for, the rest is proposed.
+Asked 2026-12-27. The version numbers and most of what 1.0 needs are in review, below. Until `EASYKEYS_STAGE` in `CMakeLists.txt` is made empty, merging
+publishes previews, `1.0.0-rc.1` and so on; the merge that empties it publishes 1.0.0.
 
-**Version numbers**
-- The first is `v1.0.0`. After that GitHub adds one to the last number of the newest release by itself, so nobody has to edit a file. 1.1 is chosen by hand, in `CMakeLists.txt`.
-- The number is worked out before the build and given to it, so that the program, the VST3, the tag and the names of the downloads all say the same.
-- Changes to documents alone make no release, or they would use up numbers.
-- Show the version in the program (nothing does today), in *Settings* or *Credits*, so that a report can say which one it is.
-
-**Needed before 1.0**
-- **Songs from a newer EasyKeys.** Songs, sounds and set lists are saved with `format="1"`, but nothing reads it; only song packs refuse a newer one. An older EasyKeys
-  would open a newer song, drop what it doesn't know, and lose it at the next save. The DAW's session (`version="1"`) likewise. The check must be in 1.0 itself: it can't be added to
-  copies that people already have.
-- **Songs from 1.0 must always open.** Keep a set of files saved by 1.0 (songs, sounds, set lists, a pack, a VST3 session) in the tests, and open them in every build.
-- **The licence in every download.** Today they hold only the program: no `LICENSE`, no `CREDITS.md` (it is in the program, under *Credits*) and no word on where the source is.
-- **The Mac download** is for Apple processors only, though nothing says so, and the bundle isn't sealed with a signature, not even an ad-hoc one. Build it for both kinds of
-  processor or name it for the one, sign it ad hoc (free), and try it on a Mac. Decided 2026-12-27: no paid Apple signature. Instead, proposed: the README says how to allow the
-  download the first time (*System Settings > Privacy & Security > Open Anyway*), and `install.sh` works on a Mac too, for those who would rather build it: a program built
-  on the Mac itself isn't stopped.
-- **Trying it by hand on Windows and macOS**: only Linux has been. Start, sound, a keyboard, download a sample pack, a plugin, save and reopen a song, quit. And the VST3 in a
-  real DAW, as its ID can't change afterwards.
+**Still needed before 1.0**
+- **Trying it by hand.** The user will, from 2026-12-29: on Windows the program and the VST3 in a DAW, on a Mac the program built with `install.sh` (a company Mac, so no DAW on
+  it). Start, sound, a keyboard, download a sample pack, a plugin, save and reopen a song, quit. Nobody has tried the VST3 in a DAW on a Mac: say so in the release notes.
 - **The muting bug** (below): found, or knowingly released with. It is the one open bug that could silence somebody on stage.
+- Then make the files in `tests/saved/1.0` once more if the format changed since, and never again after the release.
 
 **Good to have**
-- The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38 (Ubuntu 24.04, Debian 13 or newer). An AppImage or Flatpak built on an older system would do for both.
-  Say what each system needs in the README.
-- An installer for Windows. Signing it costs money as well.
+- The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38. An AppImage or Flatpak built on an older system would do for both.
+- An installer for Windows. Signing it costs money, as Apple's does: decided 2026-12-27, no paid signature for the Mac.
 - A short page for somebody new: download, first sound, connect a keyboard. The README is a reference.
 - A place to report bugs: a form on GitHub that asks for the version, the system and the song.
 - Tests for a song that can't be saved and a keyboard unplugged and plugged in again (see below), and listening through the instruments (see below).
@@ -52,8 +38,8 @@ From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed
 - To try with a real keyboard: unplugged while a key is down, and plugged in again.
 
 ### What the tests don't cover yet
-From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, a song that can't be
-saved (disk full, folder not writable), and a song file from a newer EasyKeys.
+From the review of the tests ([docs/test-review.md](docs/test-review.md)): a keyboard unplugged and plugged in again, and a song that can't be
+saved (disk full, folder not writable).
 
 ### Atomic Galaxy: Andromeda import, and a real Ion bank
 PR #23 brought the synth and Ion and Micron import. Both of these need files that we don't have:
@@ -116,7 +102,14 @@ made invalid numbers. It isn't known to be this bug.
 
 ## In review
 
-Nothing.
+- **Towards 1.0** (asked 2026-12-27, PR #37):
+  - Releases are numbered 1.0.0, 1.0.1 and so on by themselves, and the program, the VST3, the tag and the downloads all say the same. *Settings* and *Credits* show it. Changes to
+    documents alone make no release.
+  - A song, sound, preset, set list, export or DAW project from a newer EasyKeys is refused, with the reason, and left as it is. If it was open when a newer one was last used, it is
+    kept among the songs.
+  - Files as 1.0 saves them, with every instrument and effect, are in `tests/saved`, and every build must open them with nothing lost.
+  - The downloads have the licence, the credits, the licences of what is in them, where the source is, and how to open EasyKeys the first time.
+  - The Mac programs are for Apple and Intel processors, and sealed with the free kind of signature. `install.sh` works on a Mac.
 
 ## Ideas mentioned, not scheduled
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What

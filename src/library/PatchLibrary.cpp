@@ -1,4 +1,5 @@
 #include "PatchLibrary.h"
+#include "../core/SavedFormat.h"
 #include "Levels.h"
 #include <set>
 #include "Resources.h"
@@ -561,7 +562,7 @@ bool PatchLibrary::open (int index, Chain& chain) const
     if (e.isUser())
     {
         const auto xml = juce::parseXMLIfTagMatches (e.file, "Chain");
-        if (xml == nullptr) return false;
+        if (xml == nullptr || saved::isNewer (*xml)) return false;
         chain.loadState (*xml, true);
         return true;
     }
@@ -1047,6 +1048,7 @@ juce::Result PatchLibrary::savePreset (const juce::String& name, const Module& m
 
     // Only the sound: whether it is on, and what the keyboard controls, stay with wherever it is loaded
     auto xml = m.saveState();
+    xml->setAttribute ("format", 1);
     xml->setAttribute ("name", name);
     xml->removeAttribute ("enabled");
     xml->removeAttribute ("onCc");
@@ -1067,7 +1069,7 @@ bool PatchLibrary::loadPreset (const juce::String& name, Module& m) const
 bool PatchLibrary::loadPreset (const juce::File& file, Module& m)
 {
     const auto xml = juce::parseXMLIfTagMatches (file, "Module");
-    if (xml == nullptr || xml->getStringAttribute ("id") != m.info.id) return false;
+    if (xml == nullptr || xml->getStringAttribute ("id") != m.info.id || saved::isNewer (*xml)) return false;
     m.loadState (*xml, true);
     return true;
 }

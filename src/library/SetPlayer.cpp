@@ -1,4 +1,5 @@
 #include "SetPlayer.h"
+#include "../core/SavedFormat.h"
 
 namespace ek
 {
@@ -103,6 +104,7 @@ juce::String SetPlayer::jump (int p, bool atLastLayout)
     {
         const auto xml = readSong (name);
         if (xml == nullptr) return "\"" + name + "\" could not be found";
+        if (saved::isNewer (*xml)) return saved::newerProblem (name);
         spare = song.spare (*xml);
     }
 

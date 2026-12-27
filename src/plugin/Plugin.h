@@ -52,6 +52,7 @@ private:
     juce::PropertySet session; // as the application's settings file, for the project
     std::unique_ptr<MainView> screen;
     juce::CriticalSection arrivedLock;
+    juce::MemoryBlock newer; // what the DAW gave, if it is from a newer EasyKeys: given back as it is, never saved over
     std::shared_ptr<const juce::XmlElement> arrived; // from the DAW, until the message thread has loaded it
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PluginProcessor)

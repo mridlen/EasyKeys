@@ -14,10 +14,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # What the next release is called, if this is to be one: known before it is built, so that the program says the same
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.next.outputs.version }}
+      last: ${{ steps.next.outputs.last }}
+      preview: ${{ steps.next.outputs.preview }}
+      release: ${{ steps.next.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # with the tags, which it counts
+      - id: next
+        run: tools/next-version.sh | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: ${{ matrix.name }}
+    needs: version
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -27,6 +44,8 @@ jobs:
           - { name: Windows, os: windows-latest }
     env:
       BUILD_DIR: ${{ github.workspace }}/build
+      # Empty for a pull request, which then says that it is built from source
+      EASYKEYS_VERSION: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.version || '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -39,7 +58,7 @@ jobs:
             libx11-dev libxi-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
 
       - name: Configure
-        run: cmake -S . -B "${{ env.BUILD_DIR }}" -DCMAKE_BUILD_TYPE=Release ${{ runner.os == 'Linux' && '-G Ninja' || '' }}
+        run: cmake -S . -B "${{ env.BUILD_DIR }}" -DCMAKE_BUILD_TYPE=Release -DEASYKEYS_VERSION=${{ env.EASYKEYS_VERSION }} ${{ runner.os == 'Linux' && '-G Ninja' || '' }} ${{ runner.os == 'macOS' && '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"' || '' }}
 
       - name: Build
         run: cmake --build "${{ env.BUILD_DIR }}" --config Release --parallel 4
@@ -55,16 +74,30 @@ jobs:
         if: runner.os == 'Linux'
         run: xvfb-run -a ctest --test-dir "${{ env.BUILD_DIR }}" --output-on-failure
 
-      # Zip for Windows and macOS (ditto keeps the app bundle whole), tar for Linux, as each system expects
+      # The Mac programs are for both kinds of processor, and the tests above ran on Apple's. Intel's is tried a little, by translation.
+      - name: The other kind of Mac
+        if: runner.os == 'macOS'
+        run: |
+          lipo "$BUILD_DIR/EasyKeys_artefacts/Release/EasyKeys.app/Contents/MacOS/EasyKeys" -verify_arch arm64 x86_64
+          lipo "$BUILD_DIR/EasyKeysPlugin_artefacts/Release/VST3/EasyKeys.vst3/Contents/MacOS/EasyKeys" -verify_arch arm64 x86_64
+          softwareupdate --install-rosetta --agree-to-license || true
+          arch -x86_64 "$BUILD_DIR/easykeys_tests_artefacts/Release/easykeys_tests" "--only=files saved by every release"
+
+      # As somebody does who builds it on a Mac of their own, from what is built already
+      - name: install.sh on a Mac
+        if: runner.os == 'macOS'
+        run: |
+          EASYKEYS_BUILD="$BUILD_DIR" EASYKEYS_NO_SAMPLES=1 ./install.sh
+          "$HOME/Applications/EasyKeys.app/Contents/MacOS/EasyKeys" & program=$!
+          sleep 15
+          kill $program # fails if it has ended by itself
+          ./install.sh --remove
+          [ ! -e "$HOME/Applications/EasyKeys.app" ]
+
+      # The program, and the plugin with the worker inside it, each with its licences
       - name: Package
         shell: bash
-        run: |
-          cd build/EasyKeys_artefacts/Release
-          case "${{ runner.os }}" in
-            Linux)   tar -czf "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.tar.gz" . ;;
-            macOS)   ditto -c -k --sequesterRsrc --keepParent EasyKeys.app "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.zip" ;;
-            Windows) 7z a -tzip "$GITHUB_WORKSPACE/EasyKeys-${{ matrix.name }}.zip" . > /dev/null ;;
-          esac
+        run: tools/package.sh build . "${{ runner.os }}"
 
       - uses: actions/upload-artifact@v7
         with:
@@ -72,28 +105,18 @@ jobs:
           path: EasyKeys-${{ matrix.name }}.*
           retention-days: 14
 
-      # The plugin likewise: the whole bundle, with the worker inside it. Released along with the program.
-      - name: Package the plugin
-        shell: bash
-        run: |
-          cd build/EasyKeysPlugin_artefacts/Release/VST3
-          case "${{ runner.os }}" in
-            Linux)   tar -czf "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.tar.gz" EasyKeys.vst3 ;;
-            macOS)   ditto -c -k --sequesterRsrc --keepParent EasyKeys.vst3 "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.zip" ;;
-            Windows) 7z a -tzip "$GITHUB_WORKSPACE/EasyKeys-VST3-${{ matrix.name }}.zip" EasyKeys.vst3 > /dev/null ;;
-          esac
-
       - uses: actions/upload-artifact@v7
         with:
           name: EasyKeys-VST3-${{ matrix.name }}
           path: EasyKeys-VST3-${{ matrix.name }}.*
           retention-days: 14
 
-  # Every build of main that passes on all three systems becomes a release, with what changed since the last
+  # Every build of main that passes on all three systems becomes a release, with what changed since the last,
+  # unless only documents did. While CMakeLists.txt has a stage they are previews, which nobody is offered as the latest.
   release:
     name: Release
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [version, build]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write # to make the tag and the release; the builds above only read
@@ -108,17 +131,16 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          LAST: ${{ needs.version.outputs.last }}
+          PREVIEW: ${{ needs.version.outputs.preview }}
         run: |
-          version=$(sed -nE 's/^project\(EasyKeys VERSION ([0-9.]+).*/\1/p' CMakeLists.txt)
-          [ -n "$version" ] || { echo "No version found in CMakeLists.txt"; exit 1; }
-          tag="v$version-build.${{ github.run_number }}"
           cd packages
-          for f in EasyKeys-*; do mv "$f" "EasyKeys-$version-build.${{ github.run_number }}-${f#EasyKeys-}"; done
+          for f in EasyKeys-*; do mv "$f" "EasyKeys-$VERSION-${f#EasyKeys-}"; done
           ls -l
-          # What changed since the last build's release; the sample packs have releases of their own, not counted
-          since=$(gh release list --exclude-drafts --limit 100 --json tagName --jq '[.[] | select(.tagName | startswith("v"))][0].tagName // ""')
-          gh release create "$tag" EasyKeys-* \
+          if [ "$PREVIEW" = true ]; then kind="--prerelease --latest=false"; else kind=--latest; fi
+          gh release create "v$VERSION" EasyKeys-* \
             --target "${{ github.sha }}" \
-            --title "EasyKeys $version (build ${{ github.run_number }})" \
-            --generate-notes ${since:+--notes-start-tag "$since"} \
-            --latest
+            --title "EasyKeys $VERSION" \
+            --generate-notes ${LAST:+--notes-start-tag "$LAST"} \
+            $kind

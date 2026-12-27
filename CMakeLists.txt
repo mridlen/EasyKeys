@@ -1,5 +1,29 @@
 cmake_minimum_required(VERSION 3.24)
-project(EasyKeys VERSION 0.1.0 LANGUAGES C CXX)
+
+# ---- Version ---------------------------------------------------------------
+# The first two numbers are chosen here. GitHub adds the third to each release, one more than the last one's (see
+# tools/next-version.sh), and gives it all to this as EASYKEYS_VERSION. While there is a stage, main makes previews such
+# as 1.0.0-rc.1: empty it to make the real release.
+set(EASYKEYS_SERIES 1.0)
+set(EASYKEYS_STAGE rc)
+set(EASYKEYS_VERSION "" CACHE STRING "The release this is built for, such as 1.0.3. Empty when it isn't one")
+if(EASYKEYS_VERSION)
+    set(EASYKEYS_VERSION_TEXT "${EASYKEYS_VERSION}")
+    string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" EASYKEYS_NUMBERS "${EASYKEYS_VERSION}")
+    if(NOT EASYKEYS_NUMBERS)
+        message(FATAL_ERROR "EASYKEYS_VERSION is \"${EASYKEYS_VERSION}\", not like 1.0.3")
+    endif()
+else() # the release that this source comes after, if git knows
+    execute_process(COMMAND git describe --tags --match "v${EASYKEYS_SERIES}.*" --exclude "*-*" --abbrev=0
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} OUTPUT_VARIABLE EASYKEYS_NUMBERS ERROR_QUIET OUTPUT_STRIP_TRAILING_WHITESPACE)
+    string(REGEX REPLACE "^v" "" EASYKEYS_NUMBERS "${EASYKEYS_NUMBERS}")
+    if(NOT EASYKEYS_NUMBERS MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+        set(EASYKEYS_NUMBERS ${EASYKEYS_SERIES}.0)
+    endif()
+    set(EASYKEYS_VERSION_TEXT "${EASYKEYS_NUMBERS}, built from source")
+endif()
+project(EasyKeys VERSION ${EASYKEYS_NUMBERS} LANGUAGES C CXX)
+message(STATUS "EasyKeys ${EASYKEYS_VERSION_TEXT}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -60,7 +84,9 @@ juce_add_binary_data(easykeys_resources NAMESPACE Resources HEADER_NAME Resource
 set_target_properties(easykeys_resources PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # ---- Everything except main() ----------------------------------------------
+set_source_files_properties(src/core/Version.cpp PROPERTIES COMPILE_DEFINITIONS EASYKEYS_VERSION_TEXT="${EASYKEYS_VERSION_TEXT}")
 add_library(easykeys_core STATIC
+    src/core/Version.cpp
     src/core/Param.cpp src/core/Module.cpp src/core/Keyboards.cpp src/core/Chain.cpp src/core/Keysplit.cpp
     src/core/AudioInput.cpp src/core/BackingTrack.cpp src/core/Song.cpp src/core/TapTempo.cpp src/core/Recorder.cpp src/core/MidiClock.cpp src/core/Crew.cpp src/core/Urgency.cpp src/core/SystemUse.cpp src/core/Randomizer.cpp
     src/instruments/ObxfModule.cpp src/instruments/SamplerModule.cpp src/instruments/PlayerModule.cpp src/instruments/PluginModule.cpp src/instruments/Samples.cpp
@@ -89,7 +115,7 @@ target_link_libraries(easykeys_core
     PUBLIC juce::juce_recommended_config_flags ${CMAKE_DL_LIBS})
 target_compile_definitions(easykeys_core PUBLIC
         JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0 JUCE_USE_MP3AUDIOFORMAT=1 JUCE_PLUGINHOST_VST3=1 JUCE_PLUGINHOST_LV2=1
-        JUCE_APPLICATION_NAME_STRING="EasyKeys" JUCE_APPLICATION_VERSION_STRING="${PROJECT_VERSION}"
+        JUCE_APPLICATION_NAME_STRING="EasyKeys"
         JUCE_STRICT_REFCOUNTEDPOINTER=1 JUCE_MODAL_LOOPS_PERMITTED=1
         $<$<PLATFORM_ID:Windows>:JUCE_ASIO=1>
         $<$<PLATFORM_ID:Linux>:JUCE_JACK=1 JUCE_ALSA=1>
@@ -231,7 +257,7 @@ endif()
 enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
 set(TEST_FILES tests/Tests.cpp tests/TestInstruments.cpp tests/TestLaterInstruments.cpp tests/TestModels.cpp tests/TestSequencer.cpp tests/TestImports.cpp tests/TestSounds.cpp tests/TestAlike.cpp
-    tests/TestEffects.cpp tests/TestPedalboard.cpp tests/TestSongs.cpp tests/TestMix.cpp tests/TestPlugins.cpp tests/TestScreens.cpp tests/TestReview.cpp)
+    tests/TestEffects.cpp tests/TestPedalboard.cpp tests/TestSongs.cpp tests/TestMix.cpp tests/TestPlugins.cpp tests/TestScreens.cpp tests/TestReview.cpp tests/TestSaved.cpp)
 target_sources(easykeys_tests PRIVATE ${TEST_FILES})
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)
 if(MSVC)
@@ -244,6 +270,7 @@ target_link_libraries(easykeys_test_clap PRIVATE clap_headers)
 set_target_properties(easykeys_test_clap PROPERTIES PREFIX "" SUFFIX ".clap" CXX_VISIBILITY_PRESET hidden)
 add_dependencies(easykeys_tests easykeys_test_clap)
 target_compile_definitions(easykeys_tests PRIVATE EK_TEST_CLAP="$<TARGET_FILE:easykeys_test_clap>")
+target_compile_definitions(easykeys_tests PRIVATE EK_SAVED_FILES="${CMAKE_CURRENT_SOURCE_DIR}/tests/saved")
 # Small captures that come with the library that plays them
 target_compile_definitions(easykeys_tests PRIVATE EK_NAM_MODELS="${nam_SOURCE_DIR}/example_models")
 # Each section a test of its own, in its own process: ctest -R <name>, or --rerun-failed. Their names are read

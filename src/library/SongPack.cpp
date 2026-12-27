@@ -1,4 +1,5 @@
 #include "SongPack.h"
+#include "../core/SavedFormat.h"
 #include "../effects/Capture.h"
 #include "SamplePacks.h"
 #include "../instruments/Samples.h"
@@ -118,7 +119,8 @@ std::unique_ptr<SongPack> SongPack::open (const juce::File& f, juce::String& pro
     const auto stream = p->entry (contentsName);
     const auto contents = stream != nullptr ? juce::parseXMLIfTagMatches (stream->readEntireStreamAsString(), "EasyKeysPack") : nullptr;
     if (contents == nullptr) { problem = f.getFileName() + " isn't a song exported from EasyKeys"; return nullptr; }
-    if (contents->getIntAttribute ("version") > 1) { problem = f.getFileName() + " is from a newer EasyKeys. Update this one to open it."; return nullptr; }
+    const auto isNewer = [&] { problem = f.getFileName() + " is from a newer EasyKeys. Update this one to open it."; return nullptr; };
+    if (contents->getIntAttribute ("version") > 1 || saved::isNewer (*contents)) return isNewer();
 
     for (auto* e : contents->getChildIterator())
     {
@@ -133,6 +135,9 @@ std::unique_ptr<SongPack> SongPack::open (const juce::File& f, juce::String& pro
         else if (e->hasTagName ("SetList")) p->set = SetList::fromXml (*e);
     }
     if (p->songs.empty()) { problem = f.getFileName() + " has no songs in it"; return nullptr; }
+    for (auto& s : p->songs) // before anything of it is put in; one that can't be read is said so then
+        if (auto in = p->entry (s.entry))
+            if (const auto song = juce::parseXMLIfTagMatches (in->readEntireStreamAsString(), "Song"); song != nullptr && saved::isNewer (*song)) return isNewer();
     return p;
 }
 
