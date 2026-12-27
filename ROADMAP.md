@@ -21,6 +21,15 @@ their numbers, and the switch that lets other programs control EasyKeys. Call th
 - `README.md`, in three places: the keyboards' numbers, dropouts, and *Audio > Let other programs on this computer control EasyKeys*.
 - "Audio input" stays: that is a kind of sound, not the window.
 
+### The backing track's Options become a down arrow at its title
+Asked 2026-12-27. The *Options* button at the far right of the backing track's bar is in the wrong place, doesn't say what it is for, and is easily confused
+with *Settings* (above). The user recommends a down arrow by the track's title that opens the same menu: *Choose another file...* and *Remove from the song*.
+- In `TrackBar`: take the button away and put a "▾" right after the title, like the one beside *Record*. A click on the title itself could open
+  the menu too (proposed), as a larger place to touch. The picture of the track gets the room that the button had.
+- A long title must stop with "..." before the arrow, and the menu opens under the arrow. Keep a tooltip, and a name for screen readers.
+- When the file is missing the bar says "Find it under Options": change it to say where the menu is now. The arrow must work then as well.
+- Not asked, to decide: the bar of layouts has an *Options* button too (`LayoutBar`), for the layout that is chosen, with the same trouble with its name.
+
 ### Effects on the master mix
 Asked 2026-12-27. Effects are on each sound or audio input today; the user wants a chain of them on the whole mix too, reached from one of the mixers.
 All the effects that a sound can have, plugins included, but no instrument, arpeggiator or sequencer.
