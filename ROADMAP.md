@@ -21,6 +21,19 @@ their numbers, and the switch that lets other programs control EasyKeys. Call th
 - `README.md`, in three places: the keyboards' numbers, dropouts, and *Audio > Let other programs on this computer control EasyKeys*.
 - "Audio input" stays: that is a kind of sound, not the window.
 
+### Effects on the master mix
+Asked 2026-12-27. Effects are on each sound or audio input today; the user wants a chain of them on the whole mix too, reached from one of the mixers.
+All the effects that a sound can have, plugins included, but no instrument, arpeggiator or sequencer.
+- **Where** (proposed): the song mixer, on its *Whole song* strip, which has every layout, the audio inputs and the backing track in it. The
+  mixer of the parts shows one layout only. A button there opens the usual row of effects and their panels.
+- **In the sound** (proposed): in `Song::render`, after everything is added together and before the song's volume, so that the volume doesn't change how hard a
+  compressor works. The click stays out of it, and the limiter in `AudioHost` stays last. Recordings and exported songs get the effects as well.
+- `Chain` always has a source, an instrument or an audio input: it needs a third kind that takes the mix as it comes.
+- Saved with the song, and songs without it sound as they did. Presets, MIDI learn and the control API (`add-effect` and the others go by part) should reach it.
+- It must run on while echoes ring out, and cost nothing while it is empty.
+- To decide: whether the Vocoder effect belongs there, as the microphone it listens to may be in the mix too; and whether a new song starts
+  with anything in the chain (proposed: empty).
+
 ### What the code review left
 From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (see In review):
 - Still to read line by line: the instruments and our changes to `third_party`. They were run hard, not read.
@@ -108,8 +121,6 @@ made invalid numbers. It isn't known to be this bug.
   - In the Linux downloads, a synth played after the OB could go silent and stay so. Found by GitHub's tests of this.
 
 ## Ideas mentioned, not scheduled
-- **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
-  everything, would be the usual place for mastering.
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
   doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its
   filter and bit-crushing distortions other than as a little drive, and routes past the twelfth.
