@@ -17,6 +17,19 @@ juce::StringArray SongLibrary::names() const
     return result;
 }
 
+juce::StringArray SongLibrary::recent (const juce::StringArray& used, int most) const
+{
+    const auto all = names();
+    juce::StringArray result;
+    for (const auto& n : used) if (result.size() < most && all.contains (n)) result.addIfNotAlreadyThere (n);
+    if (result.size() >= most) return result;
+    std::vector<std::pair<juce::int64, juce::String>> others;
+    for (const auto& n : all) if (! result.contains (n)) others.emplace_back (fileFor (n).getLastModificationTime().toMilliseconds(), n);
+    std::stable_sort (others.begin(), others.end(), [] (const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& [when, n] : others) if (result.size() < most) result.add (n);
+    return result;
+}
+
 std::unique_ptr<juce::XmlElement> SongLibrary::read (const juce::String& name) const
 {
     return juce::parseXMLIfTagMatches (fileFor (name), "Song");

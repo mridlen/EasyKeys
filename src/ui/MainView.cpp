@@ -25,7 +25,7 @@ static std::vector<juce::LookAndFeel*>& looks()
 
 MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juce::PropertySet* s)
     : song (k), host (h), library (l), songs (sl), settings (s), setLists (sl.where().getSiblingFile ("Set lists")), sets (k, sl),
-      topBar (h, k.level, record), browser (l), layouts (k, backStep, nextStep, tap, playSong), tabs (k), keyboard (h, k),
+      topBar (h, k.level, record), browser (l), layouts (k, backStep, nextStep, playSong), tabs (k), keyboard (h, k),
       splitView (k, h, { [this] (int a, int b) { return keyboard.keySpan (a, b) + (float) (keyboard.getX() - splitView.getX()); },
                          [this] (float x) { return keyboard.keyAt (x - (float) (keyboard.getX() - splitView.getX())); } }),
       partMixer (k, h), mixer (k), trackBar (k.track, playTrack), notesView (k),
@@ -86,11 +86,10 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     layouts.onMove = [this] (Layout& l, int to) { song.moveLayout (l, to); layouts.update(); };
     layouts.onSongMenu = [this] (juce::Component& b) { showSongMenu (b); };
     layouts.onStep = [this] (int d) { stepThrough (d); };
-    layouts.onTap = [this] { tapTempo (pressedAt()); };
     layouts.onPlay = [this] { setPlaying (! isPlaying()); };
     layouts.onTempo = [this] (juce::Component& button)
     {
-        auto box = std::make_unique<TempoView> (song, host.clock, [this] { tapTempo (pressedAt()); }, [this] { saveSession(); },
+        auto box = std::make_unique<TempoView> (song, host.clock, tap, [this] { tapTempo (pressedAt()); }, [this] { saveSession(); },
                                                  host.isPlugin() ? &host : nullptr);
         box->tapsNow = [this] { return tapsNow(); };
         juce::CallOutBox::launchAsynchronously (std::move (box), surface.getLocalArea (&button, button.getLocalBounds()), &surface);
@@ -101,6 +100,7 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     notesView.onSizeChanged = [this] { if (settings != nullptr) settings->setValue ("notesSize", notesView.textSize()); };
     mixer.onAdd = [this] (AudioInput::Kind kind) { if (auto* in = addInput (kind)) edit (*in); };
     mixer.onEdit = [this] (AudioInput& in) { edit (in); };
+    mixer.onEffects = [this] { editMix(); };
     mixer.onRemove = [this] (AudioInput& in) { removeInput (in); };
     mixer.onAddTrack = trackBar.onChoose = [this] { chooseTrack(); };
     trackBar.onRemove = [this] { setTrack ({}); };
@@ -149,7 +149,6 @@ MainView::MainView (Song& k, AudioHost& h, PatchLibrary& l, SongLibrary& sl, juc
     {
         if (song.sync()) layoutsChanged();
         layouts.showBeat (song.beatNow());
-        layouts.showTaps (tapsNow());
 
         // What the sequencers' panels asked for, as only the song can start
         auto records = false;
@@ -232,6 +231,7 @@ void MainView::resized()
     notesView.setBounds (r);
     browser.setBounds (r.removeFromLeft (240));
     if (inputPanel) inputPanel->setBounds (browser.getBounds());
+    if (mixPanel) mixPanel->setBounds (browser.getBounds());
     r.removeFromLeft (10);
     if (strip) strip->setBounds (r.removeFromTop (54));
     r.removeFromTop (8);
@@ -242,7 +242,8 @@ void MainView::resized()
 void MainView::show (Module& m, int page)
 {
     strip->select (m);
-    if (auto* player = dynamic_cast<PlayerModule*> (&m))
+    if (&m == &song.mix.instrument()) panel = std::make_unique<MixIntro>();
+    else if (auto* player = dynamic_cast<PlayerModule*> (&m))
     {
         auto p = std::make_unique<PlayerPanel> (*player);
         p->onDone = [this] { keyboard.takeFocus(); };
@@ -269,7 +270,7 @@ void MainView::show (Module& m, int page)
     }
     else
     {
-        if (auto* seq = dynamic_cast<Sequencer*> (&m); seq != nullptr && input == nullptr)
+        if (auto* seq = dynamic_cast<Sequencer*> (&m); seq != nullptr && showsPart())
         {
             // Whether the sound plays from the keyboard is for its part to say, and a linked one has several
             seq->playsFromKeyboard = [this] { return keysplit().playsFromKeyboard (*part); };
@@ -278,7 +279,7 @@ void MainView::show (Module& m, int page)
         auto p = std::make_unique<ModulePanel> (m);
         p->onRemedy = [this, module = &m] (Module::Remedy r) { putRight (*module, r); };
         if (input == nullptr || ! m.info.isInstrument) p->setOnPresets ([this, module = &m] (juce::Component& button) { showPresets (*module, button); });
-        if (input == nullptr && randomizer::canChange (m)) p->setOnSurprise ([this, module = &m] (juce::Component& button) { showSurprise (*module, button); });
+        if (showsPart() && randomizer::canChange (m)) p->setOnSurprise ([this, module = &m] (juce::Component& button) { showSurprise (*module, button); });
         p->showPage (page);
         panel = std::move (p);
     }
@@ -294,16 +295,21 @@ void MainView::select (Part& p)
     part = &p;
     if (changed || strip == nullptr || ! strip->isCurrent())
     {
-        strip = std::make_unique<ChainStrip> (p.sound());
-        strip->onLearn = [this] (juce::Component& c) { learnView.open (&c); topBar.showLearning (true); };
-        strip->onSelect = [this] (Module& m) { show (m); };
-        strip->onPickPlugin = [this] (ChainStrip::PluginChosen c) { pickPlugin (false, std::move (c)); };
-        surface.addChildComponent (*strip);
-        strip->setVisible (screen == Screen::sound);
+        makeStrip (p.sound());
         show (p.sound().instrument());
     }
     refreshNames();
     checkStage();
+}
+
+void MainView::makeStrip (Chain& chain)
+{
+    strip = std::make_unique<ChainStrip> (chain);
+    strip->onLearn = [this] (juce::Component& c) { learnView.open (&c); topBar.showLearning (true); };
+    strip->onSelect = [this] (Module& m) { show (m); };
+    strip->onPickPlugin = [this] (ChainStrip::PluginChosen c) { pickPlugin (false, std::move (c)); };
+    surface.addChildComponent (*strip);
+    strip->setVisible (screen == Screen::sound);
 }
 
 void MainView::showScreen (Screen s)
@@ -317,11 +323,12 @@ void MainView::showScreen (Screen s)
     notesView.update();
     notesView.setVisible (screen == Screen::notes);
     layouts.setNotesShown (screen == Screen::notes);
-    if (screen != Screen::sound && input != nullptr) select (*part); // which also leaves the input
+    if (screen != Screen::sound && ! showsPart()) select (*part); // which also leaves the input
     if (strip) strip->setVisible (sound);
     if (panel) panel->setVisible (sound);
     if (inputPanel) inputPanel->setVisible (sound);
-    browser.setVisible (sound && input == nullptr);
+    if (mixPanel) mixPanel->setVisible (sound);
+    browser.setVisible (sound && showsPart());
     layouts.setMixerShown (screen == Screen::mixer);
     refreshNames();
 }
@@ -443,6 +450,7 @@ AudioInput* MainView::addInput (AudioInput::Kind kind)
 
 void MainView::edit (AudioInput& in)
 {
+    leaveInput();
     input = &in;
     screen = Screen::sound;
     inputPanel = std::make_unique<InputPanel> (song, in, host);
@@ -450,20 +458,29 @@ void MainView::edit (AudioInput& in)
     inputPanel->onRename = [this] { refreshNames(); mixer.update(); };
     inputPanel->onMixer = [this] { later ([] (MainView& v) { v.showScreen (Screen::mixer); }); };
     surface.addAndMakeVisible (*inputPanel);
-    strip = std::make_unique<ChainStrip> (in.chain);
-    strip->onLearn = [this] (juce::Component& c) { learnView.open (&c); topBar.showLearning (true); };
-    strip->onSelect = [this] (Module& m) { show (m); };
-    strip->onPickPlugin = [this] (ChainStrip::PluginChosen c) { pickPlugin (false, std::move (c)); };
-    surface.addAndMakeVisible (*strip);
+    makeStrip (in.chain);
     show (in.chain.instrument());
+    showScreen (Screen::sound);
+}
+
+void MainView::editMix()
+{
+    leaveInput();
+    screen = Screen::sound;
+    mixPanel = std::make_unique<MixPanel> (song);
+    mixPanel->onMixer = [this] { later ([] (MainView& v) { v.showScreen (Screen::mixer); }); };
+    surface.addAndMakeVisible (*mixPanel);
+    makeStrip (song.mix);
+    show (song.mix.numEffects() > 0 ? song.mix.effectAt (0) : song.mix.instrument());
     showScreen (Screen::sound);
 }
 
 void MainView::leaveInput()
 {
-    if (input == nullptr) return;
+    if (showsPart()) return;
     input = nullptr;
     inputPanel = nullptr;
+    mixPanel = nullptr;
     panel = nullptr;
     strip = nullptr; // so that select() makes the part's
     browser.setVisible (screen == Screen::sound);
@@ -489,8 +506,8 @@ void MainView::later (std::function<void (MainView&)> f)
 void MainView::partsChanged (Part& toSelect)
 {
     keyboard.updateParts();
-    if (input == nullptr) return select (toSelect);
-    part = &toSelect; // an input stays on show while the keyboard switches layouts
+    if (showsPart()) return select (toSelect);
+    part = &toSelect; // an input, or the whole song, stays on show while the keyboard switches layouts
     refreshNames();
 }
 
@@ -498,7 +515,7 @@ void MainView::refreshNames()
 {
     browser.setCurrent (library.indexOf (part->soundName, part->soundCategory));
     showName();
-    tabs.update (input == nullptr ? part : nullptr, screen == Screen::keysplit ? PartTabs::Open::keysplit : screen == Screen::parts ? PartTabs::Open::mixer : PartTabs::Open::neither);
+    tabs.update (showsPart() ? part : nullptr, screen == Screen::keysplit ? PartTabs::Open::keysplit : screen == Screen::parts ? PartTabs::Open::mixer : PartTabs::Open::neither);
     splitView.update (part);
     partMixer.update (part);
     mixer.update();
@@ -508,6 +525,7 @@ void MainView::refreshNames()
 void MainView::showName()
 {
     if (input != nullptr) return topBar.setSound (input->name, "Audio input", false);
+    if (showsMix()) return topBar.setSound ("Whole song", "Effects on everything", false);
     topBar.setSound (part->soundName, part->soundCategory + (keysplit().name.isEmpty() ? "" : ", in " + keysplit().name), part->isEdited());
 }
 
@@ -670,7 +688,7 @@ void MainView::renameLayout()
 //==============================================================================
 void MainView::showSongMenu (juce::Component& button)
 {
-    menuSongs = songs.names();
+    menuSongs = recentSongs();
     juce::PopupMenu m, open;
     for (int i = 0; i < menuSongs.size(); ++i)
         open.addItem (100 + i, menuSongs[i], true, menuSongs[i] == juce::File::createLegalFileName (song.name));
@@ -684,7 +702,7 @@ void MainView::showSongMenu (juce::Component& button)
         m.addSeparator();
     }
     m.addItem (1, "New song");
-    m.addSubMenu ("Open", open, ! menuSongs.isEmpty());
+    m.addSubMenu ("Open recent", open, ! menuSongs.isEmpty());
     m.addSeparator();
     m.addItem (2, "Save song...");
     m.addItem (8, "Songs...");
@@ -829,6 +847,15 @@ void MainView::importPack (const juce::File& file, std::function<void (juce::Str
     });
 }
 
+void MainView::remember (const juce::String& name)
+{
+    if (name.isEmpty()) return;
+    const auto file = juce::File::createLegalFileName (name); // as the library has it
+    usedSongs.removeString (file);
+    usedSongs.insert (0, file);
+    usedSongs.removeRange (mostRecent, usedSongs.size());
+}
+
 void MainView::openSong (const juce::String& name)
 {
     leaveInput();
@@ -844,6 +871,7 @@ void MainView::openSong (const juce::String& name)
         const auto xml = songs.read (name);
         if (xml == nullptr || ! song.loadState (*xml)) return topBar.setProblem ("\"" + name + "\" could not be read");
         song.name = name;
+        remember (name);
         layoutsChanged();
         cleanSong = song.saveState()->toString();
     }
@@ -956,6 +984,7 @@ void MainView::songSwitched()
     leaveInput();
     layoutsChanged();
     cleanSong = sets.cleanState();
+    remember (song.name);
     layouts.setEdited (song.saveState()->toString() != cleanSong);
     notesView.update();
     showSetPosition();
@@ -1085,6 +1114,7 @@ void MainView::showSongs()
 
 void MainView::songRenamed (const juce::String& from, const juce::String& to)
 {
+    if (const auto i = usedSongs.indexOf (juce::File::createLegalFileName (from)); i >= 0) usedSongs.set (i, juce::File::createLegalFileName (to));
     if (song.name == from)
     {
         // Renaming isn't a change to save
@@ -1122,6 +1152,7 @@ void MainView::offerToSave (std::function<void()> then)
                                       if (self->song.name.isEmpty()) return self->askToSave (Saving::song, then);
                                       if (const auto r = self->songs.save (self->song.name, self->song); r.failed())
                                           return self->topBar.setProblem (r.getErrorMessage());
+                                      self->remember (self->song.name);
                                       then();
                                   });
 }
@@ -1171,7 +1202,7 @@ void MainView::playInstrument (const juce::String& name)
 
 void MainView::step (int direction)
 {
-    if (input != nullptr) return; // the sounds aren't on show
+    if (! showsPart()) return; // the sounds aren't on show
     const auto& all = library.entries();
     const auto n = (int) all.size();
     const auto from = library.indexOf (part->soundName, part->soundCategory);
@@ -1253,7 +1284,14 @@ void MainView::followPedal()
 
 void MainView::RightClicks::mouseDown (const juce::MouseEvent& e)
 {
-    if (! e.mods.isPopupMenu() || view.learnView.isOpen()) return;
+    if (view.learnView.isOpen())
+    {
+        // What it outlines it takes clicks for itself, but a box such as the tempo's is in front of it
+        for (auto* c = e.originalComponent; c != nullptr && c != &view; c = c->getParentComponent())
+            if (auto* p = dynamic_cast<ParamControl*> (c); p != nullptr && p->canLearn() && c->findParentComponentOfClass<juce::CallOutBox>() != nullptr) return view.learnView.choose (c);
+        return;
+    }
+    if (! e.mods.isPopupMenu()) return;
     for (auto* c = e.originalComponent; c != nullptr && c != &view; c = c->getParentComponent())
         if (auto* p = dynamic_cast<ParamControl*> (c))
         {
@@ -1332,6 +1370,7 @@ void MainView::chooseWhatToSave()
 bool MainView::isInPart (const Module& m) const
 {
     if (input != nullptr && input->chain.positionOf (m) >= 0) return true; // or in the input that is on show
+    if (showsMix() && song.mix.positionOf (m) >= 0) return true;
     const auto& chain = part->sound();
     return &m == &chain.instrument() || chain.positionOf (m) >= 0 || static_cast<const Module*> (chain.arpeggiator()) == &m || static_cast<const Module*> (chain.sequencer()) == &m;
 }
@@ -1504,7 +1543,7 @@ void MainView::askPresetName (Module& m)
 void MainView::askToSave (Saving what, std::function<void()> afterwards)
 {
     static constexpr const char* titles[] { "Save song", "Save keysplit", "Save sound" };
-    static constexpr const char* messages[] { "Every layout is saved, with its sounds, the audio inputs and the mixer.",
+    static constexpr const char* messages[] { "Every layout is saved, with its sounds, the audio inputs, the mixer and the effects on the whole song.",
                                               "Every sound, its keys and its mixer settings are saved together.",
                                               "The instrument and its effects are saved together." };
     static constexpr const char* clashes[] { "You already have a song with this name.", "You already have a keysplit with this name.",
@@ -1544,6 +1583,7 @@ void MainView::askToSave (Saving what, std::function<void()> afterwards)
             view.topBar.setProblem ({});
             if (what == Saving::song)
             {
+                view.remember (name);
                 view.cleanSong = view.song.saveState()->toString();
                 view.layouts.setEdited (false);
                 view.layouts.update();
@@ -1664,7 +1704,7 @@ void MainView::showAudioSettings()
     selector->setSize (480, song.inputs().empty() ? 300 : 460);
     juce::DialogWindow::LaunchOptions o;
     o.content.setOwned (new AudioSettings (host, std::move (selector), *this));
-    o.dialogTitle = "Audio";
+    o.dialogTitle = "Settings";
     o.dialogBackgroundColour = theme::panel;
     o.componentToCentreAround = this;
     o.useNativeTitleBar = true;
@@ -1804,7 +1844,7 @@ void MainView::pickPlugin (bool instrument, std::function<void (const juce::Plug
 
 void MainView::playPlugin (const juce::PluginDescription& d)
 {
-    if (input != nullptr) return;
+    if (! showsPart()) return;
     if (const auto i = library.indexOfPlugin (d); i >= 0) loadSound (i);
 }
 
@@ -1813,14 +1853,15 @@ void MainView::changeListenerCallback (juce::ChangeBroadcaster*)
     if (plugins->isScanning()) return;
     library.rescan();
     browser.refresh();
-    for (auto* l : song.layouts())
-        for (auto* p : l->keysplit.parts())
-        {
-            // It may be there now
-            const auto retry = [] (Module& m) { if (auto* x = dynamic_cast<PluginModule*> (&m); x != nullptr && x->remedy() == Module::Remedy::findPlugin) x->restart(); };
-            retry (p->chain.instrument());
-            for (int i = 0; i < p->chain.numEffects(); ++i) retry (p->chain.effectAt (i));
-        }
+    const auto retry = [] (const Chain& c) // it may be there now
+    {
+        const auto look = [] (Module& m) { if (auto* x = dynamic_cast<PluginModule*> (&m); x != nullptr && x->remedy() == Module::Remedy::findPlugin) x->restart(); };
+        look (c.instrument());
+        for (int i = 0; i < c.numEffects(); ++i) look (c.effectAt (i));
+    };
+    for (auto* l : song.layouts()) for (auto* p : l->keysplit.parts()) retry (p->chain);
+    for (auto* in : song.inputs()) retry (in->chain);
+    retry (song.mix);
 }
 
 void MainView::samplePacksChanged()
@@ -1880,6 +1921,7 @@ void MainView::saveSession (bool withSong)
     record.saveLearned (learned, "record");
     playTrack.saveLearned (learned, "playTrack");
     settings->setValue ("recordWithTrack", recordWithTrack);
+    settings->setValue ("recentSongs", usedSongs.joinIntoString ("\n"));
     settings->setValue ("clockTo", host.clock.sendsTo().joinIntoString ("\n"));
     settings->setValue ("clockFollows", host.clock.follows.load());
     if (host.isPlugin()) settings->setValue ("followsDaw", host.followsDaw.load());
@@ -1907,6 +1949,8 @@ void MainView::restoreSession()
     if (settings != nullptr)
     {
         recordWithTrack = settings->getBoolValue ("recordWithTrack", false);
+        usedSongs = juce::StringArray::fromLines (settings->getValue ("recentSongs"));
+        usedSongs.removeEmptyStrings();
         notesView.setTextSize ((float) settings->getDoubleValue ("notesSize", notesView.textSize()));
         host.clock.sendTo ([&] { auto a = juce::StringArray::fromLines (settings->getValue ("clockTo")); a.removeEmptyStrings(); return a; }());
         host.clock.follows = settings->getBoolValue ("clockFollows", false);

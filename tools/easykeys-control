@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Controls a running EasyKeys from the command line, or from another program such as Claude Code.
 
-First switch it on in EasyKeys: Audio > "Let other programs on this computer control EasyKeys".
+First switch it on in EasyKeys: Settings > "Let other programs on this computer control EasyKeys".
 
     easykeys-control help
     easykeys-control status
@@ -11,6 +11,7 @@ First switch it on in EasyKeys: Audio > "Let other programs on this computer con
     easykeys-control set module=instrument param=cutoff value=800
     easykeys-control set module=song param=tempo value=128
     easykeys-control add-effect type=delay
+    easykeys-control add-effect part=mix type=compressor
     easykeys-control '{"do": "rename-layout", "layout": 2, "name": "Chorus"}'
 
 Arguments are name=value; a value that reads as JSON (a number, true, false) is sent as that, anything else
@@ -58,7 +59,7 @@ def main():
             where = json.load(f)
     except OSError:
         sys.exit("EasyKeys is not letting other programs control it (no " + path + ").\n"
-                 "Switch it on in EasyKeys: Audio > Let other programs on this computer control EasyKeys.")
+                 "Switch it on in EasyKeys: Settings > Let other programs on this computer control EasyKeys.")
     request = request_from(sys.argv[1:])
     request["key"] = where["key"]
     with socket.create_connection((where.get("host", "127.0.0.1"), int(where["port"])), timeout=30) as s:

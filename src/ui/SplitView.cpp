@@ -158,7 +158,7 @@ private:
         m.addSubMenu ("Keyboard: " + (part.isDeaf() ? juce::String ("None") : keyboard.text()), keyboardMenu);
         m.addSubMenu ("MIDI channel: " + channel.text(), channelMenu, ! part.isDeaf());
         m.addSeparator();
-        m.addItem ("Keyboard numbers are set in Audio settings", false, false, [] {});
+        m.addItem ("Keyboard numbers are set under Settings", false, false, [] {});
         juce::Component::SafePointer<Details> self (this);
         m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (from), [self] (int) { if (self != nullptr) self->showSource(); });
     }

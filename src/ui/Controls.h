@@ -216,11 +216,53 @@ private:
 
 std::unique_ptr<juce::Component> makeControl (Param&, const juce::String& label, juce::Colour accent, const juce::StringArray& brief = {});
 
-/** A button that does something once for each press, and can be connected to a pedal or pad. */
-class StepButton final : public juce::TextButton, public ParamControl
+/** What stands on a button in place of a word. Drawn, not from a font, so that it is the same everywhere. */
+enum class Symbol { none, play, pause, toStart, loop };
+juce::Path pathOf (Symbol, juce::Rectangle<float> square);
+
+/** A button with a symbol on it. What it does is said by its tooltip, and to screen readers. */
+class SymbolButton : public juce::TextButton
 {
 public:
-    StepButton (Param& p, juce::String text) : TextButton (std::move (text)), param (p) {}
+    SymbolButton (Symbol s, const juce::String& does) : TextButton (does) { setButtonText ({}); show (s, does); }
+    void show (Symbol, const juce::String& does, const juce::String& key = {}); // key: of the computer, for the tooltip
+    Symbol shown() const { return symbol; }
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    Symbol symbol = Symbol::none;
+};
+
+/** Opens a menu: a down arrow, after a name if it has one. All of it can be pressed. */
+class MenuButton final : public juce::Button
+{
+public:
+    explicit MenuButton (const juce::String& whatFor) : Button (whatFor) { setTitle (whatFor); setTooltip (whatFor); setWantsKeyboardFocus (false); }
+    void show (juce::String name, juce::Colour);
+    int idealWidth() const; // with all of the name
+    void paintButton (juce::Graphics&, bool over, bool down) override;
+
+private:
+    juce::String text;
+    juce::Colour colour { theme::text };
+};
+
+/** A line to search in. Down goes on to the list, and Escape empties it before it closes anything. */
+class SearchBox final : public juce::TextEditor
+{
+public:
+    explicit SearchBox (const juce::String& whenEmpty);
+    std::function<void()> onDown;
+    juce::StringArray words() const { return juce::StringArray::fromTokens (getText().trim(), true); }
+    static bool finds (const juce::String& text, const juce::StringArray& words); // all of them, in any order and in capitals or not
+    bool keyPressed (const juce::KeyPress&) override;
+};
+
+/** A button that does something once for each press, and can be connected to a pedal or pad. */
+class StepButton final : public SymbolButton, public ParamControl
+{
+public:
+    StepButton (Param& p, juce::String text) : SymbolButton (Symbol::none, text), param (p) { setButtonText (text); setTitle ({}); setTooltip ({}); }
     Param& controlled() override { return param; }
     void mouseDown (const juce::MouseEvent& e) override { if (! e.mods.isPopupMenu()) TextButton::mouseDown (e); }
     void mouseUp (const juce::MouseEvent& e) override   { if (! e.mods.isPopupMenu()) TextButton::mouseUp (e); }

@@ -8,6 +8,7 @@
 #include "KeyboardBar.h"
 #include "LayoutBar.h"
 #include "LearnView.h"
+#include "MixPanel.h"
 #include "ModulePanel.h"
 #include "PedalboardPanel.h"
 #include "PlayerPanel.h"
@@ -66,6 +67,8 @@ public:
     void showSplit (bool b) { showScreen (b ? Screen::keysplit : Screen::sound); }
     AudioInput* addInput (AudioInput::Kind);
     void edit (AudioInput&); // shows its effects
+    void editMix();          // shows those on the whole song
+    bool showsMix() const { return mixPanel != nullptr; }
     void removeInput (AudioInput&);
     Part* addPart (PartTabs::NewPart);
     void dividePart (int pieces);
@@ -107,6 +110,7 @@ public:
     void songRenamed (const juce::String& from, const juce::String& to); // in the library
     void songsDeleted (const juce::StringArray&);
     void openSong (const juce::String& name); // empty for a new one
+    juce::StringArray recentSongs() const { return songs.recent (usedSongs, mostRecent); }
     bool isEdited() { return song.saveState()->toString() != cleanSong; } // since it was opened or saved
     void exportSet (const SetList&);
     void chooseImport();
@@ -114,7 +118,7 @@ public:
     juce::File backingTracksFolder() const;
 
     /** Other programs on this computer, such as scripts or assistants, may change what the player can: off until the
-        player allows it (in the Audio window), and only in the program, not the plugin. See ControlServer. */
+        player allows it (in the Settings window), and only in the program, not the plugin. See ControlServer. */
     juce::Result allowControl (bool);
     bool controlAllowed() const { return controlServer != nullptr; }
     const ControlServer* controller() const { return controlServer.get(); }
@@ -152,7 +156,10 @@ private:
     void partsChanged (Part& toSelect);
     void refreshNames();
     void showName();
-    void leaveInput();
+    void leaveInput(); // or the whole song's effects
+    bool showsPart() const { return input == nullptr && ! showsMix(); } // and not one of those in its place
+    void makeStrip (Chain&);
+    void remember (const juce::String& songName); // as opened or saved last
     void openInputs();
     void putRight (Module::Remedy);
     void putRight (Module&, Module::Remedy); // where it depends on what needs it
@@ -223,12 +230,14 @@ private:
     TrackBar trackBar;
     NotesView notesView;
     std::unique_ptr<InputPanel> inputPanel;
+    std::unique_ptr<MixPanel> mixPanel; // while the whole song's effects are shown in place of the part
 
     Part* part = nullptr; // the one being worked on
     AudioInput* input = nullptr; // shown in place of the part, if any
     Screen screen = Screen::sound;
     juce::String cleanSong; // as it is in its file
-    juce::StringArray menuSongs;
+    juce::StringArray menuSongs, usedSongs; // usedSongs: opened or saved last, the latest first
+    static constexpr int mostRecent = 10;
     std::unique_ptr<juce::AlertWindow> dialog;
     std::unique_ptr<juce::FileChooser> chooser;
     SampleDownloads downloads; // they go on when the window is closed

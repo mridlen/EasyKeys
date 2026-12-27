@@ -3,33 +3,45 @@
 namespace ek
 {
 
-TempoView::TempoView (Song& s, MidiClock& c, std::function<void()> onTap, std::function<void()> chosen, AudioHost* inDaw)
+TempoView::TempoView (Song& s, MidiClock& c, Param& tapParam, std::function<void()> onTap, std::function<void()> chosen, AudioHost* inDaw)
     : song (s), clock (c), daw (inDaw), onClockChosen (std::move (chosen)),
       tempo (s.tempo, "Tempo", theme::amber), volume (s.clickLevel, "Click volume", theme::amber),
       beats (s.beatsInBar, "Beats in a bar", theme::amber), click (s.click, "Click", theme::amber),
-      decimal (s.decimalTempo, "Decimal BPM", theme::amber), decimalWatcher ({ &s.decimalTempo }, [this] { setSteps(); })
+      decimal (s.decimalTempo, "Decimal BPM", theme::amber), decimalWatcher ({ &s.decimalTempo }, [this] { setSteps(); }), tap (tapParam, "Tap")
 {
     setSteps();
     firstBeat.setTooltip ("Where the song's first beat is in the backing track. Tapping along with it finds that too: begin on the first of a bar");
     firstBeat.onClick = [this] { showFirstBeatMenu(); };
-    tap.setTooltip ("Tap along: more taps, closer tempo");
-    tap.setTriggeredOnMouseDown (true);
-    tap.onClick = std::move (onTap);
-    start.setTooltip ("Starts and stops the sequencers and what follows the MIDI clock, from the first beat, as Play does. The backing track does too");
-    start.onClick = [this]
+    bpm.setEditable (true);
+    bpm.setTitle ("Tempo in beats a minute");
+    bpm.setTooltip ("Press to type a tempo, from 40 to 240");
+    bpm.setFont (theme::body (17.0f, true));
+    bpm.setJustificationType (juce::Justification::centred);
+    bpm.setColour (juce::Label::backgroundColourId, theme::background);
+    bpm.setColour (juce::Label::outlineColourId, theme::line);
+    bpm.onEditorShow = [this]
     {
-        if (song.clockRuns) song.stopClock(); else song.startClock();
-        timerCallback();
+        auto* e = bpm.getCurrentTextEditor();
+        if (e == nullptr) return;
+        e->setInputRestrictions (6, "0123456789.,");
+        e->setJustification (juce::Justification::centred);
+        e->setText (song.tempo.text().upToFirstOccurrenceOf (" ", false, false), false);
+        e->selectAll();
     };
+    bpm.onTextChange = [this] { type (bpm.getText()); };
+    tap.setTooltip ("Tap along: more taps, closer tempo. Right-click to do it with a pedal");
+    tap.setTriggeredOnMouseDown (true); // letting go is less even
+    tap.onClick = std::move (onTap);
     clockMenu.setTooltip ("Send the tempo to drum machines and other gear, or follow theirs");
     clockMenu.onClick = [this] { showClockMenu(); };
     for (juce::Component* x : { (juce::Component*) &tempo, (juce::Component*) &volume, (juce::Component*) &beats,
-                                (juce::Component*) &click, (juce::Component*) &tap, (juce::Component*) &start, (juce::Component*) &clockMenu,
+                                (juce::Component*) &click, (juce::Component*) &tap, (juce::Component*) &clockMenu,
                                 (juce::Component*) &decimal, (juce::Component*) &firstBeat })
     {
         x->setWantsKeyboardFocus (false);
         addAndMakeVisible (x);
     }
+    addAndMakeVisible (bpm);
     followDaw.setClickingTogglesState (true);
     followDaw.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.6f));
     followDaw.setTooltip ("Play at the DAW's tempo, on its beat, and start and stop with it");
@@ -52,7 +64,7 @@ TempoView::TempoView (Song& s, MidiClock& c, std::function<void()> onTap, std::f
 
 void TempoView::timerCallback()
 {
-    start.setButtonText (song.clockRuns ? "Stop" : "Start");
+    if (! bpm.isBeingEdited()) bpm.setText (song.tempo.text(), juce::dontSendNotification);
     const auto soFar = tapsNow ? tapsNow() : 0;
     tap.setButtonText (soFar > 0 ? juce::String (soFar) : "Tap");
     firstBeat.setVisible (song.track.exists());
@@ -63,7 +75,8 @@ void TempoView::timerCallback()
     if (daw != nullptr) followDaw.setToggleState (daw->followsDaw, juce::dontSendNotification);
     tempo.setEnabled (! inDaw || daw->dawTempo <= 0.0);
     tap.setEnabled (tempo.isEnabled());
-    start.setEnabled (! inDaw || daw->dawTempo <= 0.0);
+    bpm.setEnabled (tempo.isEnabled());
+    if (! bpm.isEnabled() && bpm.isBeingEdited()) bpm.hideEditor (true);
     if (inDaw && daw->dawTempo > 0.0)
         text = "Following the DAW at " + juce::String (daw->dawTempo.load(), 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + " BPM.";
     else if (inDaw)
@@ -106,6 +119,18 @@ void TempoView::showClockMenu()
     });
 }
 
+void TempoView::type (const juce::String& text)
+{
+    const auto typed = text.replaceCharacter (',', '.').getDoubleValue(); // 0 if there is no number
+    if (typed > 0.0 && tempo.isEnabled())
+    {
+        const auto to = std::round (juce::jlimit (40.0, 240.0, typed) * 10.0) / 10.0;
+        if (to != std::round (to)) song.decimalTempo.set (1.0f);
+        song.setTempo (to);
+    }
+    bpm.setText (song.tempo.text(), juce::dontSendNotification);
+}
+
 void TempoView::setSteps()
 {
     tempo.setRange (0.0, 1.0, song.decimalTempo.isOn() ? 1.0 / 2000.0 : 1.0 / 200.0);
@@ -146,7 +171,9 @@ void TempoView::resized()
     auto top = r.removeFromTop (Knob::height);
     tempo.setBounds (top.removeFromLeft (90));
     top.removeFromLeft (8);
-    tap.setBounds (top.removeFromLeft (70).withSizeKeepingCentre (70, 40));
+    auto middle = top.removeFromLeft (92).withSizeKeepingCentre (92, 72);
+    bpm.setBounds (middle.removeFromTop (32));
+    tap.setBounds (middle.withTrimmedTop (6));
     top.removeFromLeft (16);
     volume.setBounds (top.removeFromRight (90));
     click.setBounds (top.withSizeKeepingCentre (juce::jmin (top.getWidth(), click.idealWidth()), 34));
@@ -154,8 +181,6 @@ void TempoView::resized()
     auto row = r.removeFromTop (34);
     clockMenu.setBounds (row.removeFromRight (110));
     if (daw != nullptr) followDaw.setBounds (clockMenu.getBounds().withLeft (clockMenu.getX() - 20));
-    row.removeFromRight (8);
-    start.setBounds (row.removeFromRight (70));
     row.removeFromRight (8);
     beats.setBounds (row.withSizeKeepingCentre (juce::jmin (row.getWidth(), beats.idealWidth()), 34));
     r.removeFromTop (8);

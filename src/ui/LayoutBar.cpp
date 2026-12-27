@@ -3,15 +3,12 @@
 namespace ek
 {
 
-LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t, Param& p) : song (s), back (b, "Back"), next (n, "Next"), tap (t, "Tap"), play (p, "Play")
+LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& p) : song (s), back (b, "Back"), next (n, "Next"), play (p, "Play sequencer")
 {
     tempo.setTitle ("Tempo and click");
-    tempo.setTooltip ("The song's tempo, and the click");
-    tap.setTooltip ("Tap along: more taps, closer tempo");
-    tap.setTriggeredOnMouseDown (true); // letting go is less even
+    tempo.setTooltip ("The song's tempo, to type or to tap, and the click");
     tempo.onClick = [this] { if (onTempo) onTempo (tempo); };
-    tap.onClick = [this] { if (onTap) onTap(); };
-    play.setTooltip ("Play or stop every sequencer");
+    play.setTooltip ("Starts and stops the sequencers of every sound, and what follows the MIDI clock");
     play.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.45f));
     play.onClick = [this] { if (onPlay) onPlay(); };
     songButton.setTitle ("Song");
@@ -19,7 +16,6 @@ LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t, Param& p) : song (s
     next.setTooltip ("The next layout, and after the last one the next song in a set");
     back.onClick = [this] { if (onStep) onStep (-1); };
     next.onClick = [this] { if (onStep) onStep (1); };
-    options.setTitle ("Layout options");
     songButton.onClick = [this] { if (onSongMenu) onSongMenu (songButton); };
     add.onClick = [this]
     {
@@ -32,7 +28,9 @@ LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t, Param& p) : song (s
             if (self != nullptr && r > 0) self->act (r == 1 ? Action::addCopy : Action::addNew);
         });
     };
-    options.onClick = [this] { showLayoutMenu (options.getScreenBounds()); };
+    menu.show ({}, theme::background); // on a light tab
+    menu.onClick = [this] { showLayoutMenu (localAreaToGlobal (tab (song.indexOf (song.current())))); };
+    addAndMakeVisible (menu);
     mixer.onClick = [this] { if (onMixer) onMixer(); };
     notes.onClick = [this] { if (onNotes) onNotes(); };
     notes.setTooltip ("The song's notes: lyrics, chords, cues");
@@ -40,7 +38,7 @@ LayoutBar::LayoutBar (Song& s, Param& b, Param& n, Param& t, Param& p) : song (s
     notes.setColour (juce::TextButton::buttonOnColourId, theme::amber.withAlpha (0.35f));
     addAndMakeVisible (notes);
     notes.setWantsKeyboardFocus (false);
-    for (juce::Button* b : { (juce::Button*) &songButton, (juce::Button*) &back, (juce::Button*) &next, (juce::Button*) &add, (juce::Button*) &tempo, (juce::Button*) &tap, (juce::Button*) &play, (juce::Button*) &options, (juce::Button*) &mixer })
+    for (juce::Button* b : { (juce::Button*) &songButton, (juce::Button*) &back, (juce::Button*) &next, (juce::Button*) &add, (juce::Button*) &tempo, (juce::Button*) &play, (juce::Button*) &mixer })
     {
         b->setWantsKeyboardFocus (false);
         addAndMakeVisible (b);
@@ -65,16 +63,11 @@ void LayoutBar::showBeat (double beat)
     if (on != lit || whole != lastBeat) { lit = on; lastBeat = whole; repaint (tempo.getBounds().expanded (2)); }
 }
 
-void LayoutBar::showTaps (int soFar)
-{
-    if (std::exchange (lastTaps, soFar) != soFar) tap.setButtonText (soFar > 0 ? juce::String (soFar) : "Tap");
-}
-
 void LayoutBar::showPlaying (bool on)
 {
     if (play.getToggleState() == on) return;
     play.setToggleState (on, juce::dontSendNotification);
-    play.setButtonText (on ? "Stop" : "Play");
+    play.setButtonText (on ? "Stop sequencer" : "Play sequencer");
 }
 
 void LayoutBar::setEdited (bool e)
@@ -85,13 +78,17 @@ void LayoutBar::setEdited (bool e)
 int LayoutBar::tabWidth() const
 {
     const auto n = (int) song.layouts().size();
-    return juce::jmin (150, (getWidth() - firstTab - 82 - tempoWidth - 76 - 76 - 134) / n);
+    const auto room = getWidth() - firstTab - 82 - tempoWidth - 76 - 134;
+    const auto w = juce::jmin (150, room / n);
+    return w >= leastPlayed || n < 2 ? w : (room - leastPlayed) / (n - 1); // the one that is played is wider then
 }
 
 juce::Rectangle<int> LayoutBar::tab (int i) const
 {
     const auto w = tabWidth();
-    return juce::Rectangle<int> (firstTab + i * w, 0, w, getHeight()).withTrimmedRight (4);
+    const auto played = song.indexOf (song.current());
+    const auto extra = drag.isCarrying() ? 0 : juce::jmax (0, leastPlayed - w); // all alike while one is moved
+    return juce::Rectangle<int> (firstTab + i * w + (i > played ? extra : 0), 0, w + (i == played ? extra : 0), getHeight()).withTrimmedRight (4);
 }
 
 int LayoutBar::tabAt (juce::Point<int> p) const
@@ -108,11 +105,16 @@ void LayoutBar::resized()
     next.setBounds (back.getRight() + 4, 0, 54, getHeight());
     add.setBounds (tab ((int) song.layouts().size() - 1).getRight() + 4, 0, 78, getHeight());
     mixer.setBounds (getWidth() - 128, 0, 128, getHeight());
-    options.setBounds (mixer.getX() - 76, 0, 70, getHeight());
-    notes.setBounds (options.getX() - 76, 0, 70, getHeight());
-    tap.setBounds (notes.getX() - 6 - 50, 0, 50, getHeight());
-    tempo.setBounds (tap.getX() - 4 - 84, 0, 84, getHeight());
-    play.setBounds (tempo.getX() - 4 - 54, 0, 54, getHeight());
+    notes.setBounds (mixer.getX() - 76, 0, 70, getHeight());
+    tempo.setBounds (notes.getX() - 6 - 84, 0, 84, getHeight());
+    play.setBounds (tempo.getX() - 4 - playWidth, 0, playWidth, getHeight());
+    placeMenu();
+}
+
+void LayoutBar::placeMenu()
+{
+    menu.setVisible (! drag.isCarrying());
+    menu.setBounds (tab (song.indexOf (song.current())).removeFromRight (28));
 }
 
 void LayoutBar::showLayoutMenu (juce::Rectangle<int> where)
@@ -139,7 +141,7 @@ void LayoutBar::mouseDown (const juce::MouseEvent& e)
     const auto i = tabAt (e.getPosition());
     if (i < 0) return;
     if (onSelect && song.layouts()[(size_t) i] != &song.current()) onSelect (*song.layouts()[(size_t) i]);
-    // Right-click: what the Options button offers, for the layout clicked on (which is now the one played)
+    // Right-click: what the arrow on the tab offers, for the layout clicked on (which is now the one played)
     if (e.mods.isPopupMenu())
     {
         if (i < (int) song.layouts().size() && song.layouts()[(size_t) i] == &song.current()) showLayoutMenu (localAreaToGlobal (tab (i)));
@@ -151,7 +153,7 @@ void LayoutBar::mouseDown (const juce::MouseEvent& e)
 void LayoutBar::mouseDrag (const juce::MouseEvent& e)
 {
     if (! drag.isPressed()) return;
-    if (! drag.isCarrying() && std::abs (e.getDistanceFromDragStartX()) > 6) drag.pickUp();
+    if (! drag.isCarrying() && std::abs (e.getDistanceFromDragStartX()) > 6) { drag.pickUp(); placeMenu(); }
     if (! drag.isCarrying()) return;
     drag.moveTo ((float) e.x);
     repaint();
@@ -162,6 +164,7 @@ void LayoutBar::mouseUp (const juce::MouseEvent&)
     const auto moved = drag.isCarrying() && drag.place() != drag.startPlace();
     const auto from = drag.startPlace(), to = drag.place();
     drag.release();
+    placeMenu();
     repaint();
     if (moved && from < (int) song.layouts().size() && onMove) onMove (*song.layouts()[(size_t) from], to);
 }
@@ -193,7 +196,9 @@ void LayoutBar::paintTab (juce::Graphics& g, int i, juce::Rectangle<int> r, int 
         g.drawRoundedRectangle (r.toFloat().reduced (0.75f), theme::corner, 1.5f);
     }
 
+    if (playing && ! drag.isCarrying()) r.removeFromRight (26); // for the arrow
     auto inner = r.reduced (9, 0);
+    if (playing) inner.setRight (r.getRight());
     const auto number = juce::String (place);
     g.setColour (playing ? theme::background.withAlpha (0.65f) : theme::dim);
     g.setFont (theme::label (15.0f, true));

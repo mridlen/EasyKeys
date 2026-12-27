@@ -16,6 +16,9 @@ public:
 
     std::function<void()> onChoose, onRemove;
 
+    juce::Button& playButton() { return play; } // for tests
+    juce::Button& titleButton() { return title; }
+
     void update(); // after another file was chosen
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -34,9 +37,10 @@ private:
     juce::AudioThumbnail picture;
     juce::File shown;
     StepButton play;
-    juce::TextButton back { "Start over" }, loop { "Loop" }, options { "Options" };
+    SymbolButton back { Symbol::toStart, "Start over" }, loop { Symbol::loop, "Loop" };
+    MenuButton title { "Another backing track, or none" }; // its name
     LevelSlider volume;
-    juce::Rectangle<int> text, wave, time;
+    juce::Rectangle<int> wave, time;
     double dragging = -1.0; // where to, or -1
     double place = -1.0;
 };

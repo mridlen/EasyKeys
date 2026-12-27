@@ -75,7 +75,7 @@ add_library(easykeys_core STATIC
     src/ui/Theme.cpp src/ui/Controls.cpp src/ui/Graphs.cpp src/ui/ModulePanel.cpp
     src/ui/PatchBrowser.cpp src/ui/ChainStrip.cpp src/ui/KeyboardBar.cpp src/ui/TopBar.cpp
     src/ui/CreditsView.cpp src/ui/LayoutBar.cpp src/ui/LearnView.cpp src/ui/PartMixer.cpp src/ui/PartTabs.cpp src/ui/PlayerPanel.cpp src/ui/PluginPanel.cpp src/ui/PluginsView.cpp src/ui/PluginPicker.cpp src/ui/SamplePacksView.cpp src/ui/SplitView.cpp src/ui/KeyboardNumbers.cpp src/ui/PerformanceView.cpp
-    src/ui/SongMixer.cpp src/ui/SetListsView.cpp src/ui/SongsView.cpp src/ui/TempoView.cpp src/ui/NotesView.cpp src/ui/PatternGrid.cpp src/ui/SequencerGrid.cpp src/ui/InputPanel.cpp src/ui/PedalboardPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp src/ui/MainViewControl.cpp
+    src/ui/SongMixer.cpp src/ui/SongPicker.cpp src/ui/MixPanel.cpp src/ui/SetListsView.cpp src/ui/SongsView.cpp src/ui/TempoView.cpp src/ui/NotesView.cpp src/ui/PatternGrid.cpp src/ui/SequencerGrid.cpp src/ui/InputPanel.cpp src/ui/PedalboardPanel.cpp src/ui/TrackBar.cpp src/ui/MainView.cpp src/ui/MainViewControl.cpp
     third_party/mts-esp/libMTSClient.cpp
     third_party/msfa/dx7note.cc third_party/msfa/env.cc third_party/msfa/exp2.cc third_party/msfa/fm_core.cc
     third_party/msfa/fm_op_kernel.cc third_party/msfa/freqlut.cc third_party/msfa/lfo.cc third_party/msfa/pitchenv.cc
@@ -231,7 +231,7 @@ endif()
 enable_testing()
 juce_add_console_app(easykeys_tests PRODUCT_NAME "easykeys_tests")
 set(TEST_FILES tests/Tests.cpp tests/TestInstruments.cpp tests/TestLaterInstruments.cpp tests/TestModels.cpp tests/TestSequencer.cpp tests/TestImports.cpp tests/TestSounds.cpp tests/TestAlike.cpp
-    tests/TestEffects.cpp tests/TestPedalboard.cpp tests/TestSongs.cpp tests/TestPlugins.cpp tests/TestScreens.cpp tests/TestReview.cpp)
+    tests/TestEffects.cpp tests/TestPedalboard.cpp tests/TestSongs.cpp tests/TestMix.cpp tests/TestPlugins.cpp tests/TestScreens.cpp tests/TestReview.cpp)
 target_sources(easykeys_tests PRIVATE ${TEST_FILES})
 target_link_libraries(easykeys_tests PRIVATE easykeys_core)
 if(MSVC)

@@ -24,6 +24,10 @@ public:
     juce::Result write (const juce::String& name, const juce::XmlElement& songState); // as it is
     juce::File where() const { return folder; }
 
+    /** The last few songs: those in `used`, which are the ones opened or saved last with the latest first, as far as they
+        are still there, and then the ones whose files were changed last. */
+    juce::StringArray recent (const juce::StringArray& used, int most) const;
+
     /** Fails if the new name is taken by another song. */
     juce::Result rename (const juce::String& from, const juce::String& to);
     bool remove (const juce::String& name); // to the Trash, where there is one

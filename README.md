@@ -47,7 +47,7 @@ Grouped as in the menu above the list of sounds.
 
   Both have the same sixteen drums on the usual keys (General MIDI), so a beat plays on either, and no key is silent. Every
   drum has its own tuning, decay, colour and level; the whole kit has tuning, decay, accent, width and drive. All of it is
-  worked out as you play, with nothing sampled. Sixteen kits each, and every kit brings a beat: choose one and press *Play*
+  worked out as you play, with nothing sampled. Sixteen kits each, and every kit brings a beat: choose one and press *Play sequencer*
 
 ### Guitars and basses
 
@@ -295,6 +295,11 @@ are effects go in the same row.
 - **Vocoder**, which gives your words to any sound you put it on, in up to 40 bands
 - **Wah**
 
+The whole song can have effects of its own, up to ten as well, such as a compressor to hold it all together: *Effects* on the *Whole song*
+strip of the song mixer. Every layout, the audio inputs and the backing track go through them, the click doesn't, and the
+song's volume comes after them. They are saved with the song and are in its recordings. A new song has none; the limiter that
+always guards the speakers, without delay, comes after everything as before.
+
 ## Playing a guitar or bass
 
 *Song > Plug in a guitar* (or *a bass*) adds an input with a pedalboard and an amplifier on it, ready to play once the input's socket is
@@ -336,16 +341,16 @@ interface with an instrument (Hi-Z) input and a small buffer, 128 samples or few
   of one note at a time follows). Rows past the
   notes you hold go round them again an octave up, so one key plays a pattern too. Eleven ready-made patterns to
   start from
-- A tempo for each song, with *Tap* and a click that marks the first beat of each bar. Arpeggiators follow it,
+- A tempo for each song, to type, turn or *Tap* in the tempo box, with a click that marks the first beat of each bar. Arpeggiators follow it,
   and it starts again when the backing track is started from the beginning. *Tap* can be connected to a pedal.
   Every tap counts, so the longer you tap the closer it comes; a stray one is left out. *Decimal BPM* in the tempo box
-  allows tenths, to stay with a recording that isn't at a whole tempo. Tap along with a backing track, beginning on the
+  (or typing one, such as 92.5) allows tenths, to stay with a recording that isn't at a whole tempo. Tap along with a backing track, beginning on the
   first of a bar, and the song's first beat is found too, for one that starts with silence or a pickup; *First beat* in
   the tempo box sets it by hand.
   The delay and the tremolo can follow the tempo too
 - MIDI clock, from *MIDI clock* in the tempo box: sends the song's tempo to drum machines, sequencers and
   effects, in time with what is heard, with Start, Stop and Continue as the backing track starts and stops, or
-  from *Play*, or *Start* in the tempo box. Or follows a clock that comes in, its tempo and its Start and Stop
+  from *Play sequencer*. Or follows a clock that comes in, its tempo and its Start and Stop
 - MIDI learn: press the button at the top, tap a control, and move a slider, knob or button on your keyboard.
   One slider can move several things, and something else in each layout. It takes over when it passes where
   the control is, so that nothing jumps. Saved with the song; right-clicking a control works too
@@ -357,7 +362,7 @@ Computer keys: `A W S E D F ...` play notes, left/right change sound, `Space` pl
 
 ## The sequencer: a jam box
 
-Every sound has a sequencer, *Seq* in front of it, that plays by itself while you play over it. *Play*, beside the tempo, or
+Every sound has a sequencer, *Seq* in front of it, that plays by itself while you play over it. *Play sequencer*, beside the tempo, or
 `Space`, starts and stops those of all sounds together, so the drums of one part, the bass of another and the chords of a
 third stay in step.
 
@@ -367,7 +372,7 @@ third stay in step.
 - Or press *Record* and play along: what you play goes to the nearest step while the pattern goes round, with a click to play to
 - Four patterns, A to D. Another one comes in at the next bar, so that everything changes on the beat (or when the pattern
   ends, or at once). The mixer of the parts shows the four letters of every sound, to run a jam from one place, and with MIDI
-  learn the pattern, *Play* and each sequencer can be on your keyboard's buttons
+  learn the pattern, *Play sequencer* and each sequencer can be on your keyboard's buttons
 - Thirty ready-made patterns under *Patterns...*: beats from house to bossa, each with a second one, one with less and a
   fill, and bass lines, chords and arpeggios
 - *Transpose* above the grid plays the patterns higher or lower, by semitones or octaves, without changing them. It is apart from
@@ -380,7 +385,7 @@ third stay in step.
 ## Keyboards and keysplits
 
 - Opens every connected MIDI keyboard by itself, including ones plugged in later, and numbers them: Keyboard 1, 2 and
-  so on, in the order it first sees them. Click their names at the top left (or *Audio*) for the list, and *Set by
+  so on, in the order it first sees them. Click their names at the top left (or *Settings*) for the list, and *Set by
   playing* to number them by pressing a key on each in turn. Each part of a keysplit plays from any keyboard or from
   one (*From* on the keysplit page), or from none at all, and from any MIDI channel or one: a keyboard each for an organ's manuals and a
   pedalboard, or a sound on a keyboard of its own. With several keyboards the keysplit page shows them one at a time
@@ -402,13 +407,15 @@ third stay in step.
 
 - Songs with up to 16 layouts, switched from the screen, with `Page Up`/`Page Down` or `1` to `9`,
   or by MIDI program changes; held notes keep their sound. Drag a layout's tab to put it in another place; its
-  number, and so the key and program change that pick it, go with the place
+  number, and so the key and program change that pick it, go with the place. The arrow on the tab that is played, or a
+  right-click on any, renames, moves or deletes a layout
 - Set lists: the songs of a gig in order, made under *Set lists...* in the song menu, a song as often as you like.
   While one plays, *Next* and *Back* beside the song's name, or `Page Down` and `Page Up`, step through every layout,
   and after the last one on to the next song. That song is made ready while you play, so the change is immediate and
   held notes ring on. Connect a pedal or a button of your keyboard to them with MIDI learn. Changes to songs are kept
   for the rest of the set, and EasyKeys asks whether to save them when you leave it
-- A *Songs* window to open, rename, delete and export saved songs. Renaming a song renames it in the set lists
+- A *Songs* window to search, open, rename, delete and export saved songs. *Open recent* in the song menu has the ten that were
+  opened or saved last. Renaming a song renames it in the set lists
   too. Deleted songs and set lists go to the Trash
 - Exporting a song, or a whole set list with its songs, to one `.easykeys` file with the sample player's
   recordings and the backing tracks, for another computer or for safe keeping. Importing asks before replacing
@@ -422,9 +429,10 @@ third stay in step.
   and the same effects as the keys. They start switched off, and no microphone is opened before
   a song has an input
 - A backing track for each song: WAV, AIFF, FLAC, Ogg or MP3, with a picture to jump around in and a
-  loop switch. It carries on when the layout changes. `Space`, or a keyboard's own transport buttons
+  loop switch. The arrow at its name changes or removes it. It carries on when the layout changes. `Space`, or a keyboard's own transport buttons
   (unless a MIDI clock is followed, which they then belong to), starts and stops it. The song remembers where the file is; it doesn't keep a copy
-- A song mixer for the inputs, the keys, the backing track, the level of each layout and the whole song. The
+- A song mixer for the inputs, the keys, the backing track, the level of each layout and the whole song. *Effects* on its *Whole
+  song* strip opens [effects on everything together](#effects). The
   *Song* volume at the top is saved with each song; *Main* is for all of them
 - Recording to 24-bit FLAC files in a Recordings folder, named after the song and the time. What is heard is
   recorded, backing track and inputs included, but not the click. *Record* can be connected to a pedal, can
@@ -462,7 +470,7 @@ third stay in step.
   plugin scans), with their use, memory and threads. It measures only while it is open, four times a second, and
   shows what that costs
 - Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
-  desktops. The Audio window tells whether it does, and counts dropouts
+  desktops. The Settings window tells whether it does, and counts dropouts
 
 ## Install (Linux)
 
@@ -562,7 +570,7 @@ the originals had no memories that could be sent to a computer.
 
 A script, or an assistant such as Claude Code, can do in EasyKeys what you can: choose sounds and instruments, turn
 any knob, add and remove effects, load and save presets and sounds, add parts and layouts, and open and save songs.
-It is off until you switch it on, in **Audio > Let other programs on this computer control EasyKeys** (only in the
+It is off until you switch it on, in **Settings > Let other programs on this computer control EasyKeys** (only in the
 program, not the plugin). Then EasyKeys listens on this computer only, and answers only requests that carry its key:
 a long random one, new each time it starts, in `control.json` beside its settings (`~/.config/EasyKeys` on Linux),
 a file only you can read. Switching it off deletes the file.
@@ -576,6 +584,7 @@ a file only you can read. Switching it off deletes the file.
     tools/easykeys-control set module=song param=tempo value=128
     tools/easykeys-control add-effect type=delay
     tools/easykeys-control add-effect type=pedalboard position=1
+    tools/easykeys-control add-effect part=mix type=compressor
     tools/easykeys-control pedal-types
     tools/easykeys-control add-pedal type=green
     tools/easykeys-control set module=pedalboard.1 param=drive normalised=0.7
@@ -584,7 +593,7 @@ a file only you can read. Switching it off deletes the file.
     tools/easykeys-control play on=true
     tools/easykeys-control add-part where=linked
 
-Changes are made as if you had made them, so the song shows that it has changed until it is saved. Saving over a
+`part=mix` is the whole song, for the commands about effects. Changes are made as if you had made them, so the song shows that it has changed until it is saved. Saving over a
 sound, preset or song of the same name needs `replace=true`, and leaving a song with changes needs `discard=true`.
 The protocol is one line of JSON each way, `{"key": "...", "do": "status"}`, over a TCP connection to the port in
 `control.json`.

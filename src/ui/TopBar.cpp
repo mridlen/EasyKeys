@@ -8,7 +8,7 @@ TopBar::TopBar (AudioHost& h, Param& song, Param& recordParam) : host (h), recor
     previous.onClick = [this] { if (onStep) onStep (-1); };
     next.onClick = [this] { if (onStep) onStep (1); };
     save.onClick = [this] { if (onSave) onSave(); };
-    audio.onClick = [this] { if (onAudioSettings) onAudioSettings(); };
+    settings.onClick = [this] { if (onAudioSettings) onAudioSettings(); };
     credits.onClick = [this] { if (onCredits) onCredits(); };
     inputs.onClick = [this] { if (onInputs) onInputs(); };
     panic.onClick = [this] { host.panic(); };
@@ -30,13 +30,13 @@ TopBar::TopBar (AudioHost& h, Param& song, Param& recordParam) : host (h), recor
     learn.setColour (juce::TextButton::textColourOnId, theme::background);
     learn.setTooltip ("Connect what is on screen to the sliders, knobs and buttons of your keyboard");
 
-    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &record, &recordMenu, &learn, &inputs, &save, &audio, &panic, &credits, &volume, &songVolume })
+    for (auto* c : std::initializer_list<juce::Component*> { &previous, &next, &record, &recordMenu, &learn, &inputs, &save, &settings, &panic, &credits, &volume, &songVolume })
     {
         c->setWantsKeyboardFocus (false);
         addAndMakeVisible (c);
     }
     inputs.setVisible (false);
-    audio.setVisible (! host.isPlugin()); // in a DAW, sound and keyboards are set up there
+    settings.setVisible (! host.isPlugin()); // in a DAW, sound and keyboards are set up there
     inputs.setColour (juce::TextButton::buttonOnColourId, theme::danger);
     inputs.setColour (juce::TextButton::textColourOnId, theme::background);
     inputs.setTooltip ("Whether microphones and other audio inputs are heard");
@@ -174,7 +174,7 @@ void TopBar::resized()
     right.removeFromLeft (18);
     panic.setBounds (right.removeFromRight (66).withSizeKeepingCentre (66, 36));
     right.removeFromRight (6);
-    audio.setBounds (right.removeFromRight (66).withSizeKeepingCentre (66, 36));
+    settings.setBounds (right.removeFromRight (78).withSizeKeepingCentre (78, 36));
     right.removeFromRight (12);
     auto master = right.withSizeKeepingCentre (right.getWidth(), 58);
     volume.setBounds (master.removeFromTop (22));

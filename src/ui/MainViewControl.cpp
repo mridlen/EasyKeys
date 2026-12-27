@@ -106,7 +106,7 @@ namespace
         "switch {part?, module, on}: switches an effect, the arpeggiator or the sequencer on or off",
         "play {on?}: starts or stops the sequencers of every sound",
         "patterns, load-pattern {part?, name}: ready-made beats and lines for the sequencer",
-        "effect-types: the effects there are",
+        "effect-types: the effects there are. With \"part\": \"mix\", the commands about effects, their settings, presets and pedals are for those on the whole song",
         "add-effect {part?, type, position?}, remove-effect {part?, position}, move-effect {part?, from, to}",
         "pedal-types: the pedals there are; pedals {part?, board?}: those on a board, and its scenes. \"board\" is the effect's position, needed only if there are several. "
             "A pedal is a module too, as \"2.3\" or \"pedalboard.3\": the third on the board that is the second effect",
@@ -132,23 +132,29 @@ juce::var MainView::control (const juce::var& r)
         return {};
     };
     // The part asked for becomes the one being worked on, as clicking its tab would
-    const auto choosePart = [&]() -> juce::String
+    // "mix" is the whole song, for the commands about effects
+    const auto isMix = text (r, "part").trim().equalsIgnoreCase ("mix");
+    const auto choosePart = [&] (bool effectsWillDo = false) -> juce::String
     {
-        if (! has (r, "part")) { if (input != nullptr) select (*part); return {}; }
+        if (isMix && ! effectsWillDo) return "The whole song has only effects: say which part";
+        if (isMix) { if (! showsMix()) editMix(); return {}; }
+        if (! has (r, "part")) { if (! showsPart()) select (*part); return {}; }
         const auto& parts = keysplit().parts();
         const auto i = (int) r["part"] - 1;
         if (! juce::isPositiveAndBelow (i, (int) parts.size())) return "There is no part " + r["part"].toString() + " in this layout";
-        if (part != parts[(size_t) i] || input != nullptr) select (*parts[(size_t) i]);
+        if (part != parts[(size_t) i] || ! showsPart()) select (*parts[(size_t) i]);
         return {};
     };
+    const auto chosenChain = [&]() -> Chain& { return isMix ? song.mix : part->sound(); };
     struct Target { Module* module = nullptr; std::vector<Param*> params; juce::String name, error; };
     const auto target = [&]() -> Target
     {
         Target t;
-        if (t.error = choosePart(); t.error.isNotEmpty()) return t;
-        auto& chain = part->sound();
+        if (t.error = choosePart (true); t.error.isNotEmpty()) return t;
+        auto& chain = chosenChain();
         const auto which = r["module"];
         const auto name = which.toString().trim();
+        if (isMix && (which.isVoid() || name.equalsIgnoreCase ("instrument") || name.equalsIgnoreCase ("part"))) { t.error = "The whole song has only effects: say which, by its position or its id"; return t; }
         if (which.isVoid() || name.equalsIgnoreCase ("instrument")) t.module = &chain.instrument();
         else if (name.equalsIgnoreCase ("arpeggiator")) t.module = chain.arpeggiator();
         else if (name.equalsIgnoreCase ("sequencer")) t.module = chain.sequencer();
@@ -187,7 +193,7 @@ juce::var MainView::control (const juce::var& r)
         else
             for (int i = 0; i < chain.numEffects() && t.module == nullptr; ++i)
                 if (chain.effectAt (i).info.id.equalsIgnoreCase (name)) t.module = &chain.effectAt (i);
-        if (t.module == nullptr) { t.error = "There is no \"" + name + "\" in this part"; return t; }
+        if (t.module == nullptr) { t.error = "There is no \"" + name + (isMix ? "\" on the whole song" : "\" in this part"); return t; }
         t.params = t.module->params();
         for (auto* p : t.module->extraParams()) t.params.push_back (p);
         t.name = t.module == part ? juce::String ("Part") : t.module->displayName();
@@ -195,7 +201,8 @@ juce::var MainView::control (const juce::var& r)
     };
     const auto changed = [this] (bool rebuild = false)
     {
-        if (rebuild && input == nullptr) { strip = nullptr; select (*part); }
+        if (rebuild && showsMix()) editMix();
+        else if (rebuild && input == nullptr) { strip = nullptr; select (*part); }
         refreshNames();
         layouts.update();
         layouts.setEdited (isEdited());
@@ -332,8 +339,8 @@ juce::var MainView::control (const juce::var& r)
 
     if (what == "modules")
     {
-        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
-        auto& chain = part->sound();
+        if (const auto e = choosePart (true); e.isNotEmpty()) return failed (e);
+        auto& chain = chosenChain();
         const auto entry = [] (const Module& m, const juce::String& as)
         {
             auto o = object();
@@ -344,7 +351,7 @@ juce::var MainView::control (const juce::var& r)
             return juce::var (o.get());
         };
         juce::Array<juce::var> list;
-        list.add (entry (chain.instrument(), "instrument"));
+        if (! isMix) list.add (entry (chain.instrument(), "instrument"));
         if (auto* arp = chain.arpeggiator()) list.add (entry (*arp, "arpeggiator"));
         if (auto* seq = chain.sequencer()) list.add (entry (*seq, "sequencer"));
         for (int i = 0; i < chain.numEffects(); ++i) list.add (entry (chain.effectAt (i), juce::String (i + 1)));
@@ -453,8 +460,8 @@ juce::var MainView::control (const juce::var& r)
 
     if (what == "pedals" || what == "add-pedal" || what == "remove-pedal" || what == "move-pedal" || what == "scene")
     {
-        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
-        auto& chain = part->sound();
+        if (const auto e = choosePart (true); e.isNotEmpty()) return failed (e);
+        auto& chain = chosenChain();
         Pedalboard* board = nullptr;
         for (int i = 0; i < chain.numEffects() && board == nullptr; ++i)
             if (! has (r, "board") || (int) r["board"] - 1 == i) board = dynamic_cast<Pedalboard*> (&chain.effectAt (i));
@@ -504,8 +511,8 @@ juce::var MainView::control (const juce::var& r)
 
     if (what == "add-effect" || what == "remove-effect" || what == "move-effect")
     {
-        if (const auto e = choosePart(); e.isNotEmpty()) return failed (e);
-        auto& chain = part->sound();
+        if (const auto e = choosePart (true); e.isNotEmpty()) return failed (e);
+        auto& chain = chosenChain();
         const auto n = chain.numEffects();
         if (what == "add-effect")
         {
@@ -603,7 +610,7 @@ juce::var MainView::control (const juce::var& r)
         const auto where = text (r, "where").toLowerCase();
         const auto kind = where == "left" ? PartTabs::NewPart::left : where == "right" ? PartTabs::NewPart::right : PartTabs::NewPart::layer;
         if (where.isNotEmpty() && where != "left" && where != "right" && where != "layer" && where != "linked") return failed ("\"where\" is layer, left, right or linked");
-        if (input != nullptr) select (*part);
+        if (! showsPart()) select (*part);
         Part* p = nullptr;
         if (where == "linked")
         {
@@ -719,6 +726,7 @@ juce::var MainView::control (const juce::var& r)
         if (const auto e = mayReplace (name != song.name && songs.exists (name)); e.isNotEmpty()) return failed (e);
         if (const auto saved = songs.save (name, song); saved.failed()) return failed (saved.getErrorMessage());
         cleanSong = song.saveState()->toString();
+        remember (name);
         changed();
         return done();
     }

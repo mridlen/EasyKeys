@@ -96,6 +96,16 @@ const std::vector<Kind>& kinds()
 }
 
 constexpr int vocoderAt = 3, playerAt = 8, pluginAt = 9;
+
+/** Stands where the instrument would, in the chain of the whole mix. */
+struct MixModule final : Module
+{
+    MixModule() : Module ({ "mix", "Whole song", "Every layout, the audio inputs and the backing track", 0xffe8e4da, true }) {}
+    std::vector<Page> panel() override { return {}; }
+    void prepareToPlay (double, int) override {}
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override {}
+    using AudioProcessor::processBlock;
+};
 } // namespace
 
 int Chain::placeOf (const juce::String& id)
@@ -120,8 +130,13 @@ Module& Chain::made (int i) const
     return *m;
 }
 
-Chain::Chain (Source source)
+Chain::Chain (Source source) : kind (source)
 {
+    if (source == Source::mix)
+    {
+        instruments.push_back (std::make_unique<MixModule>());
+        return; // no effects until the player adds some
+    }
     if (source == Source::audioInput)
     {
         instruments.push_back (std::make_unique<InputModule>());
@@ -453,7 +468,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
     if (settled() && duck.getTargetValue() == 0.0f)
         duck.setTargetValue (1.0f);
 
-    buffer.clear();
+    if (kind != Source::mix) buffer.clear();
     auto& source = *instruments[(size_t) playingInstrument];
     const auto isInput = instruments.size() < 2;
     if (! isInput && playingInstrument == vocoderAt) static_cast<VocoderModule&> (source).listenTo (voices);
@@ -471,6 +486,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
         source.process (buffer, nothing);
         nothing.clear();
     }
+    else if (kind == Source::mix) {} // it is in the buffer already
     else if (! waiting.isEmpty())
     {
         waiting.addEvents (midi, 0, -1, 0);
@@ -492,7 +508,7 @@ void Chain::render (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi, co
         {
             e.clock.set (voices);
         }
-        if (e.info.id == "vocoder-effect") static_cast<VocoderEffect&> (e).listenTo (voices, instruments.size() > 1);
+        if (e.info.id == "vocoder-effect") static_cast<VocoderEffect&> (e).listenTo (voices, kind != Source::audioInput);
         e.process (buffer, midi);
         if (! isFinite (buffer)) { buffer.clear(); e.reset(); }
     }

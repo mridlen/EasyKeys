@@ -83,6 +83,16 @@ made invalid numbers. It isn't known to be this bug.
 
 ## In review
 
+- **Clearer names and buttons, finding songs, and effects on the whole song** (asked 2026-12-27, PR #36):
+  - *Audio* is called *Settings*. The backing track's *Options* became a down arrow at its title, and its Play, Start over and Loop are symbols, side by side.
+  - The layouts' *Options* became an arrow on the tab of the one that is played, which stays wide enough for it. *Tap* is only in the tempo box, where a pedal can still
+    be connected to it, and where the tempo can be typed; tenths switch *Decimal BPM* on.
+  - *Play sequencer* and *Play track* tell the two Plays apart. Only the names changed: sequencers and a backing track are seldom used together, so what happens
+    then stays as it was. *Start* in the tempo box went, as it did the same as *Play sequencer*.
+  - A search box in *Songs...* and for adding songs to a set list. *Open recent* in the song menu has the ten songs opened or saved last, remembered on this computer.
+  - Effects on the whole song, from *Effects* on the *Whole song* strip of the song mixer: before the song's volume, without the click, the Vocoder allowed. A new
+    song has none. The limiter in `AudioHost`, without delay and always on, stays last: keep it so. To try by ear: a compressor on a full mix.
+
 - **Guitar and bass** (asked 2026-12-26): a Pedalboard effect with forty-odd pedals and a picker that says what each does and plays it (*Try it*), eight scenes,
   footswitches on controllers, notes and programs, a stage view with a large tuner; bass pedals, an octaver and a whammy; three more amplifiers and cabinets, a
   linked tone stack, the player's own cabinet recordings, and `.nam` captures of real amplifiers. *Plug in a guitar* or *a bass* in the Song menu sets it all up.
@@ -99,8 +109,6 @@ made invalid numbers. It isn't known to be this bug.
   - In the Linux downloads, a synth played after the OB could go silent and stay so. Found by GitHub's tests of this.
 
 ## Ideas mentioned, not scheduled
-- **Effects on the whole mix**: they are on each sound today. A chain after all sounds, for one compressor or color over
-  everything, would be the usual place for mastering.
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
   doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its
   filter and bit-crushing distortions other than as a little drive, and routes past the twelfth.

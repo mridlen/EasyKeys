@@ -890,7 +890,7 @@ int main (int argc, char** argv)
                 seq.empty();
             }
             MidiClock clock; clock.follows = true;
-            TempoView tempo (song, clock, {}, {});
+            TempoView tempo (song, clock, view.tapParam(), {}, {});
             tempo.setLookAndFeel (&view.getLookAndFeel());
             juce::FileOutputStream out (folder.getChildFile ("tempo.png"));
             out.setPosition (0); out.truncate();
@@ -907,6 +907,11 @@ int main (int argc, char** argv)
         view.addInput (AudioInput::Kind::voice);
         view.showScreen (MainView::Screen::mixer);
         save ("mixer");
+        view.editMix(); save ("mix-empty");
+        song.mix.addEffect ("compressor", 0); song.mix.addEffect ("limiter", 1);
+        view.editMix(); save ("mix");
+        view.showScreen (MainView::Screen::mixer); juce::MessageManager::getInstance()->runDispatchLoopUntil (100); save ("mixer-effects");
+        while (song.mix.numEffects() > 0) song.mix.removeEffect (0);
         view.edit (*song.inputs()[0]);
         song.inputsLive = true;
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
@@ -935,7 +940,7 @@ int main (int argc, char** argv)
             song.decimalTempo.set (1.0f); song.setTempo (123.4); song.track.firstBeat = 0.42;
             {
                 MidiClock clock;
-                TempoView tempo (song, clock, {}, {});
+                TempoView tempo (song, clock, view.tapParam(), {}, {});
                 tempo.setLookAndFeel (&view.getLookAndFeel());
                 juce::FileOutputStream out2 (folder.getChildFile ("tempo-track.png"));
                 out2.setPosition (0); out2.truncate();
@@ -967,6 +972,14 @@ int main (int argc, char** argv)
                 juce::FileOutputStream out (folder.getChildFile ("setlists.png"));
                 out.setPosition (0); out.truncate();
                 juce::PNGImageFormat().writeImageToStream (v.createComponentSnapshot (v.getLocalBounds()), out);
+            }
+            {
+                auto picker = v.makePicker();
+                picker->setLookAndFeel (&view.getLookAndFeel());
+                juce::FileOutputStream out (folder.getChildFile ("setlists-picker.png"));
+                out.setPosition (0); out.truncate();
+                juce::PNGImageFormat().writeImageToStream (picker->createComponentSnapshot (picker->getLocalBounds()), out);
+                picker->setLookAndFeel (nullptr);
             }
             v.setLookAndFeel (nullptr);
             {
