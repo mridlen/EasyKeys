@@ -55,6 +55,15 @@ Asked 2026-12-27. All in `LayoutBar` and `TempoView`.
     it is: the track's Play runs the sequencers too, and stopping the sequencers pauses the track.
   - `Space` stays as it is: the track, or the sequencers in a song without one. The README names *Play*, *Tap* and *Start* in several places.
 
+### A search box in the Songs window
+Asked 2026-12-27, for when there are many songs. *Songs...* in the song menu opens the list of all saved songs (`SongsView`): give it a box above the list that leaves
+only the songs whose name has what is typed.
+- As the sounds list does it (`PatchBrowser`): "Search songs" while it is empty, capitals don't matter, and several words may come in any order.
+- The keyboard starts in the box. Down goes to the list, Enter opens the song when one is chosen or only one is left, and Escape empties the box first.
+- What is hidden must not stay chosen, or *Delete* and *Export* would take songs that can't be seen.
+- After a rename or a delete the search stays. A renamed song that no longer fits is shown all the same, or it would seem gone. With nothing found, say so.
+- Not asked, to decide: the song menu's *Open* and the set lists' way to add songs are plain menus of every song, and get long in the same way.
+
 ### Effects on the master mix
 Asked 2026-12-27. Effects are on each sound or audio input today; the user wants a chain of them on the whole mix too, reached from one of the mixers.
 All the effects that a sound can have, plugins included, but no instrument, arpeggiator or sequencer.
