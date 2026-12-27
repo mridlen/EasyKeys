@@ -9,26 +9,26 @@ TrackBar::TrackBar (BackingTrack& t, Param& playing) : track (t), picture (1024,
     play.onClick = [this] { if (track.isPlaying()) track.pause(); else track.play(); timerCallback(); };
     back.onClick = [this] { track.seek (0.0); };
     loop.onClick = [this] { track.loop = ! track.loop; timerCallback(); };
-    options.onClick = [this]
+    title.onClick = [this]
     {
         juce::PopupMenu m;
         m.addItem (1, "Choose another file...");
         m.addItem (2, "Remove from the song");
         juce::Component::SafePointer<TrackBar> self (this);
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (options), [self] (int r)
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (title), [self] (int r)
         {
             if (self != nullptr && r == 1 && self->onChoose) self->onChoose();
             if (self != nullptr && r == 2 && self->onRemove) self->onRemove();
         });
     };
-    play.setTooltip ("Space bar");
-    options.setTitle ("Backing track options");
-    for (juce::TextButton* b : { static_cast<juce::TextButton*> (&play), &loop })
+    play.show (Symbol::play, "Play track", "Space bar");
+    for (SymbolButton* b : { static_cast<SymbolButton*> (&play), &loop })
     {
         b->setColour (juce::TextButton::buttonOnColourId, theme::amber);
         b->setColour (juce::TextButton::textColourOnId, theme::background);
     }
-    for (juce::TextButton* b : { static_cast<juce::TextButton*> (&play), &back, &loop, &options }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    for (SymbolButton* b : { static_cast<SymbolButton*> (&play), &back, &loop }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+    addAndMakeVisible (title);
     addAndMakeVisible (volume);
     update();
     startTimerHz (30);
@@ -45,15 +45,17 @@ juce::String TrackBar::clock (double s)
 void TrackBar::update()
 {
     const auto works = track.exists() && track.problem().isEmpty();
-    for (juce::TextButton* b : { static_cast<juce::TextButton*> (&play), &back, &loop }) b->setEnabled (works);
+    for (SymbolButton* b : { static_cast<SymbolButton*> (&play), &back, &loop }) b->setEnabled (works);
     if (const auto now = works ? track.file() : juce::File(); now != shown)
     {
         shown = now;
         if (works) picture.setSource (new juce::FileInputSource (now));
         else       picture.clear();
     }
+    title.show (track.file().getFileNameWithoutExtension(), works ? theme::text : theme::danger);
     dragging = -1.0;
     timerCallback();
+    resized();
     repaint();
 }
 
@@ -63,7 +65,7 @@ void TrackBar::timerCallback()
     if (play.getToggleState() != playing)
     {
         play.setToggleState (playing, juce::dontSendNotification);
-        play.setButtonText (playing ? "Pause" : "Play");
+        play.show (playing ? Symbol::pause : Symbol::play, playing ? "Pause track" : "Play track", "Space bar");
     }
     if (loop.getToggleState() != loops) loop.setToggleState (loops, juce::dontSendNotification);
     if (const auto now = track.position(); now != place)
@@ -77,18 +79,16 @@ void TrackBar::timerCallback()
 void TrackBar::resized()
 {
     auto r = getLocalBounds();
-    play.setBounds (r.removeFromLeft (78));
-    r.removeFromLeft (6);
-    back.setBounds (r.removeFromLeft (86));
-    options.setBounds (r.removeFromRight (70));
-    r.removeFromRight (6);
-    loop.setBounds (r.removeFromRight (58));
-    r.removeFromRight (8);
+    for (juce::Button* b : { (juce::Button*) &play, (juce::Button*) &back, (juce::Button*) &loop })
+    {
+        b->setBounds (r.removeFromLeft (44)); // enough for a finger
+        r.removeFromLeft (4);
+    }
     volume.setBounds (r.removeFromRight (176));
     r.removeFromRight (6);
     time = r.removeFromRight (92);
-    r.removeFromLeft (12);
-    text = r.removeFromLeft (180);
+    r.removeFromLeft (4);
+    title.setBounds (r.removeFromLeft (juce::jlimit (60, 230, title.idealWidth())));
     r.removeFromLeft (8);
     wave = r;
 }
@@ -96,17 +96,13 @@ void TrackBar::resized()
 void TrackBar::paint (juce::Graphics& g)
 {
     const auto trouble = track.problem();
-    g.setFont (theme::body (15.0f, true));
-    g.setColour (trouble.isEmpty() ? theme::text : theme::danger);
-    g.drawText (track.file().getFileNameWithoutExtension(), text, juce::Justification::centredLeft);
-
     g.setColour (theme::panel);
     g.fillRoundedRectangle (wave.toFloat(), theme::corner);
     if (trouble.isNotEmpty())
     {
         g.setFont (theme::body (14.5f));
         g.setColour (theme::text);
-        g.drawText (trouble + ". Find it under Options. " + track.file().getFullPathName(), wave.reduced (10, 0), juce::Justification::centredLeft);
+        g.drawText (trouble + ". Press its name to find it. " + track.file().getFullPathName(), wave.reduced (10, 0), juce::Justification::centredLeft);
         return;
     }
     if (track.length() <= 0.0) return;

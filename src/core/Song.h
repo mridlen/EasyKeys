@@ -74,6 +74,10 @@ public:
         howl, so it is for the player to say when. */
     std::atomic<bool> inputsLive { false };
 
+    /** Effects on everything together: the layouts, the inputs and the backing track, but not the click. They come before the
+        song's volume, so that it doesn't change how hard a compressor works. None in a new song. */
+    Chain mix { Chain::Source::mix };
+
     BackingTrack track; // started by the player, or by a keyboard with transport buttons
 
     Param level { Param::fader ("song", "Song volume") }; // everything, to even out one song against the next
@@ -111,8 +115,8 @@ public:
     static Param::Spec tempoSpec (const Param& decimal); // 40 to 240 beats a minute
 
     /** Everything that a controller on the player's keyboard may move at this moment: the mixer, the
-        inputs, and the sounds of the current layout but not of the others. Message thread. */
-    void forEachModule (const std::function<void (Module&)>&) const; // of the layout on show, and the inputs
+        inputs, the effects on the mix, and the sounds of the current layout but not of the others. Message thread. */
+    void forEachModule (const std::function<void (Module&)>&) const; // of the layout on show, the inputs, and the mix
     void forEachControl (const std::function<void (Param&)>&) const;
 
     /** Finds out which notes and program changes are for a pedal's or a scene's switch, so that they don't also play or

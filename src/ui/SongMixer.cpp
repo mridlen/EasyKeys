@@ -100,14 +100,15 @@ public:
         else g.drawText (name, top.removeFromTop (26), juce::Justification::centred);
     }
 
-    void resized() override { fader.setBounds (getLocalBounds().withTrimmedTop (54).withTrimmedBottom (8)); }
+    void resized() override { fader.setBounds (getLocalBounds().withTrimmedTop (54).withTrimmedBottom (hasButton ? 46 : 8)); }
+    void leaveRoomForButton() { hasButton = true; }
 
 private:
     juce::Colour colour;
     Fader fader;
     std::function<float()> takePeak;
     juce::String number, name;
-    bool current = false;
+    bool current = false, hasButton = false;
 };
 
 //==============================================================================
@@ -121,7 +122,13 @@ SongMixer::SongMixer (Song& s) : song (s)
     addChildComponent (*track);
     whole = std::make_unique<LevelStrip> (s.level, theme::text, [&s] { return s.takePeak(); });
     whole->show ({}, "Volume", true);
+    whole->leaveRoomForButton();
     addAndMakeVisible (*whole);
+    effects.setTooltip ("Effects on the whole song: every layout, the inputs and the backing track");
+    effects.setColour (juce::TextButton::buttonColourId, theme::panel); // the strip is as light as a button
+    effects.setWantsKeyboardFocus (false);
+    effects.onClick = [this] { if (onEffects) onEffects(); };
+    addAndMakeVisible (effects);
     addTrack.setTitle ("Add a backing track");
     addTrack.setWantsKeyboardFocus (false);
     addTrack.onClick = [this] { if (onAddTrack) onAddTrack(); };
@@ -186,6 +193,11 @@ void SongMixer::timerCallback()
     whole->showLevel();
     if (track->isVisible()) track->showLevel();
     for (auto& l : layouts) l->showLevel();
+    if (const auto n = song.mix.numEffects(); n != numEffects)
+    {
+        numEffects = n;
+        effects.setButtonText (n > 0 ? "Effects: " + juce::String (n) : juce::String ("Effects"));
+    }
 }
 
 void SongMixer::resized()
@@ -194,6 +206,7 @@ void SongMixer::resized()
     r.removeFromTop (26);
     whole->setBounds (r.removeFromRight (90));
     wholeX = whole->getX();
+    effects.setBounds (whole->getBounds().reduced (6, 8).removeFromBottom (30));
     r.removeFromRight (10);
     for (auto& i : inputs) { i->setBounds (r.removeFromLeft (inputs.size() > 2 ? 130 : 150)); r.removeFromLeft (6); }
     if (add.isVisible())

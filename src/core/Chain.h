@@ -40,16 +40,18 @@ class Arpeggiator;
 class Sequencer;
 struct VoiceFeed;
 
-/** An instrument or audio input followed by effects, in an order the player can change while playing. */
+/** An instrument or audio input followed by effects, in an order the player can change while playing. Or, for the whole
+    song's mix, only the effects: what is in the buffer already goes through them. */
 class Chain
 {
 public:
-    enum class Source { instrument, audioInput };
+    enum class Source { instrument, audioInput, mix };
     explicit Chain (Source = Source::instrument);
     ~Chain(); // where the arpeggiator is known
 
     /** The instrument that is in use. Each other one is made when it is first asked for, below or by its id, and then stays
         ready with its own settings. Message thread, but this one. */
+    /** Of the mix it only stands for what comes in, and does nothing. */
     Module& instrument() const noexcept                 { return *instruments[(size_t) current.load()]; }
     ObxfModule& synth() const noexcept;
     SamplerModule& sampler() const noexcept;
@@ -111,9 +113,11 @@ public:
     void moveEffect (int from, int to);
 
     /** Clears the buffer and fills it with the chain's output. The vocoder hears `voices`. What
-        there is before the effects goes to `dry`, in mono, if that is given. Audio thread. */
+        there is before the effects goes to `dry`, in mono, if that is given. That of the mix changes what
+        is in the buffer instead. Audio thread. */
     void render (juce::AudioBuffer<float>&, juce::MidiBuffer&, const VoiceFeed& voices, float* dry = nullptr);
     void render (juce::AudioBuffer<float>&, juce::MidiBuffer&); // with nobody singing
+    bool isIdle() const noexcept { return count (playingOrder) == 0 && isSettled(); } // of the mix: no effects, so there is nothing to render. Audio thread.
     void prepare (double sampleRate, int maxBlock);
 
     /** Set while it plays on to catch up with the wheels, and nobody hears it. Audio thread. */
@@ -132,6 +136,7 @@ public:
     void forgetLearned();
 
 private:
+    const Source kind;
     // The order is packed into one word, so that the audio thread always sees a complete one:
     // six bits for the place in the pool of each effect, and above them how many there are.
     static int count (juce::uint64 order)              { return (int) (order >> 60); }

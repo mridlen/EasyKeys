@@ -39,7 +39,7 @@ private:
     StepButton record;
     juce::TextButton recordMenu { juce::String::fromUTF8 ("\xe2\x96\xbe") };
     int savedShown = 0, lastFinished = 0; // ticks the button still says "Saved"
-    juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, audio { "Audio" }, panic { "Panic" }, credits { "Credits" }, learn { "MIDI learn" }, inputs;
+    juce::TextButton previous { "<" }, next { ">" }, save { "Save" }, settings { "Settings" }, panic { "Panic" }, credits { "Credits" }, learn { "MIDI learn" }, inputs;
     LevelSlider volume, songVolume;
     juce::String name, category, problem, keyboards;
     bool edited = false, activity = false, inputsLive = false, overKeyboards = false, overLoad = false;

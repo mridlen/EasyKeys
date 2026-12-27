@@ -8,7 +8,7 @@ namespace ek
 
 /** The number of each keyboard, which parts choose to play from: chosen from a list, or by playing
     a key on each in turn. Each row is a keyboard that is plugged in, or one that has a number and
-    isn't. In the Audio settings, and opened from the keysplit page. */
+    isn't. In the Settings, and opened from the keysplit page. */
 class KeyboardNumbers final : public juce::Component, private juce::Timer
 {
 public:

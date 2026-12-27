@@ -236,4 +236,115 @@ std::unique_ptr<juce::Component> makeControl (Param& p, const juce::String& labe
     return std::make_unique<Knob> (p, label, accent);
 }
 
+//==============================================================================
+juce::Path pathOf (Symbol s, juce::Rectangle<float> r)
+{
+    juce::Path p;
+    const auto x = r.getX(), y = r.getY(), w = r.getWidth(), h = r.getHeight();
+    if (s == Symbol::play) p.addTriangle (x + w * 0.12f, y, x + w * 0.12f, y + h, x + w, y + h * 0.5f);
+    if (s == Symbol::pause)
+    {
+        p.addRectangle (x + w * 0.08f, y, w * 0.3f, h);
+        p.addRectangle (x + w * 0.62f, y, w * 0.3f, h);
+    }
+    if (s == Symbol::toStart)
+    {
+        p.addRectangle (x + w * 0.04f, y, w * 0.18f, h);
+        p.addTriangle (x + w, y, x + w, y + h, x + w * 0.26f, y + h * 0.5f);
+    }
+    if (s == Symbol::loop)
+    {
+        // Two arrows that follow each other round
+        const auto radius = w * 0.43f, half = w * 0.24f;
+        const auto c = r.getCentre();
+        for (const auto turn : { 0.0f, juce::MathConstants<float>::pi })
+        {
+            juce::Path arc;
+            const auto from = turn + 0.55f, to = turn + 2.55f;
+            arc.addCentredArc (c.x, c.y, radius, radius, 0.0f, from, to, true);
+            juce::PathStrokeType (w * 0.15f).createStrokedPath (arc, arc);
+            p.addPath (arc);
+            const juce::Point<float> out { std::sin (to), -std::cos (to) }, on { std::cos (to), std::sin (to) }, end = c + out * radius;
+            p.addTriangle (end + out * half, end - out * half, end + on * half * 1.5f);
+        }
+    }
+    return p;
+}
+
+void SymbolButton::show (Symbol s, const juce::String& does, const juce::String& key)
+{
+    symbol = s;
+    if (s != Symbol::none) setButtonText ({});
+    setTitle (does);
+    setTooltip (key.isEmpty() ? does : does + " (" + key + ")");
+    repaint();
+}
+
+void SymbolButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    if (symbol == Symbol::none) return TextButton::paintButton (g, over, down);
+    const auto on = getToggleState();
+    getLookAndFeel().drawButtonBackground (g, *this, findColour (on ? buttonOnColourId : buttonColourId), over, down);
+    g.setColour (findColour (on ? textColourOnId : textColourOffId).withMultipliedAlpha (isEnabled() ? 1.0f : 0.4f));
+    const auto size = juce::jmin (15.0f, (float) juce::jmin (getWidth(), getHeight()) * 0.5f);
+    g.fillPath (pathOf (symbol, getLocalBounds().toFloat().withSizeKeepingCentre (size, size)));
+}
+
+static constexpr int menuArrow = 26;
+
+void MenuButton::show (juce::String t, juce::Colour c)
+{
+    if (t == text && c == colour) return;
+    text = std::move (t);
+    colour = c;
+    repaint();
+}
+
+int MenuButton::idealWidth() const { return menuArrow + (text.isEmpty() ? 0 : 6 + textWidth (theme::body (15.0f, true), text)); }
+
+void MenuButton::paintButton (juce::Graphics& g, bool over, bool down)
+{
+    auto r = getLocalBounds();
+    if (over || down)
+    {
+        g.setColour (colour.withAlpha (down ? 0.22f : 0.12f));
+        g.fillRoundedRectangle (r.toFloat(), theme::corner);
+    }
+    g.setColour (colour);
+    const auto at = r.removeFromRight (juce::jmin (menuArrow, r.getWidth())).toFloat().getCentre();
+    juce::Path p;
+    p.addTriangle (at.x - 5.0f, at.y - 2.5f, at.x + 5.0f, at.y - 2.5f, at.x, at.y + 3.5f);
+    g.fillPath (p);
+    g.setFont (theme::body (15.0f, true));
+    if (text.isNotEmpty()) g.drawText (text, r.withTrimmedLeft (5), juce::Justification::centredLeft); // with "..." where it doesn't fit
+}
+
+SearchBox::SearchBox (const juce::String& whenEmpty)
+{
+    setTextToShowWhenEmpty (whenEmpty, theme::dim);
+    setTitle (whenEmpty);
+    setFont (theme::body (15.5f));
+    setIndents (9, 7);
+    setSelectAllWhenFocused (true);
+    setExplicitFocusOrder (1);
+}
+
+bool SearchBox::finds (const juce::String& text, const juce::StringArray& words)
+{
+    return std::all_of (words.begin(), words.end(), [&] (const juce::String& w) { return text.containsIgnoreCase (w); });
+}
+
+bool SearchBox::keyPressed (const juce::KeyPress& k)
+{
+    if (k == juce::KeyPress::downKey && onDown) { onDown(); return true; }
+    if (k == juce::KeyPress::escapeKey)
+    {
+        if (isEmpty()) return false; // for whatever it is in, which closes
+        clear();
+        if (onTextChange) onTextChange();
+        return true;
+    }
+    return TextEditor::keyPressed (k);
+}
+
 } // namespace ek

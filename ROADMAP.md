@@ -12,77 +12,6 @@ How work goes in:
 
 ## Next
 
-### "Audio" becomes "Settings"
-Asked 2026-12-27. The *Audio* button at the top opens a window that has long held more than audio: the sound device, the keyboards and
-their numbers, and the switch that lets other programs control EasyKeys. Call the button and the window **Settings**.
-- The button (`TopBar.h`), which is 66 wide and needs room for the longer word, and the window's title (`MainView::showAudioSettings`).
-- The texts that send the player there: "Choose one under Audio" (`InputModule.cpp`), "A smaller buffer, under Audio" (`InputPanel.cpp`)
-  and "Keyboard numbers are set in Audio settings" (`SplitView.cpp`). `TestSongs.cpp` looks for "Audio" in the first.
-- `README.md`, in three places: the keyboards' numbers, dropouts, and *Audio > Let other programs on this computer control EasyKeys*.
-- "Audio input" stays: that is a kind of sound, not the window.
-
-### The backing track's Options become a down arrow at its title
-Asked 2026-12-27. The *Options* button at the far right of the backing track's bar is in the wrong place, doesn't say what it is for, and is easily confused
-with *Settings* (above). The user recommends a down arrow by the track's title that opens the same menu: *Choose another file...* and *Remove from the song*.
-- In `TrackBar`: take the button away and put a "▾" right after the title, like the one beside *Record*. A click on the title itself could open
-  the menu too (proposed), as a larger place to touch. The picture of the track gets the room that the button had.
-- A long title must stop with "..." before the arrow, and the menu opens under the arrow. Keep a tooltip, and a name for screen readers.
-- When the file is missing the bar says "Find it under Options": change it to say where the menu is now. The arrow must work then as well.
-
-### Symbols on the backing track's buttons
-Asked 2026-12-27. *Play* and *Start over* in `TrackBar` show symbols in place of words: a triangle, that turns into two bars while the track plays, and a bar with a
-triangle pointing back to it. Easier to know at a glance, and the picture of the track gets the room: they are 78 and 86 wide, and about 44 each is
-still enough for a finger.
-- Draw them as shapes, as `ChainStrip` does with its arrows. A symbol from a font may look different or be missing on another system.
-- The words stay in the tooltip and as the name for screen readers: *Play track* / *Pause track* and *Start over*. Play's tooltip only says "Space bar" now.
-- MIDI learn on *Play* stays.
-- *Loop* gets a symbol too, two arrows going round, and moves from the right end of the bar to the other two: Play, Start over, Loop, then the title (decided
-  2026-12-27). It stays lit while it is on, and its tooltip says *Loop*.
-- *Play sequencer* (below) keeps its words. That also tells the two apart.
-
-### The bar of layouts: a menu on the layout, no Tap, a tempo to type, and two Plays told apart
-Asked 2026-12-27. All in `LayoutBar` and `TempoView`.
-- **The layout's Options**: the user suggests calling it *Layout*, or a down arrow on the layout itself. Proposed: the arrow, on the tab of the layout that is
-  played, as the song and the backing track (above) have. Same menu, and right-click stays. Pressing the arrow must not start a drag. Tabs too narrow for a name
-  have no room for it either: the one that is played has to stay wide enough, as a touchscreen has no right-click.
-- **Tap** goes from the main page, as the tempo box has one. That one is a plain button: make it a `StepButton` with the same `tap` parameter,
-  or a pedal could no longer be connected to it by MIDI learn. Learned pedals keep working. The tooltip and tap tests in `TestScreens.cpp` use the one that goes.
-- **Typing the tempo**: a click on the number in the tempo box makes it a field; Enter sets it, Escape leaves it. Held to the range of the knob. Typing
-  tenths, such as 92.5, switches *Decimal BPM* on (proposed). While typing, digits must not change the layout, nor letters play notes. Off while a DAW's tempo is followed.
-- **Two Play buttons**, one for the sequencers here and one for the backing track: name them for what they play, *Play sequencer* / *Stop sequencer* here, in
-  the room that Tap and Options leave, and *Play track* / *Pause track* there, where it is the tooltip of a symbol (above). *Start* in the tempo box does the same as the one here: it goes, or gets the same name.
-  - Only the names change. The user doesn't expect people to use sequencers and a backing track together (2026-12-27), so what happens then stays as
-    it is: the track's Play runs the sequencers too, and stopping the sequencers pauses the track.
-  - `Space` stays as it is: the track, or the sequencers in a song without one. The README names *Play*, *Tap* and *Start* in several places.
-
-### Finding songs: a search box, and Open recent
-Asked 2026-12-27, for when there are many songs. *Songs...* in the song menu opens the list of all saved songs (`SongsView`): give it a box above the list that leaves
-only the songs whose name has what is typed.
-- As the sounds list does it (`PatchBrowser`): "Search songs" while it is empty, capitals don't matter, and several words may come in any order.
-- The keyboard starts in the box. Down goes to the list, Enter opens the song when one is chosen or only one is left, and Escape empties the box first.
-- What is hidden must not stay chosen, or *Delete* and *Export* would take songs that can't be seen.
-- After a rename or a delete the search stays. A renamed song that no longer fits is shown all the same, or it would seem gone. With nothing found, say so.
-- **Open recent** (decided 2026-12-27): *Open* in the song menu gets that name and shows only the ten songs opened or saved last, the latest first, with the open one
-  ticked. Every song is in *Songs...*. The order has to be remembered from one start to the next, on this computer; renaming and deleting a song go for
-  this list too. The first time, before anything is remembered, go by when the songs' files were last changed.
-- **Set lists** (decided 2026-12-27): adding songs to a set gets the same search box. It is a menu of every song now (`SetListsView::addSongs`), and a menu can't have a box to type in, so it
-  becomes a small list that opens from the button. Songs that are in the set already stay ticked, and *All of them* stays, for when nothing is searched for.
-
-### Effects on the master mix
-Asked 2026-12-27. Effects are on each sound or audio input today; the user wants a chain of them on the whole mix too, reached from one of the mixers.
-All the effects that a sound can have, plugins included, but no instrument, arpeggiator or sequencer.
-- **Where** (proposed): the song mixer, on its *Whole song* strip, which has every layout, the audio inputs and the backing track in it. The
-  mixer of the parts shows one layout only. A button there opens the usual row of effects and their panels.
-- **In the sound** (proposed): in `Song::render`, after everything is added together and before the song's volume, so that the volume doesn't change how hard a
-  compressor works. The click stays out of it, and the limiter in `AudioHost` stays last. Recordings and exported songs get the effects as well.
-- `Chain` always has a source, an instrument or an audio input: it needs a third kind that takes the mix as it comes.
-- Saved with the song, and songs without it sound as they did. Presets, MIDI learn and the control API (`add-effect` and the others go by part) should reach it.
-- It must run on while echoes ring out, and cost nothing while it is empty.
-- Decided 2026-12-27: the Vocoder effect is allowed there as well. The microphone it listens to can be muted in the song mixer, so that its plain voice isn't
-  in the mix too.
-- Decided 2026-12-27: a new song starts with none, as long as a limiter without delay is always on. It is: the one in `AudioHost`, with no look-ahead
-  and no switch, comes after the song and the main volume, and recordings have one like it. Keep it so.
-
 ### What the code review left
 From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (see In review):
 - Still to read line by line: the instruments and our changes to `third_party`. They were run hard, not read.
@@ -153,6 +82,16 @@ A possible cause is gone since the code review: in the Linux downloads the OB co
 made invalid numbers. It isn't known to be this bug.
 
 ## In review
+
+- **Clearer names and buttons, finding songs, and effects on the whole song** (asked 2026-12-27, PR #36):
+  - *Audio* is called *Settings*. The backing track's *Options* became a down arrow at its title, and its Play, Start over and Loop are symbols, side by side.
+  - The layouts' *Options* became an arrow on the tab of the one that is played, which stays wide enough for it. *Tap* is only in the tempo box, where a pedal can still
+    be connected to it, and where the tempo can be typed; tenths switch *Decimal BPM* on.
+  - *Play sequencer* and *Play track* tell the two Plays apart. Only the names changed: sequencers and a backing track are seldom used together, so what happens
+    then stays as it was. *Start* in the tempo box went, as it did the same as *Play sequencer*.
+  - A search box in *Songs...* and for adding songs to a set list. *Open recent* in the song menu has the ten songs opened or saved last, remembered on this computer.
+  - Effects on the whole song, from *Effects* on the *Whole song* strip of the song mixer: before the song's volume, without the click, the Vocoder allowed. A new
+    song has none. The limiter in `AudioHost`, without delay and always on, stays last: keep it so. To try by ear: a compressor on a full mix.
 
 - **Guitar and bass** (asked 2026-12-26): a Pedalboard effect with forty-odd pedals and a picker that says what each does and plays it (*Try it*), eight scenes,
   footswitches on controllers, notes and programs, a stage view with a large tuner; bass pedals, an octaver and a whammy; three more amplifiers and cabinets, a

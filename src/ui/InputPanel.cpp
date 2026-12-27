@@ -85,7 +85,7 @@ void InputPanel::paint (juce::Graphics& g)
                 advice, juce::Justification::centredLeft);
 
     g.setColour (wasLive ? theme::dim : theme::text);
-    g.drawFittedText (wasLive && delay <= 0.0 ? juce::String() : wasLive ? "Heard " + juce::String (delay, 1) + " ms after you make it. A smaller buffer, under Audio, makes it shorter."
+    g.drawFittedText (wasLive && delay <= 0.0 ? juce::String() : wasLive ? "Heard " + juce::String (delay, 1) + " ms after you make it. A smaller buffer, under Settings, makes it shorter."
                               : juce::String ("Inputs are off. Switch them on at the top, with the speakers low if a microphone is near them."),
                       about, juce::Justification::bottomLeft, 3, 1.0f);
 }

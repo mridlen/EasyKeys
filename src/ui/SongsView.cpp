@@ -9,7 +9,16 @@ SongsView::SongsView (SongLibrary& s, SetLists& l) : songs (s), lists (l)
     box.setColour (juce::ListBox::backgroundColourId, theme::background);
     box.setMultipleSelectionEnabled (true);
     box.setTitle ("Songs");
+    addAndMakeVisible (search);
     addAndMakeVisible (box);
+    search.onTextChange = [this] { searched(); };
+    search.onReturnKey = [this] { openChosen(); };
+    search.onDown = [this]
+    {
+        if (names.isEmpty()) return;
+        if (box.getNumSelectedRows() == 0) box.selectRow (0);
+        box.grabKeyboardFocus();
+    };
     for (auto* b : { &open, &rename_, &remove, &exportSongs }) addAndMakeVisible (b);
     open.onClick = [this] { if (const auto c = chosen(); c.size() == 1 && onOpen) onOpen (c[0]); };
     rename_.onClick = [this] { askName(); };
@@ -26,7 +35,9 @@ SongsView::SongsView (SongLibrary& s, SetLists& l) : songs (s), lists (l)
 
 void SongsView::reload (const juce::StringArray& toChoose)
 {
-    names = songs.names();
+    all = songs.names();
+    regardless = toChoose;
+    filter();
     inSets.clear();
     for (const auto& n : lists.names())
         if (const auto s = lists.read (n))
@@ -38,9 +49,42 @@ void SongsView::reload (const juce::StringArray& toChoose)
     box.updateContent();
     box.repaint();
     select (toChoose);
-    news.setText (names.isEmpty() ? juce::String ("No songs are saved yet. Save one from the song menu.")
-                                  : "Choose several with Ctrl or Shift to delete or export them together. Deleted songs go to the Trash.",
+    showAdvice();
+}
+
+void SongsView::filter()
+{
+    const auto words = search.words();
+    names.clear();
+    for (const auto& n : all) if (SearchBox::finds (n, words) || regardless.contains (n)) names.add (n);
+}
+
+void SongsView::showAdvice()
+{
+    news.setText (all.isEmpty()     ? "No songs are saved yet. Save one from the song menu."
+                  : names.isEmpty() ? "No song has \"" + search.getText().trim() + "\" in its name."
+                                    : juce::String ("Choose several with Ctrl or Shift to delete or export them together. Deleted songs go to the Trash."),
                   juce::dontSendNotification);
+}
+
+void SongsView::searched()
+{
+    // What can't be seen isn't chosen either, or it would be deleted or exported along with the rest
+    const auto before = chosen();
+    regardless.clear();
+    filter();
+    box.deselectAllRows();
+    box.updateContent();
+    box.repaint();
+    showAdvice();
+    select (before);
+}
+
+void SongsView::openChosen()
+{
+    const auto c = chosen();
+    const auto& which = c.isEmpty() ? names : c;
+    if (which.size() == 1 && onOpen) onOpen (juce::String (which[0]));
 }
 
 void SongsView::select (const juce::StringArray& which)
@@ -164,7 +208,8 @@ void SongsView::paint (juce::Graphics& g)
 void SongsView::resized()
 {
     auto r = getLocalBounds().reduced (16, 10);
-    r.removeFromTop (34);
+    search.setBounds (r.removeFromTop (34).removeFromRight (300).withTrimmedBottom (2));
+    r.removeFromTop (6);
     news.setBounds (r.removeFromBottom (54).withTrimmedTop (10));
     auto buttons = r.removeFromRight (130);
     r.removeFromRight (10);

@@ -653,7 +653,7 @@ EK_TEST ("tooltips, tapping and stepping through a search")
             check (all.getLocalBounds().contains (it) && it.expanded (40).intersects (on), "at its button: " + text + ", " + it.toString() + " for " + on.toString());
             tips[0]->hideTip();
         };
-        for (auto* b : { &bar->playButton(), &bar->tempoButton(), &bar->tapButton() }) near (*b, b->getTooltip());
+        for (auto* b : { &bar->playButton(), &bar->tempoButton() }) near (*b, b->getTooltip());
         near (*browser, "Sounds");
     }
     view.setSize (1280, 800);
@@ -684,7 +684,7 @@ EK_TEST ("tooltips, tapping and stepping through a search")
     // The box with the tempo
     {
         MidiClock clock;
-        TempoView box (song, clock, {}, {});
+        TempoView box (song, clock, view.tapParam(), {}, {});
         check (! box.firstBeatButton().isVisible(), "no first beat without a backing track");
         const auto file = makeTone (temp.getChildFile ("tap.wav"), 20.0, 220.0, 48000.0);
         view.setTrack (file);
@@ -710,7 +710,10 @@ EK_TEST ("tooltips, tapping and stepping through a search")
         const auto off = std::remainder (place - song.track.firstBeat, 2.4);
         check (song.track.firstBeat >= 0.0 && song.track.firstBeat < 2.4 && std::abs (off) < 0.04 + took, "and the first beat, by the first tap: " + juce::String (song.track.firstBeat.load(), 3) + ", off by " + juce::String (off, 3));
         for (int i = 0; i < 5; ++i) view.tapTempo (now + 60000.0 + 600.0 * i); // far ahead, so that the row isn't over before the screen looks
-        check (waitFor ([&] { return bar->tapButton().getButtonText() == "5"; }), "the button counts: " + bar->tapButton().getButtonText());
+        MidiClock clock;
+        TempoView box (song, clock, view.tapParam(), {}, {});
+        box.tapsNow = [&] { return view.tapsNow(); };
+        check (waitFor ([&] { return box.tapButton().getButtonText() == "5"; }), "the button counts: " + box.tapButton().getButtonText());
         song.track.pause();
         song.stopped();
     }

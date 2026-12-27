@@ -233,7 +233,7 @@ EK_TEST ("audio inputs and the song's mixer")
     play (s, 0.2);
     check (play (s, 0.1).tail < 1.0e-4f && module.status().isNotEmpty(), "a socket that isn't there is silent, and says so");
     play (s, 0.1, 0);
-    check (module.status().contains ("Audio"), "no inputs at all: " + module.status());
+    check (module.status().contains ("Settings"), "no inputs at all: " + module.status());
     module.setSource (0); play (s, 0.3);
 
     module.param ("gain").set ((6.0f + 12.0f) / 60.0f); play (s, 0.3);

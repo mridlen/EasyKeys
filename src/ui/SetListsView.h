@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Theme.h"
+#include "SongPicker.h"
 #include "../library/SetLists.h"
 #include "../library/SongLibrary.h"
 
@@ -22,6 +22,7 @@ public:
     void choose (const juce::String& setName);
     void refresh() { reload (set.name); } // read again, as songs have been renamed
     const juce::ListBox& songList() const { return songBox; }
+    std::unique_ptr<SongPicker> makePicker(); // of songs to add to the set that is chosen
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -59,6 +60,7 @@ private:
     void rename();
     void removeSet();
     void addSongs();
+    void insertSongs (const juce::StringArray&);
     void removeSong();
     void moveSong (int by);
     void play (int position);

@@ -39,7 +39,7 @@ juce::String InputModule::status() const
     const auto have = connected.load(), i = source();
     const auto needed = i < numMono ? i + 1 : (i - numMono) * 2 + 2;
     if (have < 0 || needed <= have) return {};
-    if (have == 0) return "No audio input is open. Choose one under Audio.";
+    if (have == 0) return "No audio input is open. Choose one under Settings.";
     return "The sound card has only " + juce::String (have) + (have == 1 ? " input" : " inputs");
 }
 

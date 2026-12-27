@@ -181,6 +181,7 @@ void Song::forEachModule (const std::function<void (Module&)>& f) const
     };
     for (auto* p : shown->keysplit.parts()) chain (p->chain);
     for (auto* in : liveInputs) chain (in->chain);
+    chain (mix);
 }
 
 void Song::forEachControl (const std::function<void (Param&)>& f) const
@@ -213,6 +214,7 @@ void Song::forEachControl (const std::function<void (Param&)>& f) const
         chain (p->chain);
     }
     for (auto* in : liveInputs) { all (*in); chain (in->chain); }
+    chain (mix);
 }
 
 void Song::claimPresses()
@@ -253,6 +255,7 @@ void Song::clear()
     one.front()->name = "Layout 1";
     replaceAll (std::move (one), 0);
     while (! liveInputs.empty()) dropInput (*liveInputs.back());
+    mix.loadState (juce::XmlElement ("Chain")); // none
     keysLevel.reset();
     level.reset();
     track.close();
@@ -313,14 +316,18 @@ void Song::removeInput (AudioInput& in)
     if (it == liveInputs.end()) return;
     const auto gone = (int) (it - liveInputs.begin());
     dropInput (in);
+    const auto effects = [gone] (const Chain& c)
+    {
+        for (int i = 0; i < c.numEffects(); ++i)
+            if (auto* v = dynamic_cast<VocoderEffect*> (&c.effectAt (i)); v != nullptr && v->voice() > gone) v->setVoice (v->voice() - 1);
+    };
     for (auto* l : order)
         for (auto* p : l->keysplit.parts())
         {
-            auto& c = p->chain;
-            if (auto* v = c.vocoderIfMade(); v != nullptr && v->voice() > gone) v->setVoice (v->voice() - 1);
-            for (int i = 0; i < c.numEffects(); ++i)
-                if (auto* v = dynamic_cast<VocoderEffect*> (&c.effectAt (i)); v != nullptr && v->voice() > gone) v->setVoice (v->voice() - 1);
+            if (auto* v = p->chain.vocoderIfMade(); v != nullptr && v->voice() > gone) v->setVoice (v->voice() - 1);
+            effects (p->chain);
         }
+    effects (mix);
 }
 
 void Song::dropInput (AudioInput& in)
@@ -363,6 +370,7 @@ std::unique_ptr<juce::XmlElement> Song::saveState() const
     track.save (*xml);
     if (notes.isNotEmpty()) xml->createNewChildElement ("Notes")->addTextElement (notes);
     for (auto* in : liveInputs) xml->addChildElement (in->saveState().release());
+    if (mix.numEffects() > 0) xml->createNewChildElement ("Mix")->addChildElement (mix.saveState().release());
     return xml;
 }
 
@@ -400,6 +408,7 @@ juce::uint64 Song::edits() const
         add (1); // where a layout ends
     }
     for (auto* in : liveInputs) { add (in->changeCount()); addText (in->name); add (in->chain.edits()); }
+    add (mix.edits());
     return h;
 }
 
@@ -492,6 +501,9 @@ void Song::loadRest (const juce::XmlElement& xml)
     while (liveInputs.size() > saved.size()) dropInput (*liveInputs.back());
     for (size_t i = 0; i < saved.size(); ++i)
         if (auto* in = i < liveInputs.size() ? liveInputs[i] : reserveInput()) in->loadState (*saved[i]);
+    const auto* effects = xml.hasTagName ("Song") ? xml.getChildByName ("Mix") : nullptr;
+    if (effects != nullptr) effects = effects->getChildByName ("Chain");
+    mix.loadState (effects != nullptr ? *effects : juce::XmlElement ("Chain"));
     level.set (levelIn (xml, "level", level));
     keysLevel.set (levelIn (xml, "keysLevel", keysLevel));
     level.loadLearned (xml, "levelCc");
@@ -523,6 +535,7 @@ void Song::prepare (double sampleRate, int maxBlock)
         }
     for (auto& in : inputPool)
         if (in != nullptr) in->prepare (rate, block);
+    mix.prepare (rate, block);
     for (auto* b : { &keys, &one }) b->setSize (2, block);
     forInputs.ensureSize (4096);
     jobs.resize ((size_t) (numSlots * Keysplit::maxJobs));
@@ -697,6 +710,7 @@ void Song::render (juce::AudioBuffer<float>& out, const juce::MidiBuffer& in, co
     raise (keysPeak, all.getMagnitude (0, n));
     for (int ch = 0; ch < 2; ++ch) out.addFrom (ch, 0, all, ch, 0, n);
     track.renderAdding (out);
+    if (! mix.isIdle()) mix.render (out, forInputs, voices);
     gain.setTargetValue (level.natural());
     gain.applyGain (out, n);
     const auto beatsPerSample = voices.tempo / 60.0 / rate;

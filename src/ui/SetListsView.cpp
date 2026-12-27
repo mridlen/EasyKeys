@@ -151,26 +151,24 @@ void SetListsView::removeSet()
                                   });
 }
 
+std::unique_ptr<SongPicker> SetListsView::makePicker()
+{
+    juce::Component::SafePointer<SetListsView> self (this);
+    return std::make_unique<SongPicker> (songs.names(), [self] (const juce::String& n) { return self != nullptr && self->set.songs.contains (n); },
+                                         [self] (const juce::StringArray& added) { if (self != nullptr) self->insertSongs (added); });
+}
+
 void SetListsView::addSongs()
 {
-    const auto all = songs.names();
-    juce::PopupMenu m;
-    if (all.isEmpty()) m.addItem (-1, "Save a song first, from the song menu", false);
-    for (int i = 0; i < all.size(); ++i)
-        m.addItem (i + 1, all[i], true, set.songs.contains (all[i]));
-    if (all.size() > 1) { m.addSeparator(); m.addItem (10000, "All of them, in this order"); }
-    juce::Component::SafePointer<SetListsView> self (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (add), [self, all] (int r)
-    {
-        if (self == nullptr || r <= 0) return;
-        auto& v = *self;
-        const auto at = v.songBox.getSelectedRow() >= 0 ? v.songBox.getSelectedRow() + 1 : v.set.songs.size(); // after the one chosen
-        juce::StringArray added;
-        if (r == 10000) added = all; else added.add (all[r - 1]);
-        for (int i = 0; i < added.size(); ++i) v.set.songs.insert (at + i, added[i]);
-        v.store();
-        v.songBox.selectRow (at + added.size() - 1);
-    });
+    juce::CallOutBox::launchAsynchronously (makePicker(), add.getBounds(), this);
+}
+
+void SetListsView::insertSongs (const juce::StringArray& added)
+{
+    const auto at = songBox.getSelectedRow() >= 0 ? songBox.getSelectedRow() + 1 : set.songs.size(); // after the one chosen
+    for (int i = 0; i < added.size(); ++i) set.songs.insert (at + i, added[i]);
+    store();
+    songBox.selectRow (at + added.size() - 1);
 }
 
 void SetListsView::removeSong()
