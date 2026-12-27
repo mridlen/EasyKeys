@@ -473,19 +473,19 @@ EK_TEST ("pedalboard in a song")
 
     // Pedals come, go and move while they are on the screen
     panel->openPicker(); wait();
-    check (panel->picking() != nullptr && panel->picking()->numShown() == (int) pedalTypes().size(), "every pedal is offered");
+    check (waitFor ([&] { return panel->picking() != nullptr && panel->picking()->numShown() == (int) pedalTypes().size(); }), "every pedal is offered");
     panel->picking()->showGroup ("Bass");
     check (panel->picking()->numShown() > 3 && panel->picking()->numShown() < 10, "or a group of them");
     const auto shown = panel->chosen();
-    board->removePedal (board->indexOf (*shown->module)); wait();
-    check (panel->chosen() == nullptr, "one that is gone is no longer on show");
+    board->removePedal (board->indexOf (*shown->module)); // the panel sees it when its timer comes round
+    check (waitFor ([&] { return panel->chosen() == nullptr; }), "one that is gone is no longer on show");
     board->applyPreset (board->factoryPresets()[4]); wait();
     panel->choose (board->pedals()[1]); wait();
     view.openStage (*board); wait();
-    check (view.stage() != nullptr, "the stage view opens");
+    check (waitFor ([&] { return view.stage() != nullptr; }), "the stage view opens");
     board->movePedal (0, 2); wait();
     view.keyPressed (juce::KeyPress (juce::KeyPress::escapeKey)); wait();
-    check (view.stage() == nullptr, "and Escape closes it");
+    check (waitFor ([&] { return view.stage() == nullptr; }), "and Escape closes it");
 
     // Footswitches: a program for a scene, a controller for a pedal, a note for another scene
     const auto send = [&] (const juce::MidiMessage& m) { host.noteMoved (m); };
