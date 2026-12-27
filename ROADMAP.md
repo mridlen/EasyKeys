@@ -29,6 +29,16 @@ with *Settings* (above). The user recommends a down arrow by the track's title t
 - A long title must stop with "..." before the arrow, and the menu opens under the arrow. Keep a tooltip, and a name for screen readers.
 - When the file is missing the bar says "Find it under Options": change it to say where the menu is now. The arrow must work then as well.
 
+### Symbols on the backing track's buttons
+Asked 2026-12-27. *Play* and *Start over* in `TrackBar` show symbols in place of words: a triangle, that turns into two bars while the track plays, and a bar with a
+triangle pointing back to it. Easier to know at a glance, and the picture of the track gets the room: they are 78 and 86 wide, and about 44 each is
+still enough for a finger.
+- Draw them as shapes, as `ChainStrip` does with its arrows. A symbol from a font may look different or be missing on another system.
+- The words stay in the tooltip and as the name for screen readers: *Play track* / *Pause track* and *Start over*. Play's tooltip only says "Space bar" now.
+- MIDI learn on *Play* stays.
+- *Loop*, beside them, could have a symbol too, two arrows going round (proposed), so that the row looks like one thing.
+- *Play sequencer* (below) keeps its words. That also tells the two apart.
+
 ### The bar of layouts: a menu on the layout, no Tap, a tempo to type, and two Plays told apart
 Asked 2026-12-27. All in `LayoutBar` and `TempoView`.
 - **The layout's Options**: the user suggests calling it *Layout*, or a down arrow on the layout itself. Proposed: the arrow, on the tab of the layout that is
@@ -38,8 +48,8 @@ Asked 2026-12-27. All in `LayoutBar` and `TempoView`.
   or a pedal could no longer be connected to it by MIDI learn. Learned pedals keep working. The tooltip and tap tests in `TestScreens.cpp` use the one that goes.
 - **Typing the tempo**: a click on the number in the tempo box makes it a field; Enter sets it, Escape leaves it. Held to the range of the knob. Typing
   tenths, such as 92.5, switches *Decimal BPM* on (proposed). While typing, digits must not change the layout, nor letters play notes. Off while a DAW's tempo is followed.
-- **Two Play buttons**, one for the sequencers here and one for the backing track: name them for what they play, *Play sequencer* / *Stop sequencer* here and
-  *Play track* / *Pause track* there, in the room that Tap and Options leave. *Start* in the tempo box does the same as the one here: it goes, or gets the same name.
+- **Two Play buttons**, one for the sequencers here and one for the backing track: name them for what they play, *Play sequencer* / *Stop sequencer* here, in
+  the room that Tap and Options leave, and *Play track* / *Pause track* there, where it is the tooltip of a symbol (above). *Start* in the tempo box does the same as the one here: it goes, or gets the same name.
   - Only the names change. The user doesn't expect people to use sequencers and a backing track together (2026-12-27), so what happens then stays as
     it is: the track's Play runs the sequencers too, and stopping the sequencers pauses the track.
   - `Space` stays as it is: the track, or the sequencers in a song without one. The README names *Play*, *Tap* and *Start* in several places.
