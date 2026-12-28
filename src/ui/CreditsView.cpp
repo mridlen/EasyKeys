@@ -25,22 +25,31 @@ CreditsView::CreditsView()
     write ("EasyKeys " + juce::String (version()) + "\n", theme::body (15.5f, true), theme::text);
     write ("Free software, under the GNU Affero General Public License 3.0. The source is at https://github.com/mridlen/EasyKeys\n\n", theme::body (15.5f), theme::text.withAlpha (0.8f));
 
-    // Only the little Markdown that CREDITS.md uses: headings and **bold**
-    for (const auto& line : juce::StringArray::fromLines (juce::String::fromUTF8 (Resources::CREDITS_md, Resources::CREDITS_mdSize)))
+    // Only the little Markdown that CREDITS.md uses: headings, **bold**, and paragraphs, whose lines are broken here to fit the window
+    juce::String paragraph;
+    const auto finish = [&]
     {
-        if (line.startsWith ("#"))
-        {
-            write (line.trimCharactersAtStart ("# ") + "\n", theme::body (line.startsWith ("##") ? 19.0f : 24.0f, true), theme::amber);
-            continue;
-        }
+        if (paragraph.isEmpty()) return;
         bool bold = false;
-        for (auto rest = line; rest.isNotEmpty(); bold = ! bold)
+        for (auto rest = paragraph; rest.isNotEmpty(); bold = ! bold)
         {
             write (rest.upToFirstOccurrenceOf ("**", false, false), theme::body (15.5f, bold), bold ? theme::text : theme::text.withAlpha (0.8f));
             rest = rest.fromFirstOccurrenceOf ("**", false, false);
         }
-        write ("\n", theme::body (15.5f), theme::text);
+        write ("\n\n", theme::body (15.5f), theme::text);
+        paragraph = {};
+    };
+    for (const auto& line : juce::StringArray::fromLines (juce::String::fromUTF8 (Resources::CREDITS_md, Resources::CREDITS_mdSize)))
+    {
+        if (line.startsWith ("#"))
+        {
+            finish();
+            write (line.trimCharactersAtStart ("# ") + "\n\n", theme::body (line.startsWith ("##") ? 19.0f : 24.0f, true), theme::amber);
+        }
+        else if (line.trim().isEmpty()) finish();
+        else paragraph << (paragraph.isEmpty() ? "" : " ") << line.trim();
     }
+    finish();
     text.moveCaretToTop (false);
     addAndMakeVisible (text);
     setSize (720, 560);

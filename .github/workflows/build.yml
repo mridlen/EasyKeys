@@ -44,8 +44,8 @@ jobs:
           - { name: Windows, os: windows-latest }
     env:
       BUILD_DIR: ${{ github.workspace }}/build
-      # Empty for a pull request, which then says that it is built from source
-      EASYKEYS_VERSION: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.version || '' }}
+      # That of a pull request says which one it is: 1.0.4-pr38
+      EASYKEYS_VERSION: ${{ needs.version.outputs.version }}${{ github.event_name == 'pull_request' && format('-pr{0}', github.event.number) || '' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -58,7 +58,8 @@ jobs:
             libx11-dev libxi-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev
 
       - name: Configure
-        run: cmake -S . -B "${{ env.BUILD_DIR }}" -DCMAKE_BUILD_TYPE=Release -DEASYKEYS_VERSION=${{ env.EASYKEYS_VERSION }} ${{ runner.os == 'Linux' && '-G Ninja' || '' }} ${{ runner.os == 'macOS' && '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"' || '' }}
+        shell: bash # PowerShell would cut -DEASYKEYS_VERSION=1.0.3 in two at its first point
+        run: cmake -S . -B "$BUILD_DIR" -DCMAKE_BUILD_TYPE=Release "-DEASYKEYS_VERSION=$EASYKEYS_VERSION" ${{ runner.os == 'Linux' && '-G Ninja' || '' }} ${{ runner.os == 'macOS' && '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64"' || '' }}
 
       - name: Build
         run: cmake --build "${{ env.BUILD_DIR }}" --config Release --parallel 4

@@ -14,7 +14,7 @@ How work goes in:
 ## Next
 
 ### Release 1.0
-Asked 2026-12-27. The version numbers and most of what 1.0 needs are in review, below. Until `EASYKEYS_STAGE` in `CMakeLists.txt` is made empty, merging
+Asked 2026-12-27. The version numbers and most of what 1.0 needs are done (PR #37). Until `EASYKEYS_STAGE` in `CMakeLists.txt` is made empty, merging
 publishes previews, `1.0.0-rc.1` and so on; the merge that empties it publishes 1.0.0.
 
 **Still needed before 1.0**
@@ -102,14 +102,11 @@ made invalid numbers. It isn't known to be this bug.
 
 ## In review
 
-- **Towards 1.0** (asked 2026-12-27, PR #37):
-  - Releases are numbered 1.0.0, 1.0.1 and so on by themselves, and the program, the VST3, the tag and the downloads all say the same. *Settings* and *Credits* show it. Changes to
-    documents alone make no release.
-  - A song, sound, preset, set list, export or DAW project from a newer EasyKeys is refused, with the reason, and left as it is. If it was open when a newer one was last used, it is
-    kept among the songs.
-  - Files as 1.0 saves them, with every instrument and effect, are in `tests/saved`, and every build must open them with nothing lost.
-  - The downloads have the licence, the credits, the licences of what is in them, where the source is, and how to open EasyKeys the first time.
-  - The Mac programs are for Apple and Intel processors, and sealed with the free kind of signature. `install.sh` works on a Mac.
+- **For the next preview of 1.0** (asked 2026-12-28), which will be `1.0.0-rc.1`:
+  - A program built with `install.sh` says which preview it comes after and by how many changes, `1.0.0-rc.1+3`, where it said `1.0.0`.
+  - The version is beside *EasyKeys* in the top left corner, so that a picture of the screen shows it.
+  - Paragraphs in *Credits* are no longer broken where the lines of the file are.
+  - The preview of PR #37 was never published: on Windows its version was cut in two. Pull requests are built with a version now too, so that this shows before merging.
 
 ## Ideas mentioned, not scheduled
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
@@ -121,6 +118,14 @@ made invalid numbers. It isn't known to be this bug.
 
 ## Done
 
+- **Towards 1.0** (asked 2026-12-27, PR #37):
+  - Releases are numbered 1.0.0, 1.0.1 and so on by themselves, and the program, the VST3, the tag and the downloads all say the same. *Settings* and *Credits* show it. Changes to
+    documents alone make no release.
+  - A song, sound, preset, set list, export or DAW project from a newer EasyKeys is refused, with the reason, and left as it is. If it was open when a newer one was last used, it is
+    kept among the songs.
+  - Files as 1.0 saves them, with every instrument and effect, are in `tests/saved`, and every build must open them with nothing lost.
+  - The downloads have the licence, the credits, the licences of what is in them, where the source is, and how to open EasyKeys the first time.
+  - The Mac programs are for Apple and Intel processors, and sealed with the free kind of signature. `install.sh` works on a Mac.
 - **Clearer names and buttons, finding songs, and effects on the whole song** (asked 2026-12-27, PR #36):
   - *Audio* is called *Settings*. The backing track's *Options* became a down arrow at its title, and its Play, Start over and Loop are symbols, side by side.
   - The layouts' *Options* became an arrow on the tab of the one that is played, which stays wide enough for it. *Tap* is only in the tempo box, where a pedal can still
