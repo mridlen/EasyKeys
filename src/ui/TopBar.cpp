@@ -1,4 +1,5 @@
 #include "TopBar.h"
+#include "../core/Version.h"
 
 namespace ek
 {
@@ -188,6 +189,11 @@ void TopBar::paint (juce::Graphics& g)
     g.setColour (theme::text);
     g.setFont (theme::body (23.0f, true));
     g.drawText ("EasyKeys", 2, 5, 120, 28, juce::Justification::centredLeft);
+    // Which one it is, so that a picture of the screen tells
+    const auto after = 2 + juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), "EasyKeys") + 6;
+    g.setColour (theme::dim);
+    g.setFont (theme::label (13.5f));
+    g.drawFittedText (juce::String (version()).upToFirstOccurrenceOf (",", false, false), { after, 9, credits.getX() - after - 4, 22 }, juce::Justification::centredLeft, 1, 0.7f);
 
     auto s = statusArea;
     g.setFont (theme::label (14.5f));

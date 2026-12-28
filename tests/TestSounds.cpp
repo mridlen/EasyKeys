@@ -7,6 +7,8 @@ EK_TEST ("credits")
     const auto shown = CreditsView().contents();
     for (auto* name : { "OB-Xf", "Vadim Filatov", "Alexander Holm", "Jeff Learman", "VSCO 2", "Versilian", "CC BY 3.0", "CC BY 4.0", "JUCE", "Barlow", "msfa", "Dexed", "Apache 2.0" })
         check (shown.contains (name), juce::String ("credits ") + name);
+    check (shown.contains ("with the order of the switches checked against real banks") && ! shown.contains ("**"), "a paragraph is broken by the window, not where the file is");
+    check (shown.contains ("made for EasyKeys.\n\nWavetable Synth"), "and is still one of its own");
     check (Chain().synth().madeBy().isNotEmpty(), "the synth's panel says whose it is");
 }
 

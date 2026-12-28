@@ -8,6 +8,8 @@ build="$1"; to="$2"; system="$3"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+released="$EASYKEYS_VERSION"
+case "$released" in *-pr*) released= ;; esac # a pull request's has no tag
 papers() { # into $1: what has to come with every copy
     cp LICENSE "$1/LICENSE.txt"
     cp CREDITS.md "$1/CREDITS.txt"
@@ -30,7 +32,7 @@ papers() { # into $1: what has to come with every copy
         echo "Manual and news: https://github.com/mridlen/EasyKeys"
         echo
         echo "EasyKeys is free software, under the GNU Affero General Public License 3.0 (LICENSE.txt). It comes with no warranty."
-        echo "Its source code: https://github.com/mridlen/EasyKeys${EASYKEYS_VERSION:+/tree/v$EASYKEYS_VERSION}"
+        echo "Its source code: https://github.com/mridlen/EasyKeys${released:+/tree/v$released}"
         echo "Who made what is in it: CREDITS.txt, and the folder Licences."
     } > "$1/README.txt"
 }
