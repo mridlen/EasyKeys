@@ -1,4 +1,5 @@
 #include "Plugin.h"
+#include "../core/SavedFormat.h"
 #include "../app/Folders.h"
 #include "../plugins/PluginWorker.h"
 
@@ -125,6 +126,7 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& data)
     std::shared_ptr<const juce::XmlElement> notYet;
     {
         const juce::ScopedLock l (arrivedLock);
+        if (! newer.isEmpty()) { data = newer; return; }
         notYet = arrived;
     }
     // Kept up to date by the screen every second or two; brought fully up to date when that can be done here
@@ -136,19 +138,46 @@ void PluginProcessor::getStateInformation (juce::MemoryBlock& data)
     copyXmlToBinary (state, data);
 }
 
+/** The song and the set in it are text within the session, so they have to be looked at by themselves. */
+static bool isNewerProject (const juce::XmlElement& state)
+{
+    if (state.getIntAttribute ("version") > 1) return true;
+    const auto* session = state.getChildByName ("Session");
+    if (session == nullptr) return false;
+    juce::PropertySet values;
+    values.restoreFromXml (*session);
+    for (auto* key : { "song", "set" })
+        if (const auto xml = values.getXmlValue (key); xml != nullptr && saved::isNewer (*xml)) return true;
+    return false;
+}
+
 void PluginProcessor::setStateInformation (const void* data, int size)
 {
     const auto state = getXmlFromBinary (data, size);
     if (state == nullptr || ! state->hasTagName (stateTag)) return;
-    const auto* saved = state->getChildByName ("Session");
-    if (saved == nullptr) return;
+    if (isNewerProject (*state))
+    {
+        {
+            const juce::ScopedLock l (arrivedLock);
+            newer.replaceAll (data, (size_t) size);
+            arrived = nullptr;
+        }
+        juce::MessageManager::callAsync ([view = juce::Component::SafePointer<MainView> (screen.get())]
+        {
+            if (view != nullptr) view->setAudioProblem ("This project is from a newer EasyKeys: update this one to open it. Changes made here are not saved in the project");
+        });
+        return;
+    }
+    const auto* inIt = state->getChildByName ("Session");
+    if (inIt == nullptr) return;
 
     editorSize = { state->getIntAttribute ("width"), state->getIntAttribute ("height") };
     // Both at once on the message thread: in between, the screen would save the old song over it
-    const std::shared_ptr<const juce::XmlElement> copy = std::make_shared<juce::XmlElement> (*saved);
+    const std::shared_ptr<const juce::XmlElement> copy = std::make_shared<juce::XmlElement> (*inIt);
     {
         const juce::ScopedLock l (arrivedLock);
         arrived = copy;
+        newer.reset();
     }
     const auto reload = [this, view = juce::Component::SafePointer<MainView> (screen.get()), copy]
     {

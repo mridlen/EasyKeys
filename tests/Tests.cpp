@@ -109,6 +109,8 @@ static int runAll (const juce::StringArray& names, bool resume, int jobs)
     return bad.isEmpty() ? 0 : 1;
 }
 
+int makeSaved (const juce::File& folder, PatchLibrary& library); // TestSaved.cpp
+
 int main (int argc, char** argv)
 {
     const juce::ScopedJuceInitialiser_GUI juceInit;
@@ -215,6 +217,25 @@ int main (int argc, char** argv)
         };
         const auto settle = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (300); };
 
+        // JUCE's host keeps what the plugin saved, which is XML in binary form, as text within XML of its own
+        const auto unwrapped = [] (const juce::MemoryBlock& block) -> std::unique_ptr<juce::XmlElement>
+        {
+            const auto outer = juce::AudioProcessor::getXmlFromBinary (block.getData(), (int) block.getSize());
+            const auto* inner = outer != nullptr ? outer->getChildByName ("IComponent") : nullptr;
+            juce::MemoryBlock own;
+            if (inner == nullptr || ! own.fromBase64Encoding (inner->getAllSubText())) return nullptr;
+            return juce::AudioProcessor::getXmlFromBinary (own.getData(), (int) own.getSize());
+        };
+        const auto wrapped = [] (const juce::XmlElement& project)
+        {
+            juce::MemoryBlock own, block;
+            juce::AudioProcessor::copyXmlToBinary (project, own);
+            juce::XmlElement outer ("VST3PluginState");
+            outer.createNewChildElement ("IComponent")->addTextElement (own.toBase64Encoding());
+            juce::AudioProcessor::copyXmlToBinary (outer, block);
+            return block;
+        };
+
         auto plugin = make();
         if (plugin == nullptr) return 1;
         check (plugin->getTotalNumOutputChannels() == 2 && plugin->getTotalNumInputChannels() == 0, "it plays in stereo, with its input off at first");
@@ -253,6 +274,16 @@ int main (int argc, char** argv)
 
         juce::MemoryBlock state;
         plugin->getStateInformation (state);
+        if (args.containsOption ("--make-saved")) // --make-saved=tests/saved/<version>, after the same without --vst3: a project with the song that made
+        {
+            const auto folder = args.getFileForOption ("--make-saved");
+            auto xml = unwrapped (state);
+            if (xml == nullptr) return 1;
+            auto* value = xml->getChildByName ("Session")->getChildByAttribute ("name", "song");
+            value->setAttribute ("val", folder.getChildFile ("Everything.song").loadFileAsString());
+            juce::AudioProcessor::copyXmlToBinary (*xml, state);
+            return folder.getChildFile ("Project.state").replaceWithData (state.getData(), state.getSize()) ? 0 : 1;
+        }
         check (state.getSize() > 100, "it saves into the project");
         plugin->releaseResources();
         plugin = nullptr;
@@ -272,6 +303,50 @@ int main (int argc, char** argv)
             for (int i = 0; i < 1000 && ! isDone; ++i) juce::MessageManager::getInstance()->runDispatchLoopUntil (10);
             daw.join();
             check (atOnce == state, "and says so at once when asked");
+        }
+        for (const auto& version : juce::File (EK_SAVED_FILES).findChildFiles (juce::File::findDirectories, false)) // projects of earlier releases
+        {
+            juce::MemoryBlock file, now;
+            check (version.getChildFile ("Project.state").loadFileAsData (file), "a project from " + version.getFileName());
+            auto old = make();
+            if (old == nullptr) return 1;
+            const auto was = juce::AudioProcessor::getXmlFromBinary (file.getData(), (int) file.getSize());
+            if (was == nullptr) { check (false, "that can be read"); continue; }
+            const auto project = wrapped (*was);
+            old->setStateInformation (project.getData(), (int) project.getSize());
+            settle();
+            old->getStateInformation (now);
+            const auto is = unwrapped (now);
+            const auto song = [] (const juce::XmlElement* xml)
+            {
+                const auto* session = xml != nullptr ? xml->getChildByName ("Session") : nullptr;
+                const auto* value = session != nullptr ? session->getChildByAttribute ("name", "song") : nullptr;
+                return value != nullptr ? juce::parseXML (value->getStringAttribute ("val")) : nullptr;
+            };
+            const auto before = song (was.get()), after = song (is.get());
+            check (before != nullptr && after != nullptr && before->getStringAttribute ("name").isNotEmpty() && after->getStringAttribute ("name") == before->getStringAttribute ("name")
+                       && after->getNumChildElements() == before->getNumChildElements(), "opens with its song");
+            // One from a later release goes back into the project just as it was, whether all of it is newer or only the song
+            juce::String later;
+            const auto held = [&] { const auto x = unwrapped (now); return x != nullptr ? x->toString() : juce::String(); };
+            for (const auto onlySong : { false, true })
+            {
+                juce::XmlElement changed (*was);
+                auto* value = changed.getChildByName ("Session")->getChildByAttribute ("name", "song");
+                if (onlySong) value->setAttribute ("val", value->getStringAttribute ("val").replace ("<Song format=\"1\"", "<Song format=\"1000\""));
+                else          changed.setAttribute ("version", 1000);
+                later = changed.toString();
+                check (later != was->toString(), "a project from a newer EasyKeys");
+                const auto block = wrapped (changed);
+                old->setStateInformation (block.getData(), (int) block.getSize());
+                settle();
+                old->getStateInformation (now);
+                check (held() == later, onlySong ? "with a newer song is left as it is" : "is left as it is");
+            }
+            old->setStateInformation (project.getData(), (int) project.getSize());
+            settle();
+            old->getStateInformation (now);
+            check (held() != later, "until another is opened");
         }
         again->prepareToPlay (44100.0, 256);
         const auto replayed = play (*again, 1.5, 64, 256);
@@ -374,6 +449,13 @@ int main (int argc, char** argv)
     const auto tablesFrom = juce::Time::getMillisecondCounterHiRes();
     wavetables();
     std::cout << "wavetables worked out in " << juce::Time::getMillisecondCounterHiRes() - tablesFrom << " ms" << std::endl;
+
+    if (args.containsOption ("--make-saved")) // --make-saved=tests/saved/<version>: what this version saves, for later ones to open (see TestSaved.cpp)
+    {
+        const auto r = makeSaved (args.getFileForOption ("--make-saved"), library);
+        temp.deleteRecursively();
+        return r;
+    }
 
     if (args.containsOption ("--download")) // the real thing, into a folder that must be empty
     {

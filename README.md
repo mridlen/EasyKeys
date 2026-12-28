@@ -14,7 +14,7 @@ your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 - [Playing](#playing), [the sequencer](#the-sequencer-a-jam-box), [keyboards and keysplits](#keyboards-and-keysplits), [songs and set lists](#songs-and-set-lists),
   [inputs, backing tracks and recording](#inputs-backing-tracks-and-recording), [sounds and presets](#sounds-and-presets),
   [the computer](#the-computer)
-- [Install](#install-linux), [in a DAW](#in-a-daw), [importing presets](#importing-presets),
+- [Install](#install), [in a DAW](#in-a-daw), [importing presets](#importing-presets),
   [control from other programs](#control-from-other-programs), [recordings](#recordings)
 - [Build](#build), [layout of the code](#layout), [licence](#licence)
 
@@ -472,12 +472,29 @@ third stay in step.
 - Sound goes before other programs, also on Linux, where nothing needs to be set up for it on most
   desktops. The Settings window tells whether it does, and counts dropouts
 
-## Install (Linux)
+## Install
 
+**Ready made**: take the newest [release](https://github.com/mridlen/EasyKeys/releases/latest) for your system and unpack it. The `VST3` files are for
+[DAWs](#in-a-daw). *Settings* and *Credits* say which version you have.
+
+| System | Needs | The first time |
+|---|---|---|
+| Windows | Windows 10 or later, 64 bits | Windows may say that it protected your PC: *More info*, then *Run anyway* |
+| macOS | macOS 11 or later, Apple or Intel processor | macOS says that it can't check EasyKeys: *System Settings > Privacy & Security > Open Anyway*. Or, in Terminal, `xattr -dr com.apple.quarantine /Applications/EasyKeys.app` |
+| Linux | 64 bits (x86), glibc 2.38 or later, such as Ubuntu 24.04 or Debian 13 | Nothing |
+
+The questions are asked because EasyKeys isn't signed with certificates, which cost money every year.
+
+**Built by yourself, on Linux or macOS**: a program made on your own Mac isn't questioned.
+
+    git clone https://github.com/mridlen/EasyKeys.git
+    cd EasyKeys
     ./install.sh
 
-Builds EasyKeys and adds it to your app menu, plus an `easykeys` command, and puts the VST3 plugin in
-`~/.vst3`. Run it again after changing or pulling code; `./install.sh --remove` uninstalls both.
+Builds EasyKeys, adds it to your app menu with an `easykeys` command (Linux) or to the *Applications* folder in your home folder (macOS), puts the
+VST3 plugin where DAWs look, and downloads the recordings of real instruments (230 MB). Run it again after changing or pulling code. `--program-only` leaves out
+the plugin; `--remove` uninstalls both. No administrator's password is needed. It needs [CMake](https://cmake.org/download) and, on a Mac, Apple's command line tools
+(`xcode-select --install`); on Linux what is under [Build](#build).
 
 ## In a DAW
 
@@ -641,11 +658,13 @@ They are in sections, by subject in `tests/Test*.cpp`, and each runs in a proces
 memory doesn't take the others with it. `ctest` has every section as a test, and the plugin's, so `ctest -R` and
 `ctest --rerun-failed` work too. A new one is an `EK_TEST ("name")` in any of those files.
 
-Every push is built and tested on Linux, macOS and Windows by GitHub Actions. When all three pass
-on `main`, the programs are published as a [release](https://github.com/mridlen/EasyKeys/releases/latest),
-named for the version and build (such as `v0.1.0-build.42`), with what changed since the one before.
-They aren't signed, so macOS and Windows ask before opening them the first time. Only Linux has been
-tried by hand, with a real keyboard.
+Every push is built and tested on Linux, macOS and Windows by GitHub Actions. When all three pass on `main`, the programs are published as a
+[release](https://github.com/mridlen/EasyKeys/releases/latest) with what changed since the one before, unless only documents did. Each release is numbered one
+higher than the last, `1.0.1`, `1.0.2` and so on, by itself (`tools/next-version.sh`). The first two numbers are `EASYKEYS_SERIES` in `CMakeLists.txt`. While
+`EASYKEYS_STAGE` there is `rc`, they are previews such as `1.0.0-rc.1`; make it empty for the real one.
+
+Songs from every release must open in all later ones: `tests/saved` has files from them. When something is added that an older EasyKeys would lose, raise the
+number in `src/core/SavedFormat.h`, as it says there.
 
 ## Layout
 

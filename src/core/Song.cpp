@@ -1,4 +1,5 @@
 #include "Song.h"
+#include "SavedFormat.h"
 #include "../effects/Pedalboard.h"
 #include <bit>
 #include "../effects/Arpeggiator.h"
@@ -434,7 +435,7 @@ std::unique_ptr<Song::Spare> Song::spare (const juce::XmlElement& xml)
         s->states.push_back (s->state.get());
         s->parts = xml.hasTagName ("Keysplit") ? xml.getNumChildElements() : 1;
     }
-    s->failed = s->states.empty() || (int) s->states.size() > maxLayouts;
+    s->failed = s->states.empty() || (int) s->states.size() > maxLayouts || saved::isNewer (xml);
     return s;
 }
 

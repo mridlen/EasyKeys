@@ -1,0 +1,73 @@
+#!/bin/sh
+# Packs what was built for people to download, with the licence and the credits, as GitHub does for a release:
+#   tools/package.sh <build folder> <where to> <Linux|macOS|Windows>
+# Makes EasyKeys-<system> and EasyKeys-VST3-<system>, .tar.gz for Linux and .zip for the others.
+set -e
+cd "$(dirname "$0")/.."
+build="$1"; to="$2"; system="$3"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+
+papers() { # into $1: what has to come with every copy
+    cp LICENSE "$1/LICENSE.txt"
+    cp CREDITS.md "$1/CREDITS.txt"
+    mkdir "$1/Licences"
+    for f in third_party/*/LICENSE; do cp "$f" "$1/Licences/$(basename "$(dirname "$f")").txt"; done
+    cp resources/fonts/OFL.txt "$1/Licences/barlow.txt"
+    # Of what was downloaded to build it, named by where each is; not of parts that aren't in EasyKeys
+    (cd "$build/_deps" && find ./*-src/LICENSE* ./*-src/COPYING* ./juce-src/modules -type f \
+        \( -iname '*licen[cs]e*' -o -iname 'COPYING*' \) \( -iname '*.txt' -o -iname '*.md' -o ! -name '*.*' -o -iname 'COPYING.*' \) \
+        ! -path '*/AAX/*' ! -path '*/AudioUnitSDK/*' ! -path '*/oboe/*' ! -path '*/juce_javascript/*' ! -path '*/typescript/*') | sort -u | while IFS= read -r f; do
+        name="$(echo "${f#./}" | sed 's/-src\//-/; s/modules\///; s/\.txt$//; s/\.md$//; s/[\/ ]/-/g')"
+        cp "$build/_deps/$f" "$1/Licences/$name.txt"
+    done
+    [ "$(ls "$1/Licences" | wc -l)" -gt 20 ] || { echo "Licences are missing" >&2; exit 1; }
+    {
+        echo "EasyKeys ${EASYKEYS_VERSION:-(built from source)}"
+        echo
+        echo "$2"
+        echo
+        echo "Manual and news: https://github.com/mridlen/EasyKeys"
+        echo
+        echo "EasyKeys is free software, under the GNU Affero General Public License 3.0 (LICENSE.txt). It comes with no warranty."
+        echo "Its source code: https://github.com/mridlen/EasyKeys${EASYKEYS_VERSION:+/tree/v$EASYKEYS_VERSION}"
+        echo "Who made what is in it: CREDITS.txt, and the folder Licences."
+    } > "$1/README.txt"
+}
+
+pack() { # the folder $1 in $work, as $to/$1-$system
+    case "$system" in
+        Linux)   tar -czf "$to/$1-$system.tar.gz" -C "$work" "$1" ;;
+        macOS)   ditto -c -k --sequesterRsrc --keepParent "$work/$1" "$to/$1-$system.zip" ;;
+        Windows) (cd "$work" && 7z a -tzip "$1.zip" "$1" > /dev/null) && mv "$work/$1.zip" "$to/$1-$system.zip" ;;
+        *) echo "Which system: Linux, macOS or Windows?" >&2; exit 1 ;;
+    esac
+}
+
+unsigned="The first time, macOS says that it can't check EasyKeys, as it isn't signed with Apple's paid certificate. Open System Settings >
+Privacy & Security, and choose Open Anyway near the end of the page. Or, in Terminal: xattr -dr com.apple.quarantine"
+program="$work/EasyKeys"; plugin="$work/EasyKeys-VST3"
+mkdir "$program" "$plugin"
+case "$system" in
+    macOS)
+        cp -R "$build/EasyKeys_artefacts/Release/EasyKeys.app" "$program/"
+        cp -R "$build/EasyKeysPlugin_artefacts/Release/VST3/EasyKeys.vst3" "$plugin/"
+        tools/mac-sign.sh "$program/EasyKeys.app" "$plugin/EasyKeys.vst3"
+        papers "$program" "Move EasyKeys to your Applications folder and open it.
+$unsigned /Applications/EasyKeys.app"
+        papers "$plugin" "Move EasyKeys.vst3 to ~/Library/Audio/Plug-Ins/VST3, then let your DAW look for new plugins.
+$unsigned ~/Library/Audio/Plug-Ins/VST3/EasyKeys.vst3" ;;
+    Windows)
+        cp "$build/EasyKeys_artefacts/Release/EasyKeys.exe" "$program/"
+        cp -R "$build/EasyKeysPlugin_artefacts/Release/VST3/EasyKeys.vst3" "$plugin/"
+        papers "$program" "Unpack this folder wherever you like and open EasyKeys.exe.
+The first time, Windows may say that it protected your PC, as EasyKeys isn't signed: choose More info, then Run anyway."
+        papers "$plugin" "Move EasyKeys.vst3 (the whole folder) to C:\\Program Files\\Common Files\\VST3, then let your DAW look for new plugins." ;;
+    *)
+        cp "$build/EasyKeys_artefacts/Release/EasyKeys" "$program/"
+        cp -R "$build/EasyKeysPlugin_artefacts/Release/VST3/EasyKeys.vst3" "$plugin/"
+        papers "$program" "Unpack this folder wherever you like and start EasyKeys in it. It needs a system from 2024 or later (glibc 2.38, as in Ubuntu 24.04)."
+        papers "$plugin" "Move EasyKeys.vst3 to ~/.vst3, then let your DAW look for new plugins. It needs a system from 2024 or later (glibc 2.38, as in Ubuntu 24.04)." ;;
+esac
+pack EasyKeys
+pack EasyKeys-VST3

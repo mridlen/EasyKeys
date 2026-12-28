@@ -78,7 +78,7 @@ public:
     void selectLayout (int index);
     Layout* addLayout (bool copyCurrent);
     Part& selectedPart() const { return *part; }
-    void setAudioProblem (juce::String p) { topBar.setProblem (std::move (p)); }
+    void setAudioProblem (juce::String p) { topBar.setProblem (p.isNotEmpty() ? std::move (p) : restoreProblem); }
     void saveSession (bool withSong = true); // without, all but the song, which hasn't changed
     void reloadSession(); // from the settings, which have been replaced: for a DAW opening a project
     LearnView& learning() { return learnView; }
@@ -182,6 +182,8 @@ private:
     void chooseTrack();
     void trackChanged();
     void restoreSession();
+    void keepNewer (const juce::XmlElement& song);
+    juce::String restoreProblem; // why what was open last isn't
     void songSwitched(); // by the set
     void showSetPosition();
     void followControllers();

@@ -1,4 +1,5 @@
 #include "../ui/MainView.h"
+#include "../core/Version.h"
 #include "../plugins/PluginWorker.h"
 #include "Folders.h"
 
@@ -35,7 +36,7 @@ class Application final : public juce::JUCEApplication
 {
 public:
     const juce::String getApplicationName() override    { return "EasyKeys"; }
-    const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
+    const juce::String getApplicationVersion() override { return version(); }
     bool moreThanOneInstanceAllowed() override          { return PluginWorker::isWorker (getCommandLineParameterArray()); }
 
     void initialise (const juce::String&) override

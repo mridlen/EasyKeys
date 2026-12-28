@@ -1,4 +1,5 @@
 #include "SetLists.h"
+#include "../core/SavedFormat.h"
 #include "SongLibrary.h"
 
 namespace ek
@@ -40,7 +41,7 @@ juce::StringArray SetLists::names() const
 std::optional<SetList> SetLists::read (const juce::String& name) const
 {
     const auto xml = juce::parseXMLIfTagMatches (fileFor (name), "SetList");
-    if (xml == nullptr) return std::nullopt;
+    if (xml == nullptr || saved::isNewer (*xml)) return std::nullopt; // saving it again would lose what is new in it
     auto s = SetList::fromXml (*xml);
     s.name = name; // the file's, which is what it is found by
     return s;

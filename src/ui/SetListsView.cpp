@@ -63,6 +63,8 @@ void SetListsView::chosenSet()
     songBox.updateContent();
     songBox.repaint();
     updateButtons();
+    if (! read && juce::isPositiveAndBelow (i, setNames.size()))
+        news.setText ("This set list could not be read. It may be from a newer EasyKeys: update this one to open it.", juce::dontSendNotification);
 }
 
 void SetListsView::updateButtons()

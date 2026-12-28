@@ -1,4 +1,6 @@
 #include "MainView.h"
+#include "../core/SavedFormat.h"
+#include "../core/Version.h"
 #include "../effects/Amplifier.h"
 #include "../effects/Capture.h"
 #include "../effects/PedalDemo.h"
@@ -869,7 +871,7 @@ void MainView::openSong (const juce::String& name)
     else
     {
         const auto xml = songs.read (name);
-        if (xml == nullptr || ! song.loadState (*xml)) return topBar.setProblem ("\"" + name + "\" could not be read");
+        if (xml == nullptr || ! song.loadState (*xml)) return topBar.setProblem (saved::problem (name, xml.get()));
         song.name = name;
         remember (name);
         layoutsChanged();
@@ -1188,7 +1190,7 @@ void MainView::loadSound (int entry)
     }
     else
     {
-        topBar.setProblem ("\"" + e.name + "\" could not be read");
+        topBar.setProblem (saved::problem (e.name, e.file.existsAsFile() ? juce::parseXML (e.file).get() : nullptr));
     }
 }
 
@@ -1385,7 +1387,7 @@ bool MainView::loadPreset (Module& m, const juce::String& name)
         const auto i = library.indexOf (name, PatchLibrary::presetCategory (PatchLibrary::instrumentOf (*m.saveState())));
         if (i >= 0 && library.entries()[(size_t) i].isPreset) { loadSound (i); return &part->sound().instrument() == &m; }
     }
-    if (! library.loadPreset (name, m)) { topBar.setProblem ("\"" + name + "\" could not be read"); return false; }
+    if (! library.loadPreset (name, m)) { topBar.setProblem ("\"" + name + "\" could not be read. It may be from a newer EasyKeys"); return false; }
     topBar.setProblem ({});
     const auto* shown = dynamic_cast<ModulePanel*> (panel.get());
     show (m, shown != nullptr && &shown->shows() == &m ? shown->currentPage() : 0);
@@ -1651,7 +1653,7 @@ struct AudioSettings final : juce::Component, private juce::Timer
         startTimer (500);
     }
 
-    void fit() { setSize (chooser->getWidth(), chooser->getHeight() + KeyboardNumbers::heightFor (keyboards.count()) + 64 + controlHeight); }
+    void fit() { setSize (chooser->getWidth(), chooser->getHeight() + KeyboardNumbers::heightFor (keyboards.count()) + healthHeight + controlHeight); }
 
     void showControl (const juce::String& problem)
     {
@@ -1670,7 +1672,7 @@ struct AudioSettings final : juce::Component, private juce::Timer
         auto other = r.removeFromBottom (controlHeight).reduced (12, 4);
         control.setBounds (other.removeFromTop (28));
         controlInfo.setBounds (other);
-        health.setBounds (r.removeFromBottom (64).reduced (12, 6));
+        health.setBounds (r.removeFromBottom (healthHeight).reduced (12, 6));
         keyboards.setBounds (r.removeFromBottom (KeyboardNumbers::heightFor (keyboards.count())));
         chooser->setBounds (r);
     }
@@ -1678,7 +1680,7 @@ struct AudioSettings final : juce::Component, private juce::Timer
 private:
     void timerCallback() override
     {
-        juce::String s;
+        juce::String s = "EasyKeys " + juce::String (version()) + "\n";
         if (devices.getCurrentAudioDevice() != nullptr) s << "Dropouts since the sound started: " << juce::jmax (0, devices.getXRunCount());
         if (Urgency::state() == Urgency::State::granted) s << "\nYour sound goes before other programs.";
         if (Urgency::state() == Urgency::State::refused) s << "\nThis system doesn't let sound go before other programs, so close busy ones while you play.";
@@ -1692,7 +1694,7 @@ private:
     MainView& view;
     juce::ToggleButton control;
     juce::Label controlInfo;
-    static constexpr int controlHeight = 92;
+    static constexpr int controlHeight = 92, healthHeight = 84;
 };
 
 void MainView::showAudioSettings()
@@ -1940,12 +1942,33 @@ void MainView::reloadSession()
     notesView.update();
     layouts.setEdited (song.saveState()->toString() != cleanSong);
     showSetPosition();
-    topBar.setProblem ({});
+    topBar.setProblem (restoreProblem);
     openInputs();
+}
+
+/** What was open when a newer EasyKeys was last used can't be opened here, and this session is about to be saved over it: so
+    it goes with the songs, where the newer one finds it. The songs changed in a set that was playing do too. */
+void MainView::keepNewer (const juce::XmlElement& open)
+{
+    juce::StringArray kept;
+    const auto keep = [&] (const juce::XmlElement& xml, const juce::String& name)
+    {
+        const auto first = (name.isEmpty() ? juce::String ("Untitled song") : name) + " (from a newer EasyKeys)";
+        auto n = first;
+        for (int i = 2; songs.exists (n); ++i) n = first + " " + juce::String (i);
+        if (songs.write (n, xml).wasOk()) kept.add (n);
+    };
+    keep (open, open.getStringAttribute ("name"));
+    if (const auto set = settings->getXmlValue ("set"))
+        for (auto* e : set->getChildWithTagNameIterator ("Changed"))
+            if (auto* changed = e->getChildByName ("Song")) keep (*changed, e->getStringAttribute ("name"));
+    restoreProblem = kept.isEmpty() ? juce::String ("The song that was open is from a newer EasyKeys, and could not be kept")
+                                    : "The song that was open is from a newer EasyKeys: update this one to open it. It is kept as \"" + kept[0] + "\"";
 }
 
 void MainView::restoreSession()
 {
+    restoreProblem = {};
     if (settings != nullptr)
     {
         recordWithTrack = settings->getBoolValue ("recordWithTrack", false);
@@ -1971,6 +1994,7 @@ void MainView::restoreSession()
         for (auto* key : { "song", "keysplit", "chain" }) // the last two as saved by earlier versions
         {
             const auto xml = settings->getXmlValue (key);
+            if (xml != nullptr && saved::isNewer (*xml)) { keepNewer (*xml); break; }
             if (xml == nullptr || ! song.loadState (*xml, settings->getIntValue ("layout"))) continue;
             layoutsChanged();
             if (juce::String (key) == "chain")
