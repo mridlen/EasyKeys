@@ -13,6 +13,18 @@ How work goes in:
 
 ## Next
 
+### The next release
+Asked 2026-12-29:
+- **A size for the plugin's window**: a way to choose it inside the VST3, such as 1x, 1.5x and 2x, kept with the project. Today only the DAW's own window can resize it,
+  and some have no way to: found in Jeskola Buzz with the Polac VST loader. The screen already scales to the window it is given (`MainView::resized`), so what is missing is
+  the choice, and the editor asking the DAW for that size (`PluginEditor` in `src/plugin/Plugin.cpp`). To be tried in Buzz, which may not follow, and with a size that is
+  larger than the screen.
+- **Counters of silence that overflow**: about twenty instruments count the samples since they last sounded (`quiet`) in an `int` that nothing stops. After about 12 hours at
+  48 kHz, or 6 for a Pipe Organ that hasn't been played yet, it goes below zero, and the instrument works at full cost while silent, until the next note. It only gets
+  that far if something keeps the sound awake, such as a held pedal. Tried on the 3-Osc Analog's Fat Bass: still silent, at 5.5 times the work. The others weren't tried.
+  Stop the count once it is past what it is compared with, and test it with a count that starts near the end. It was found while looking for a clicking after some 8 hours idle
+  (Fat Bass, Windows, WASAPI), which it doesn't explain: that cause isn't known.
+
 ### After 1.0
 Good to have, from the list made for 1.0 (2026-12-27):
 - The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38. An AppImage or Flatpak built on an older system would do for both.
