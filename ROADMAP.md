@@ -38,6 +38,13 @@ Asked 2026-12-29:
     `~/.cache/easykeys/piano-harp` on the laptop.
 - **The Modelled Strings still sound synthetic**, the user says. Compared on 2026-12-29 with VSCO 2's violin, double bass, and violin, viola and cello sections: 133 held notes,
   soft and loud, against *Solo Violin*, *Bowed Bass*, *Violins*, *Violas* and *Cellos* at the same keys. Nothing is changed yet. What differs, the likeliest causes first:
+  - **The cellos and the bass sound like brass**, says the user: begin with these two. Against real trombone and tuba notes too, the clearest difference is at the start. A bow
+    scrapes before the string settles: 40 ms in, what lies between the partials is 9 dB under them in the real cellos and bass, and still 17 to 20 dB under after 150 ms. In
+    the model it is 20 to 23 dB under by 40 ms, and the cellos follow the trombone's (24) within a few dB all the way. They also come in smoothly over some 45 ms, all partials
+    together, where the real ones catch at once. The bass's third to sixth partials are 2 to 4 dB too strong, and the cellos' third to fifth 1 to 3 dB. They don't brighten as
+    they build, as brass does.
+    *Bite* at 100% goes about a third of the way in the first 50 ms; *Noise* goes further, but leaves the held note too noisy. So the scrape should be louder, last some
+    200 ms and die by itself (`puff` in `Held::plan` halves its level in 31 ms), with a start that catches.
   - **Solo notes are too steady.** Over a second or so each partial of the real violin and bass drifts by 2 to 3 dB, in the model by about 1. The pitch, vibrato aside, wanders by
     2 to 3 cents against 1, with 1.5 of quick unsteadiness against 0.2 to 0.4.
   - **Vibrato is too wide and too regular**: 25 cents to each side on the violin where the recordings have 9, and 11 on the bass, which was recorded without. The partials also
