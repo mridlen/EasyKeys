@@ -115,6 +115,23 @@ const Breath& breathOf (const char* name)
     return breaths[0];
 }
 
+/** The bow's scrape before the string catches: in dB against the whole tone, in each octave from the note up to where it falls away.
+    Measured on recordings of each; it is what tells a bow from a breath. */
+struct Scrape
+{
+    const char* name;
+    float level, until; // Hz
+    float bass;         // dB: how much less there is of the partials from the third to the sixth than the table says
+    float start;        // how much slower a loud note starts than its kind's attack, one player's or many's
+    float many;
+};
+constexpr Scrape scrapes[] { { "violin", -15, 4500, 0, 1.0f, 1.9f }, { "viola", -10, 4200, 0, 0.9f, 0.9f }, { "cello", -12, 2200, 3.0f, 0.6f, 0.6f }, { "bass", -13, 900, 4.2f, 0.9f, 1.2f } };
+const Scrape& scrapeOf (const char* name)
+{
+    for (const auto& s : scrapes) if (std::string_view (s.name) == name) return s;
+    return scrapes[0];
+}
+
 /** What an instrument does, in dB, made from the table for what is set on the panel. */
 struct Tone
 {
@@ -163,7 +180,7 @@ public:
         release = &add (Param::logarithmic ("release", "Release", 20.0f, 3000.0f, isBow ? 350.0f : 160.0f, "ms"));
         tongue = &add (Param::percent ("tongue", isBow ? "Bite" : "Tongue", 0.4f));
         noise = &add (Param::linear ("noise", isBow ? "Bow noise" : "Air", -24.0f, 24.0f, 0.0f, "dB", 1));
-        vibrato = &add (Param::linear ("vibrato", "Vibrato", 0.0f, 100.0f, isBow ? 22.0f : 0.0f, "ct"));
+        vibrato = &add (Param::linear ("vibrato", "Vibrato", 0.0f, 100.0f, isBow ? 11.0f : 0.0f, "ct"));
         vibratoRate = &add (Param::linear ("vibratoRate", "Vibrato speed", 50.0f, 200.0f, 100.0f, "%"));
         vibratoDelay = &add (Param::logarithmic ("vibratoDelay", "Vibrato delay", 10.0f, 3000.0f, 350.0f, "ms"));
         growl = &add (Param::percent ("growl", isBow ? "Rough" : "Growl", 0.0f));
@@ -260,6 +277,7 @@ protected:
             tubeSize = juce::nextPowerOfTwo ((int) (rate / 24.0f) + 4); // down to the lowest key that sounds
             tubes.assign ((size_t) tubeSize * voices.size(), 0.0f);
         }
+        if (family == HeldFamily::strings) room.assign ((size_t) juce::nextPowerOfTwo ((int) (0.026f * rate) + 2) * 2, 0.0f);
         goesOn = std::exp2 (-(float) hop / rate / 0.045f); // a partial's trembling is half forgotten after that
         for (int b = 0; b < numNoise; ++b)
         {
@@ -275,6 +293,7 @@ protected:
         stack.clear();
         seed = 5; left = 0; clock = 0; count = 0; breath = -1.0f; express = 1.0f; smoothBreath = 0.0f; smoothPress = 0.0f;
         for (auto& s : shown) s = 0.0f;
+        std::fill (room.begin(), room.end(), 0.0f); roomLow[0] = roomLow[1] = 0.0f; roomNow = 0;
     }
     void controller (int number, float value) override
     {
@@ -364,15 +383,41 @@ protected:
             left -= m;
             done += m;
         }
+        if (! room.empty()) addRoom (l, r, n);
     }
 
 private:
+    /** A string is heard from the whole of its body and in a room, so that each side hears every partial at another strength. Without it
+        one player is a point in the middle, as nothing real is. A few echoes close together, others on each side; none if it isn't spread. */
+    void addRoom (float* l, float* r, int n)
+    {
+        static constexpr float ms[2][4] { { 3.1f, 7.3f, 13.7f, 23.9f }, { 4.3f, 8.9f, 17.1f, 20.3f } };
+        const auto mask = (int) room.size() / 2 - 1;
+        const auto wet = 0.95f * std::sqrt (spread->get()), dry = 1.0f - 0.35f * wet;
+        const auto dull = 1.0f - std::exp (-twoPi * 5000.0f / rate);
+        float* sides[] { l, r };
+        for (int i = 0; i < n; ++i)
+        {
+            const auto in = 0.5f * (l[i] + r[i]);
+            roomNow = (roomNow + 1) & mask;
+            for (size_t side = 0; side < 2; ++side)
+            {
+                auto* line = room.data() + (side == 0 ? 0 : mask + 1);
+                line[roomNow] = in;
+                auto sum = 0.0f;
+                for (int k = 0; k < 4; ++k) sum += (k % 2 == 0 ? 0.5f : -0.5f) * (1.0f - 0.13f * (float) k) * line[(roomNow - (int) (0.001f * ms[side][k] * rate)) & mask];
+                roomLow[side] += (sum - roomLow[side]) * dull;
+                sides[side][i] = dry * sides[side][i] + wet * roomLow[side];
+            }
+        }
+    }
+
     static constexpr int mostPartials = 80, mostPlayers = 8, numShown = 32;
 
     struct Player
     {
         bool isIn = false;
-        float phase = 0, turnPerSample = 0, tune = 0, wait = 0, turn = 0, pace = 1, pan = 0, bow = 0, wander = 0, wanderTo = 0, level = 0, levelTo = 0, age = 0, sway = 0;
+        float phase = 0, turnPerSample = 0, tune = 0, wait = 0, turn = 0, pace = 1, pan = 0, bow = 0, wander = 0, wanderTo = 0, level = 0, levelTo = 0, age = 0, sway = 0, shake = 0;
         int partials = 0;
         float slower = 1, tilt = 0, body = 0, deeper = 1, sharp = 0; // no two instruments or players are alike
         int from = 0;                                                // where in the resonances its own begin
@@ -530,7 +575,10 @@ private:
 
         // It takes a moment to speak; hard blown, less
         const auto isStruck = how == plucked || how == shortBow;
-        const auto faster = attack->natural() * (1.45f - 0.9f * b);
+        const auto isSection = isBow && players->natural() > 2.5f;
+        // A bow that is hardly pressed takes far longer to catch the string
+        const auto gently = isBow ? 1.0f + 1.6f * (1.0f - b) * (1.0f - b) : 1.0f;
+        const auto faster = attack->natural() * (1.45f - 0.9f * b) * gently * (isBow ? (isSection ? scrapeOf (kind.from).many : scrapeOf (kind.from).start) : 1.0f);
         // The partials come one after another, see below: what they share is quicker than that
         const auto start = isStruck ? (how == plucked ? 1.0f : 12.0f) : 0.25f * kind.attack * faster;
         const auto isEnding = ! v.held;
@@ -592,12 +640,15 @@ private:
         const auto closer = isBow ? place->get() : 0.0f; // 1 is at the bridge
         const auto beta = 0.03f + 0.18f * std::pow (1.0f - closer, 1.17f);
         const auto spot = 0.03f + 0.18f * std::pow (0.5f, 1.17f);
+        const auto& scrape = scrapeOf (kind.from);
+        const auto lessBass = isBow && how != plucked ? scrape.bass * juce::jlimit (0.0f, 1.0f, (70.0f - pitch) / 12.0f) : 0.0f;
         float source[mostPartials];
         for (int n = 0; n < count_; ++n)
         {
             auto s = lowest[nodeOf[n]] + nodeTo[n] * (lowest[nodeOf[n] + 1] - lowest[nodeOf[n]]);
             if (n >= 8) s += n % 2 == 1 ? even : -even;
             if (n % 2 == 1) s -= tone.odd;
+            if (lessBass > 0.0f && n >= 1 && n <= 7) s -= lessBass * (n == 1 || n >= 6 ? 0.4f : 1.0f);
             if (overblown > 0.0f) s += (n + 1) % step == 0 ? 4.0f * overblown : -34.0f * overblown;
             source[n] = s;
         }
@@ -623,9 +674,9 @@ private:
         const auto unsteady = human->get();
         const auto& narrow = resonances();
         // A body of wood has far more of them than a bell or a tube, for which it is mostly the room
-        const auto ringing = (isBow ? 0.95f : 0.32f) / 6.0206f * (0.4f + 1.5f * juce::jmin (0.5f, unsteady));
-        const auto restless = juce::jmin (2.2f, 2.5f * unsteady) * std::sqrt (1.0f - goesOn * goesOn) * 1.7320508f;
-        const auto comes = how == plucked ? 0.0f : (how == shortBow ? 0.2f : how == tremolo ? 0.5f : 1.0f) * juce::jmin (6.0f, faster);
+        const auto ringing = (isBow ? 1.1f : 0.32f) / 6.0206f * (0.4f + 1.5f * juce::jmin (0.5f, unsteady));
+        const auto restless = juce::jmin (2.2f, 2.5f * unsteady) * (isBow && ! isSection ? 2.0f : 1.0f) * std::sqrt (1.0f - goesOn * goesOn) * 1.7320508f;
+        const auto comes = how == plucked ? 0.0f : (how == shortBow ? 0.2f : how == tremolo ? 0.5f : 1.0f) * juce::jmin (isBow ? 8.0f : 6.0f, faster);
         for (int p = 0; p < mostPlayers; ++p)
         {
             auto& q = v.players[(size_t) p];
@@ -637,9 +688,10 @@ private:
             // Nobody is quite steady
             if (random() > 1.0f - 2.0f * 7.0f * seconds) { q.wanderTo = random(); q.levelTo = random(); }
             q.wander += (q.wanderTo - q.wander) * towards (110.0f); q.level += (q.levelTo - q.level) * towards (110.0f);
-            q.turn += seconds * kind.vibratoRate * 0.01f * vibratoRate->natural() * q.pace * (1.0f + 0.1f * unsteady * q.wander); q.turn -= std::floor (q.turn);
+            if (isBow) q.shake += (random() - q.shake) * towards (14.0f); // the string's own, from one moment to the next
+            q.turn += seconds * kind.vibratoRate * 0.01f * vibratoRate->natural() * q.pace * (1.0f + (isBow ? 0.3f : 0.1f) * unsteady * q.wander); q.turn -= std::floor (q.turn);
             const auto swing = std::sin (twoPi * q.turn), depthOf = depth * q.deeper * (1.0f + 0.5f * unsteady * q.level);
-            const auto c = cents + depthOf * (1.0f - 0.6f * kind.swings) * swing + apart->natural() * q.tune + 7.0f * unsteady * q.wander
+            const auto c = cents + depthOf * (1.0f - 0.6f * kind.swings) * swing + apart->natural() * q.tune + (isBow ? 13.0f : 7.0f) * unsteady * q.wander + (isBow ? 5.0f * unsteady * q.shake : 0.0f)
                          + 30.0f * unsteady * q.sharp * std::exp (-juce::jmax (0.0f, q.age - late) / 0.035f) * (how == plucked ? 0.2f : 1.0f); // nobody hits it at once
             q.turnPerSample = f0 * std::exp2 (c / 1200.0f) / rate;
             auto extra = lgScale + (unsteady * 1.1f * q.level + 0.055f * depthOf * kind.swings * swing) / 6.02f;
@@ -662,7 +714,7 @@ private:
                 q.trembles[n] = goesOn * q.trembles[n] + restless * random();
                 level[n] = (source[n] + bodyAt (lg + octaveOf[n])) * 0.16609640f + extra + tilt * octaveOf[n] - dies * (1.0f + 0.32f * (float) juce::jmin (n, 12))
                          + ringing * (n < 3 ? 0.5f + 0.17f * (float) n : 1.0f) * narrow.at (steps + octaveOf[n] * (float) Resonances::perOctave)
-                         + juce::jlimit (-3.0f, 0.8f, ownOf[n] * q.trembles[n] * (1.0f + 1.5f * settles));
+                         + juce::jlimit (-3.0f, 0.8f, ownOf[n] * q.trembles[n] * (1.0f + (isBow ? 3.0f : 1.5f) * settles));
             }
             if (comes > 0.0f && sounding < 1.5f * juce::jmax (1.0f, comes * q.slower))
                 for (int n = 0; n < count_; ++n)
@@ -694,11 +746,21 @@ private:
         const auto toHiss = std::sqrt (0.5f * rate) / 0.57735f * 0.70711f;
         const auto heavy = isBow ? 14.0f * (weight->get() - 0.35f) : 0.0f, puff = v.puff * tongue->get();
         const auto extraAir = noise->natural() + heavy + (how == harmonic ? 5.0f : 0.0f) + 7.0f * overblown + (isBow ? 8.0f : 0.0f) * closer * closer + breathes;
+        const auto scraping = 0.52f * juce::Decibels::gainToDecibels (v.puff, -200.0f) + 9.0f * (tongue->get() - 0.4f) + 0.2f * heavy - 5.0f * (1.0f - b) + (tongue->get() <= 0.0f ? -100.0f : 0.0f);
         for (int i = 0; i < numNoise; ++i)
         {
             auto db = tone.soft[i] + blown * (tone.strong[i] - tone.soft[i]) + extraAir + (isWind ? 5.0f * juce::jmin (0.8f, human->get()) * juce::jlimit (-2.5f, 2.0f, v.sways[i]) : 0.0f);
             auto g = isPluck ? 0.0f : juce::Decibels::decibelsToGain (juce::jmin (-24.0f, db), -140.0f) * loudness;
-            g += juce::Decibels::decibelsToGain (juce::jmin (-30.0f, tone.strong[i] + 20.0f), -140.0f) * puff * loudness * (isPluck ? 1.5f : 1.0f);
+            if (isBow && ! isPluck)
+            {
+                // It dies away evenly in decibels, about a hundred in a second. Per root hertz, as the bands are
+                const auto hz = noiseFrom * std::exp2 ((float) i);
+                const auto inside = -11.0f * juce::jmax (0.0f, std::log2 (hz / scrape.until)) - 14.0f * juce::jmax (0.0f, std::log2 (0.75f * f0 / hz));
+                if (isSection && hz > 3000.0f) g *= 0.8f;
+                const auto x = scrape.level + inside + scraping - 10.0f * std::log10 (0.7071f * hz);
+                g += juce::Decibels::decibelsToGain (x, -140.0f) * loudness;
+            }
+            else g += juce::Decibels::decibelsToGain (juce::jmin (-30.0f, tone.strong[i] + 20.0f), -140.0f) * puff * loudness * (isPluck ? 1.5f : 1.0f);
             v.airStep[i] = ((band[i].isOn ? g * toHiss : 0.0f) - v.air[i]) / (float) hop;
         }
         if (keys != nullptr && v.age <= seconds * 1.5f) v.tap = 0.05f * keys->get() * (0.4f + 0.6f * v.velocity);
@@ -830,6 +892,9 @@ private:
     Stack stack;
     std::vector<float> tubes; // the air in each voice's, of a woodwind
     int tubeSize = 0;
+    std::vector<float> room; // what was heard in the last hundredths of a second, for strings
+    int roomNow = 0;
+    float roomLow[2] {};
     float ringsBy = 0.0f;
     Tone tone;
     Kind kind {};

@@ -203,7 +203,7 @@ void ChipModule::playKey (int key, int strength)
 {
     // The same key again, else a resting voice, else the one that was let go or struck first. Where channels are
     // handed out, the first that is free, so that the first key held always has the first channel.
-    const auto count = mode == shared ? 3 : voices;
+    const auto count = mode == shared ? channels() : voices;
     int best = 0;
     const auto rank = [key] (const Key& v) { return v.sounding && v.key == key ? 0 : ! v.sounding ? 1 : ! v.gate ? 2 : 3; };
     const auto sharedRank = [key] (const Key& v) { return v.gate && v.key == key ? 0 : ! v.gate ? 1 : 2; };

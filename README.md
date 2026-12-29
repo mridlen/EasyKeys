@@ -3,7 +3,7 @@
 A keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage.
 `SPEC.md` holds the full vision. This file covers what exists now, `CHANGELOG.md` what each release brought, and `ROADMAP.md` what is planned.
 
-EasyKeys has more than forty instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
+EasyKeys has fifty instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
 keyboards, put up to ten effects on each, arrange them in songs with layouts and set lists, and connect every knob to
 your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 
@@ -108,6 +108,13 @@ Grouped as in the menu above the list of sounds.
   sounds), a 1977 Rhodes, a string section (long, tremolo, short and plucked) and bells (glockenspiel,
   hand chimes, tubular bells and vibraphone). They are streamed from disk, so that they need little
   memory; see *Recordings* below
+- **SoundFont Player**: opens a SoundFont of yours (`.sf2`, or `.sf3` with its recordings compressed) and lists the instruments
+  in it. Only the one you play is loaded. A song remembers which file and which instrument; the file stays where it is, so if
+  you move it, choose it again or put it in the `SoundFonts` folder next to `My recordings`. It has ten small instruments of its own to start with
+- **Tracker Sampler**: one recording over the whole keyboard, faster for higher notes, as the music programs of the 1980s and
+  90s did it. Drop a file in: its note is found by itself, and can be corrected. Drag its start, its end and the part that goes
+  round while a key is held; or let each key play a slice of it. It can be as rough as it was then, with few bits, a low
+  sample rate, steps between the samples or an echo, and it has the chips' ornaments. Twelve short recordings come with it, and twenty-five sounds
 
 ### Plugins
 
@@ -172,17 +179,29 @@ Grouped as in the menu above the list of sounds.
 
 ### Synths: chiptune
 
-- Three **chiptune synthesizers**, each after the sound chip of an old machine. All three play *ornaments*: a few quick
+- Eight **chiptune synthesizers**, each after the sound chips of old machines. All of them play *ornaments*: a few quick
   notes that each key starts with before it stays on its own, or that go round while it is held, the way one voice
   played whole chords in those games. Eighteen are ready made, one more is yours to draw in up to sixteen steps, and they can follow the tempo:
   - **8-Bit Computer**: three oscillators with seven waves, ring modulation and sync, an envelope each, pulse widths
     that sweep, and the one gritty filter they share, as the early or the later chip had it. Fifty sounds
   - **8-Bit Console**: two pulses, a triangle made of steps, and noise that can turn metallic. The second pulse can be
-    the first one's echo, and loudness can go in sixteen steps. Fifty sounds
+    the first one's echo, and loudness can go in sixteen steps. Its *Cartridge* page adds what some cartridges and the disk drive
+    had beside it: two more pulses, a saw, a wave that another one bends, and a very short wave. Sixty-five sounds
   - **16-Bit Console**: six voices of four-operator FM in eight arrangements, with the roughness of the chip's
     converter, a tremolo on the sound or on any one operator, and square waves and noise from its little helper. Fifty-one sounds
 
-  They can play chords or one note, and the two 8-bit ones can share one chip's channels among the keys
+  - **Pocket Console**: two pulses, the first with a sweep, a wave of 32 steps to choose or to draw with the mouse, and noise,
+    hissing or metallic. Each is heard on the left, on the right or in the middle, through its little speaker if you like. Fifty sounds
+  - **16-Bit Computer**: three squares and noise, the buzzing basses that its music programs got out of the volume, and a timer
+    that cuts a square into something fatter. Fifty sounds
+  - **Early Console**: two of the oldest chips, a console's and a computer's, with ten rough tones made of ones and zeros. In
+    tune, or with the few pitches that they really had. Fifty-one sounds
+  - **Small Waves**: two short waves at a time, one of which can bend the other, as a console, a cartridge or an arcade
+    game played them. Twenty to choose from, or your own, drawn. Fifty sounds
+  - **Sound Card**: FM of two or four operators with eight waves, from the years when a computer game asked which sound card you
+    had. Fifty sounds
+
+  They can play chords or one note, and most can share one chip's channels among the keys
 
 ### Synths: digital
 
@@ -506,6 +525,8 @@ DAW for microphones and the vocoder. Plugins played inside it run in `easykeys-w
 the bundle. It follows the DAW's tempo, beats in a bar and transport: arpeggiators and the click play on
 its beat, start with its Play and go back with it when it loops. *Follow the DAW* in the tempo box turns
 that off, for EasyKeys' own tempo; the choice is kept in the project.
+If its window is too small and your DAW has no way to enlarge it, *Settings* has sizes from 0.75x to 2x. The project keeps the size,
+and new ones start with the size you chose last. A few DAWs only follow when the window is closed and opened again.
 Each release has it as `EasyKeys-…-VST3-<system>`: unpack `EasyKeys.vst3` into your VST3 folder
 (`~/.vst3` on Linux, `~/Library/Audio/Plug-Ins/VST3` on macOS, `C:\Program Files\Common Files\VST3` on Windows).
 

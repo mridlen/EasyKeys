@@ -36,10 +36,55 @@ private:
     juce::TextEditor editor;
 };
 
+/** One of many to choose, such as the instruments in a SoundFont. */
+class ChoiceList final : public juce::Component, private juce::ListBoxModel, private juce::Timer
+{
+public:
+    ChoiceList (const Graph& g, juce::Colour c) : items (g.items), chosen (g.chosen), choose (g.choose), accent (c), names (items())
+    {
+        list.setModel (this);
+        list.setRowHeight (30);
+        list.setTitle ("Instruments");
+        list.setWantsKeyboardFocus (false); // the computer's keys play notes
+        list.setColour (juce::ListBox::backgroundColourId, theme::background);
+        addAndMakeVisible (list);
+        refresh();
+        startTimerHz (4);
+    }
+    ~ChoiceList() override { list.setModel (nullptr); }
+    void resized() override { list.setBounds (getLocalBounds()); refresh(); }
+
+private:
+    int getNumRows() override { return names.size(); }
+    void paintListBoxItem (int row, juce::Graphics& g, int w, int h, bool) override
+    {
+        const auto isIt = row == now;
+        if (isIt) { g.setColour (accent.withAlpha (0.25f)); g.fillRoundedRectangle (2.0f, 1.0f, (float) w - 4.0f, (float) h - 2.0f, 4.0f); }
+        g.setColour (isIt ? theme::text : theme::dim);
+        g.setFont (theme::body (17.0f, isIt));
+        g.drawText (names[row], 10, 0, w - 16, h, juce::Justification::centredLeft);
+    }
+    void listBoxItemClicked (int row, const juce::MouseEvent&) override { choose (row); timerCallback(); }
+    void timerCallback() override
+    {
+        if (auto is = items(); is != names) { names = std::move (is); now = -1; list.updateContent(); }
+        if (chosen() != now) refresh();
+    }
+    void refresh() { now = chosen(); if (now >= 0 && getHeight() > 0) list.scrollToEnsureRowIsOnscreen (now); list.repaint(); }
+
+    std::function<juce::StringArray()> items;
+    std::function<int()> chosen;
+    std::function<void (int)> choose;
+    const juce::Colour accent;
+    juce::StringArray names;
+    int now = -1;
+    juce::ListBox list;
+};
+
 class ModulePanel::SectionView final : public juce::Component
 {
 public:
-    SectionView (Module& m, const Section& s, juce::Colour colour) : title (s.title), weight (s.width), isMatrix (s.graph.type == Graph::Type::matrix || s.graph.type == Graph::Type::sequence), accent (colour),
+    SectionView (Module& m, const Section& s, juce::Colour colour) : title (s.title), weight (s.width), isDrawing (s.graph.type == Graph::Type::drawing), isMatrix (s.graph.type == Graph::Type::matrix || s.graph.type == Graph::Type::sequence), accent (colour),
                                                   columns (s.columns), ruled (s.ruled)
     {
         for (const auto& line : s.grid)
@@ -69,6 +114,8 @@ public:
                 graph = std::make_unique<SequencerGrid> (*seq, accent);
             else if (s.graph.type == Graph::Type::words)
                 graph = std::make_unique<WordsBox> (s.graph);
+            else if (s.graph.type == Graph::Type::list)
+                graph = std::make_unique<ChoiceList> (s.graph, accent);
             else
                 graph = std::make_unique<GraphView> (m, s.graph, accent);
             addAndMakeVisible (*graph);
@@ -170,13 +217,14 @@ public:
     const juce::String title;
     const float weight;
     std::unique_ptr<juce::Component> graph;
+    const bool isDrawing; // done by the player, so that it stays
     const bool isMatrix; // or the sequencer's grid: may take the whole page, when it has it to itself
 
 private:
     using Line = std::vector<std::unique_ptr<juce::Component>>;
     static bool hasKnob (const Line& l) { return std::any_of (l.begin(), l.end(), [] (auto& c) { return dynamic_cast<Knob*> (c.get()) != nullptr; }); }
     int lineHeight (const Line& l) const { return hasKnob (l) ? knobHeight : 30; }
-    bool isPicture() const { return dynamic_cast<GraphView*> (graph.get()) != nullptr; }
+    bool isPicture() const { return ! isDrawing && dynamic_cast<GraphView*> (graph.get()) != nullptr; }
     static int ideal (juce::Component& c)
     {
         if (auto* s = dynamic_cast<Switch*> (&c)) return s->idealWidth();
@@ -290,7 +338,7 @@ void ModulePanel::showRemedy()
     remedy = module.remedy();
     fix.setVisible (remedy != Module::Remedy::none);
     fix.setButtonText (remedy == Module::Remedy::addVoice ? "Add a microphone" : remedy == Module::Remedy::getSamples ? "Download..."
-                      : remedy == Module::Remedy::chooseImpulse || remedy == Module::Remedy::chooseRecording || remedy == Module::Remedy::chooseCapture || remedy == Module::Remedy::chooseCaptureOrImpulse ? "Choose a file..." : "Switch inputs live");
+                      : remedy == Module::Remedy::chooseImpulse || remedy == Module::Remedy::chooseRecording || remedy == Module::Remedy::chooseCapture || remedy == Module::Remedy::chooseCaptureOrImpulse || remedy == Module::Remedy::chooseSoundFont ? "Choose a file..." : "Switch inputs live");
     resized(); // the Presets button goes beside it
 }
 

@@ -38,6 +38,18 @@ of the Commodore 64 (the SID, MOS 6581 and 8580, designed by Bob Yannes), the Ni
 and the Sega Genesis or Mega Drive (Yamaha YM2612 and Texas Instruments SN76489). They were written from what is publicly
 known of how the chips work. No code from an emulator, and no sound or tune from a game, is here.
 
+**Pocket Console**, **16-Bit Computer**, **Early Console**, **Small Waves**, **Sound Card**, the *Cartridge* page of the 8-Bit Console and
+their sounds were made for EasyKeys in the same way, after the sound of the Nintendo Game Boy; the Yamaha YM2149 of the Atari ST and its near twin, General
+Instrument's AY-3-8910; the TIA of the Atari 2600 and the POKEY of the Atari 8-bit computers; the NEC PC Engine or TurboGrafx-16, Konami's SCC and Namco's early
+arcade games; the Yamaha YM3812 and YMF262 of the AdLib and Sound Blaster cards; and what the Famicom Disk System and the cartridges of Konami (VRC6) and Namco (163) added to
+the console. The waves in them are our own.
+
+**Tracker Sampler**, its short recordings, which it works out by itself, and its sounds were made for EasyKeys, after the trackers of the Commodore Amiga and the sound of the
+Super Nintendo. It finds the note of a recording with the YIN method of Alain de Cheveigné and Hideki Kawahara (2002).
+
+**SoundFont Player**, its reader and its built-in instruments were made for EasyKeys, from the SoundFont 2.04 specification by E-mu Systems and Creative Technology. No SoundFont comes with it.
+Compressed ones are read with Ogg Vorbis, as it comes with JUCE.
+
 **Modelled Piano** and its sounds were made for EasyKeys. It computes stiff strings, felt hammers and a soundboard from
 what is published about how pianos work; no recording, and no code or data of another piano program, is in it. How loud each partial
 is and how fast it dies was measured, with the scripts in `tools/piano`, on recordings of three pianos: the Salamander Grand
@@ -190,4 +202,4 @@ were made for EasyKeys. The recordings are made by the program itself.
 
 ## Names
 
-Yamaha, DX7, Casio, Rhodes, Oberheim, Minimoog, Clavia, Nord Lead, Access, Virus, Sequential, Prophet-5, Prophet-10 and Synth1 are names or trademarks of their owners, who have no connection with EasyKeys. They are used only to say which presets can be imported. VST is a trademark of Steinberg Media Technologies GmbH.
+Yamaha, DX7, Nintendo, Game Boy, Atari, Konami, Namco, NEC, AdLib, Sound Blaster, Commodore, Amiga, Sega, Casio, Rhodes, Oberheim, Minimoog, Clavia, Nord Lead, Access, Virus, Sequential, Prophet-5, Prophet-10 and Synth1 are names or trademarks of their owners, who have no connection with EasyKeys. They are used only to say which presets can be imported, and which old machines an instrument was made after. SoundFont is a registered trademark of E-mu Systems. VST is a trademark of Steinberg Media Technologies GmbH.

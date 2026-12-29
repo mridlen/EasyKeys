@@ -21,13 +21,31 @@ public:
             // As the application's window first opens: the whole panel, smaller if the screen is
             const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
             const auto area = screen != nullptr ? screen->userBounds.reduced (60.0f, 90.0f).toNearestInt() : juce::Rectangle<int> (1280, 800);
-            const auto scale = juce::jlimit (0.625f, 1.0f, juce::jmin ((float) area.getWidth() / 1280.0f, (float) area.getHeight() / 800.0f));
-            size = { juce::roundToInt (1280.0f * scale), juce::roundToInt (800.0f * scale) };
+            const auto most = juce::jmin ((float) area.getWidth() / MainView::nominalWidth, (float) area.getHeight() / MainView::nominalHeight);
+            const auto wanted = owner.usualScale();
+            const auto scale = juce::jlimit (0.625f, 2.0f, juce::jmin (wanted > 0.0f ? wanted : 1.0f, most));
+            size = sizeFor (scale);
         }
         setSize (size.x, size.y);
+        owner.view().windowScale = [this] { return juce::jmin ((float) getWidth() / MainView::nominalWidth, (float) getHeight() / MainView::nominalHeight); };
+        owner.view().setWindowScale = [this] (float scale)
+        {
+            // Kept even if the DAW doesn't follow: it is what it is told when the window is opened next
+            const auto to = sizeFor (scale);
+            setSize (to.x, to.y);
+            owner.editorSize = to;
+            owner.setUsualScale (scale);
+        };
     }
 
-    ~PluginEditor() override { removeChildComponent (&owner.view()); }
+    ~PluginEditor() override
+    {
+        owner.view().windowScale = nullptr;
+        owner.view().setWindowScale = nullptr;
+        removeChildComponent (&owner.view());
+    }
+
+    static juce::Point<int> sizeFor (float scale) { return { juce::roundToInt (MainView::nominalWidth * scale), juce::roundToInt (MainView::nominalHeight * scale) }; }
 
     void paint (juce::Graphics& g) override { g.fillAll (theme::background); }
 
@@ -117,6 +135,11 @@ void PluginProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::Midi
 }
 
 juce::AudioProcessorEditor* PluginProcessor::createEditor() { return new PluginEditor (*this); }
+
+// Not among the program's settings, which it may be writing at the same time
+juce::File PluginProcessor::scaleFile() const { return folder.getChildFile ("Plugin window.txt"); }
+float PluginProcessor::usualScale() const { return scaleFile().loadFileAsString().getFloatValue(); }
+void PluginProcessor::setUsualScale (float scale) { scaleFile().replaceWithText (juce::String (scale)); }
 
 //==============================================================================
 static constexpr auto stateTag = "EasyKeys";

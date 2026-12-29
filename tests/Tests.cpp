@@ -880,7 +880,7 @@ int main (int argc, char** argv)
             for (int p = 0; p < (int) m->panel().size(); ++p) { view.show (*m, p); save (m->info.id + "-" + juce::String (p)); }
         for (int p = 0; p < (int) c.atomic().panel().size(); ++p) { view.show (c.atomic(), p); save ("atomic" + juce::String (p)); }
         for (const auto& later : laterInstruments())
-            if (auto* m = c.instrumentWithId (later.id))
+            if (auto* m = c.instrumentWithId (later.id); m != nullptr && (c.use (*m), true))
                 for (int p = 0; p < (int) m->panel().size(); ++p) { view.show (*m, p); save (m->info.id + "-" + juce::String (p)); }
         for (int p = 0; p < 5; ++p) { view.show (c.pipeOrgan(), p); save ("pipe" + juce::String (p)); }
         view.setSize (800, 600); view.show (c.supersaw()); save ("supersaw-small"); view.setSize (1280, 800);

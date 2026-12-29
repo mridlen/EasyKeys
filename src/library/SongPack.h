@@ -19,6 +19,7 @@ public:
     struct Uses
     {
         juce::StringArray recordings; // the sample player's, by file name
+        juce::StringArray fonts;      // SoundFonts, which stay where they are
         juce::Array<juce::File> tracks;
         juce::StringArray packs, plugins; // sample pack ids, plugin names
         void add (const juce::XmlElement& songState);

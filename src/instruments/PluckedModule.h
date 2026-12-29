@@ -69,7 +69,7 @@ private:
         float peak = 0;
         juce::int64 since = 0;
         float left = 0.7f, right = 0.7f, level = 1.0f;
-        int quiet = 0;
+        Silence quiet;
         float squeak = 0, squeakTone = 0, squeakLow = 0;
     };
     struct Waiting { int string = 0, fret = 0, key = 0; float velocity = 0; int way = 0; juce::int64 at = 0; };

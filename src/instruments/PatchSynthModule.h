@@ -89,10 +89,11 @@ private:
     bool fresh = true;
     static constexpr int taps = HalfBand::taps; // halves the rate again
     std::array<HalfBand::History, 2> history {};
-    int at = 0, quiet = 0;
+    int at = 0;
+    Silence quiet;
     std::array<float, 2> dc {};
     juce::Reverb spring;
-    int springQuiet = 0;
+    Silence springQuiet;
 };
 
 /** A sound for it, in the units on the panel. Percentages go from 0 to 1 and choices count

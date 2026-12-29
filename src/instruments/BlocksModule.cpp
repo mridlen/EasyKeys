@@ -420,7 +420,7 @@ private:
     Pool<Voice, 10> pool;
     std::array<Halver, 2> halvers;
     float wheelNow = 0, dc[2] {};
-    int quiet = 0;
+    Silence quiet;
 };
 } // namespace
 

@@ -55,6 +55,9 @@ protected:
     /** One sample at twice the rate. Says when there is nothing more to come of a voice that was let go. */
     virtual Sides render (int voice, float pitch, bool& finished) = 0;
 
+    /** How many keys it takes when they share the chip. */
+    virtual int channels() const noexcept { return 3; }
+
     int playMode() const noexcept { return mode; }
     const Key& keyOf (int voice) const noexcept { return keys[(size_t) voice]; }
     float stepOf (float ms) const noexcept { return 1.0f - std::exp (-1.0f / (juce::jmax (0.05f, ms) * 0.001f * rate)); }
@@ -85,9 +88,10 @@ protected:
     };
     void setContour (Contour&, Param* const (&adsr)[4]) const;
 
-private:
     void saveExtra (juce::XmlElement&) const override;
     void loadExtra (const juce::XmlElement&) override;
+
+private:
     struct Held { int key = 0, velocity = 0; bool down = false; };
     void handle (const juce::MidiMessage&);
     void playKey (int key, int velocity);
@@ -113,7 +117,8 @@ private:
     bool fresh = true;
     static constexpr int taps = HalfBand::taps; // halves the rate again
     std::array<HalfBand::History, 2> history {};
-    int at = 0, quiet = 0;
+    int at = 0;
+    Silence quiet;
     std::array<float, 2> dc {}, last {};
 };
 

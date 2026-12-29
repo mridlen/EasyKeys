@@ -13,6 +13,16 @@ How work goes in:
 
 ## Next
 
+### The chips, the samplers, the piano and the strings: what 1.0.1 leaves
+- **A clicking after some 8 hours idle**, which stopped at the first note (3-Osc Analog's Fat Bass, VST3 on Windows, WASAPI, 48 kHz, 1056 samples): the cause isn't known. The
+  counters of silence that were found while looking for it can no longer overflow, but they didn't explain a sound. If it comes back: which DAW, and whether its meter shows it.
+- **The size of the plugin's window** is to be tried in Jeskola Buzz with the Polac VST loader, where it was missed.
+- **The piano and the strings** are nearer to the recordings by measurement; how near they are by ear is for the user to say. Not measured for the strings: slurs, the end of
+  a note, short bows and plucking. Scripts: `~/.cache/easykeys/piano-harp` and `~/.cache/easykeys/strings-synthetic` on the laptop.
+- **SoundFonts**: a General MIDI set to download, if one is found whose licence is clear; modulators other than those for velocity; `.sfz`.
+- **Tracker sampler**: several recordings over the keyboard, and the instruments out of `.mod`, `.xm` and `.it` files.
+- **Chips**: recorded samples on the 8-Bit Console and the pocket one's wave channel.
+
 ### After 1.0
 Good to have, from the list made for 1.0 (2026-12-27):
 - The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38. An AppImage or Flatpak built on an older system would do for both.
@@ -94,6 +104,10 @@ On 2026-12-28 the user hadn't noticed it in a very long time, so it may be gone 
 They will say if they catch it while it happens.
 
 ## In review
+
+- **1.0.1: more chips, two samplers, the piano, the strings and the plugin's window** (asked 2026-12-29, PR #40): five chiptune synths (Pocket Console, 16-Bit Computer, Early Console,
+  Small Waves, Sound Card), the 8-Bit Console's *Cartridge* page, the SoundFont Player and the Tracker Sampler; the Modelled Piano's start and the Modelled Strings' bow, measured against recordings;
+  a size for the VST3's window; counters of silence that can't overflow. Songs that use what is new are saved as format 2.
 
 - **EasyKeys 1.0.0** (asked 2026-12-28): `CHANGELOG.md`, with what 1.0 is, which the release shows on its page. Later releases show what is written there under their
   number, if anything, above the list of pull requests. `EASYKEYS_STAGE` is empty, so the merge publishes 1.0.0, and every one after it 1.0.1, 1.0.2 and so on.

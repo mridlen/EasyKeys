@@ -21,6 +21,7 @@ public:
 
     void setSound (juce::String name, juce::String category, bool edited);
     juce::Component& saveButton() { return save; }
+    juce::Component& settingsButton() { return settings; } // in a DAW, for the size of the window
     void showInputs (bool any, bool live);
     void setProblem (juce::String); // shown in place of the status; empty clears it
     void showLearning (bool on) { learn.setToggleState (on, juce::dontSendNotification); }

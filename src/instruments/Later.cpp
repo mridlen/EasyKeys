@@ -17,6 +17,13 @@ const std::vector<LaterInstrument>& laterInstruments()
         { "spectral", "Spectral Synth", "Synths: digital", createSpectral, spectralSounds, true },
         { "hybrid", "Hybrid Poly", "Synths: analog polys", createHybrid, hybridSounds, true },
         { "blocks", "Block Synth", "Synths: virtual analog", createBlocks, blockSounds, true },
+        { "pocket", "Pocket Console", "Synths: chiptune", createPocket, pocketSounds, true },
+        { "early", "Early Console", "Synths: chiptune", createEarlyConsole, earlyConsoleSounds, true },
+        { "computer16", "16-Bit Computer", "Synths: chiptune", createComputer16, computer16Sounds, true },
+        { "smallwaves", "Small Waves", "Synths: chiptune", createSmallWaves, smallWavesSounds, true },
+        { "soundcard", "Sound Card", "Synths: chiptune", createSoundCard, soundCardSounds, true },
+        { "soundfont", "SoundFont Player", "Samplers", createSoundFontPlayer, soundFontSounds, false },
+        { "tracker", "Tracker Sampler", "Samplers", createTracker, trackerSounds, false },
         { "drums-analog", "Analog Drums", "Drum machines", createAnalogDrums, analogDrumSounds, false },
         { "drums-punch", "Punch Drums", "Drum machines", createPunchDrums, punchDrumSounds, false },
     };

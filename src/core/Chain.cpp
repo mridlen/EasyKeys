@@ -1,4 +1,5 @@
 #include "Chain.h"
+#include "SavedFormat.h"
 #include "../effects/Effects.h"
 #include "../effects/Convolution.h"
 #include "../effects/InputModule.h"
@@ -538,8 +539,9 @@ juce::uint64 Chain::edits() const noexcept
 std::unique_ptr<juce::XmlElement> Chain::saveState() const
 {
     auto xml = std::make_unique<juce::XmlElement> ("Chain");
-    xml->setAttribute ("format", 1);
-    xml->addChildElement (instrument().saveState().release());
+    auto played = instrument().saveState();
+    xml->setAttribute ("format", saved::neededFor (*played));
+    xml->addChildElement (played.release());
     // Only when it is used, or has been, so that sounds from before it compare equal
     if (arp != nullptr && ! arp->isUntouched())
         xml->addChildElement (arp->saveState().release());

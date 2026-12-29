@@ -44,6 +44,7 @@ public:
     MainView (Song&, AudioHost&, PatchLibrary&, SongLibrary&, juce::PropertySet*);
     ~MainView() override;
 
+    static constexpr float nominalWidth = 1280.0f, nominalHeight = 800.0f;
     void paint (juce::Graphics& g) override { g.fillAll (theme::background); }
     void resized() override;
     bool keyPressed (const juce::KeyPress&) override;
@@ -68,6 +69,13 @@ public:
     AudioInput* addInput (AudioInput::Kind);
     void edit (AudioInput&); // shows its effects
     void editMix();          // shows those on the whole song
+
+    /** How large the window is and how to change that, in a DAW, whose window it is in. Null in the program. */
+    std::function<float()> windowScale;
+    std::function<void (float)> setWindowScale;
+    static constexpr float windowScales[] { 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f };
+    /** What to choose from, those that don't fit on the screen greyed. */
+    juce::PopupMenu windowSizes();
     bool showsMix() const { return mixPanel != nullptr; }
     void removeInput (AudioInput&);
     Part* addPart (PartTabs::NewPart);
@@ -162,6 +170,7 @@ private:
     void remember (const juce::String& songName); // as opened or saved last
     void openInputs();
     void putRight (Module::Remedy);
+    void chooseSoundFont (Module&);
     void putRight (Module&, Module::Remedy); // where it depends on what needs it
     bool isShown (const Module&) const;      // its panel is, or the pedalboard's with it on
     void chooseCapture (Module&);

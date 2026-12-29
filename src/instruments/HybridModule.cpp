@@ -394,7 +394,7 @@ private:
     std::array<Halver, 2> halvers;
     std::array<tools::Line, 2> delays;
     float chorusTurn = 0, lastSwing = 0, animated[2] {}, wheelNow = 0, dc[2] {};
-    int quiet = 0;
+    Silence quiet;
 };
 
 struct Route { int from, times, to; float by; };

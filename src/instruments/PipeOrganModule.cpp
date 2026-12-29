@@ -45,7 +45,7 @@ struct PipeOrganModule::Organ
     float expression = 1.0f, level = 1.0f;
     int playsOn = -1;
     juce::Reverb room;
-    int quiet = 1 << 30, roomQuiet = 1 << 30;
+    Silence quiet { Silence::most }, roomQuiet { Silence::most };
 };
 
 static juce::String plainName (const juce::String& s) { return s.replace ("\n", " ").trim(); }

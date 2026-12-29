@@ -7,30 +7,6 @@ namespace
 using M = juce::MidiMessage;
 M on (int key, float v = 0.8f) { return M::noteOn (1, key, v); }
 M off (int key) { return M::noteOff (1, key); }
-
-/** What is asked of each: in the library and the menu, every sound as it should be, stable, not too heavy, and the same each time. */
-void common (Chain& c, Module& m, const LaterInstrument& what, const PatchLibrary& library, double most, float loudest = 3.0f)
-{
-    c.use (m);
-    const juce::String name (what.name);
-    check (&c.instrument() == &m && m.info.isInstrument && m.info.name == name && m.info.id == what.id, name + ": an instrument of its own");
-    check (library.groupOf (name) == what.group && library.groups().contains (what.group), name + " is in the menu under " + what.group);
-    check (library.entries()[(size_t) library.defaultSound (name)].name == name, name + " opens with the sound of its name");
-    soundsOf (library, c, name);
-    stable (c, m, { 40, loudest });
-    costOf (c, name + ", ten keys", { 36, 43, 48, 52, 55, 60, 64, 67, 71, 72 }, most);
-    const auto once = play (c, { { 0.0, on (60) } }, 0.4), again = play (c, { { 0.0, on (60) } }, 0.4);
-    check (once == again, name + " is the same each time it is played");
-    if (auto* a = c.arpeggiator()) a->enabled = false;
-}
-
-struct Ready
-{
-    Chain c;
-    const LaterInstrument& what;
-    Module& m;
-    Ready (const char* id, const PatchLibrary& library, double most, float loudest = 3.0f) : what (*laterInstrument (id)), m (*c.instrumentWithId (id)) { effectsOff (c); common (c, m, what, library, most, loudest); }
-};
 } // namespace
 
 EK_TEST ("modelled mallets")

@@ -4,6 +4,18 @@ What each release of EasyKeys brings, newest first. The [releases page](https://
 
 <!-- A release whose number has a heading here shows what is under it on its page. Keep every paragraph and point on one line: GitHub breaks the lines there where they are broken here. -->
 
+## 1.0.1
+
+Seven new instruments, a better Modelled Piano and Modelled Strings, and a size for the plugin's window. Songs from 1.0.0 open as they are; one that uses what is new here needs 1.0.1
+
+- **Five more chiptune synths**: the Pocket Console, 16-Bit Computer, Early Console, Small Waves and Sound Card, with some fifty sounds each. The 8-Bit Console has a new page with what cartridges and the disk drive added to it, and fifteen sounds that use it.
+- **SoundFont Player**: opens your `.sf2` and `.sf3` files.
+- **Tracker Sampler**: one recording of yours over the whole keyboard, with a loop, slices, and the roughness of old machines if you want it. It finds the recording's note by itself.
+- **Modelled Piano**: from about C4 up, notes swell as a struck string does, and no longer sound plucked like a harp's. The hammer's thump is heard.
+- **Modelled Strings**: the bow scrapes and catches the string, most of all on cello and double bass, which sounded like brass. Vibrato is narrower and less regular, soft notes take longer to begin, notes waver as a player's do, and a solo player is heard in a small room instead of in mono. Songs with these two will sound different from before.
+- **The VST3's window can be made larger or smaller**, from 0.75x to 2x, under *Settings*, for DAWs that have no way to resize it.
+- An instrument that was left silent for many hours no longer starts to use the processor as if it were playing.
+
 ## 1.0.0
 
 The first full release of EasyKeys: a keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage. Split and layer sounds over your keyboards, add effects, arrange it all in songs and set lists, and play. It is free software, and runs as a program or as a VST3 instrument in a DAW.

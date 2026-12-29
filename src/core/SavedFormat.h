@@ -12,7 +12,19 @@ namespace ek::saved
     Then let saveState() write the higher number only where that is used: a song without it still opens in older ones, and
     songs that are saved already still compare equal to what is open. It never goes down, and older numbers stay readable
     for ever (see tests/saved). */
-inline constexpr int newest = 1;
+inline constexpr int newest = 2;
+
+/** What this module, as it was saved, needs at the least. */
+inline int neededFor (const juce::XmlElement& module)
+{
+    const auto id = module.getStringAttribute ("id");
+    // 2, with 1.0.1: more chip synths, the tracker sampler and the SoundFont player, and the chips that cartridges added to the 8-Bit Console
+    if (juce::StringArray { "pocket", "early", "computer16", "smallwaves", "soundcard", "tracker", "soundfont" }.contains (id)) return 2;
+    if (id == "console8")
+        for (auto* p : module.getChildWithTagNameIterator ("Param"))
+            if (juce::StringArray { "pulse3", "pulse4", "saw", "disk", "short" }.contains (p->getStringAttribute ("id")) && (p->getDoubleAttribute ("value") > 0.0 || p->hasAttribute ("cc"))) return 2;
+    return 1;
+}
 
 /** Whether this, or anything saved within it, is from a newer EasyKeys. */
 inline bool isNewer (const juce::XmlElement& xml)

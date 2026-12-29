@@ -103,6 +103,43 @@ const Recipe recipes[] {
         { for (int i = 0; i < 26; ++i) { const auto at = 5.7f * s.dice.nextFloat(), hz = c4 * std::array<float, 5> { 2, 2.25f, 2.5f, 3, 3.33f }[(size_t) s.dice.nextInt (5)] * (s.dice.nextBool() ? 1.0f : 2.0f), loud = 0.2f + 0.5f * s.dice.nextFloat(); s.sine ([=] (float t) { return t < at ? 0.0f : loud * std::exp (-(t - at) * 22.0f) * juce::jmin (1.0f, (t - at) * 900.0f); }, [=] (float t) { return hz * (1.0f + 2.2f * juce::jlimit (0.0f, 0.3f, t - at)); }); } } },
 };
 
+/** Short ones, as songs of the trackers were made of. At C4 too, but for the drums. */
+void drum (Sketch& s, int which, float at) // a bass drum, a snare and a hat
+{
+    const auto since = [at] (float t) { return t - at; };
+    if (which == 0) { auto from = (size_t) (at * rate); auto phase = 0.0f; for (size_t i = from; i < s.x.size() && i < from + (size_t) (0.35f * rate); ++i) { const auto t = (float) (i - from) / rate; phase += (46.0f + 130.0f * std::exp (-t * 34.0f)) / rate; s.x[i] += 0.95f * std::sin (twoPi * phase) * std::exp (-t * 11.0f); } }
+    if (which == 1) { s.strike (at, 186.0f, { { 1, 0.6f, 0.13f }, { 1.6f, 0.35f, 0.1f } }, 0.7f); s.noise ([=] (float t) { return since (t) < 0.0f ? 0.0f : 0.42f * std::exp (-since (t) * 19.0f); }, [] (float) { return 3400.0f; }, 1.1f); }
+    if (which == 2) s.noise ([=] (float t) { return since (t) < 0.0f ? 0.0f : 0.3f * std::exp (-since (t) * 75.0f); }, [] (float) { return 7000.0f; }, 0.7f);
+}
+const Recipe shorts[] {
+    { "String section", 1.6f, [] (Sketch& s)
+        { for (int v = 0; v < 6; ++v) { const auto off = s.dice.nextFloat(), d = 1.0f + 0.004f * (s.dice.nextFloat() - 0.5f) * 2.0f, speed = 4.6f + 1.3f * s.dice.nextFloat(); for (int n = 1; n <= 20; ++n) { const auto k = (float) n; const auto body = 0.5f + std::abs (std::sin (1.7f * k + 0.6f));
+              s.sine ([=] (float t) { return 0.2f * body / k * juce::jmin (1.0f, 9.0f * t); }, [=] (float t) { return c4 * k * d * (1.0f + 0.005f * std::sin (twoPi * (speed * t + off))); }); } } } },
+    { "Choir", 1.6f, [] (Sketch& s)
+        { for (int v = 0; v < 5; ++v) { const auto off = s.dice.nextFloat(), f = c4 * (1.0f + 0.003f * (float) (v - 2)); const auto m = vowelAt (2.0f); for (int n = 1; n <= 16; ++n) { const auto k = (float) n; auto a = 0.02f; for (size_t q = 0; q < 3; ++q) { const auto d = (f * k - m.hz[q]) / (90.0f + 0.06f * m.hz[q]); a += m.strength[q] / (1.0f + d * d); }
+              s.sine ([=] (float t) { return 0.25f * a / std::sqrt (k) * juce::jmin (1.0f, 7.0f * t); }, [=] (float t) { return f * k * (1.0f + 0.006f * std::sin (twoPi * (5.0f * t + off))); }); } } } },
+    { "Orchestra hit", 1.1f, [] (Sketch& s) // everyone at once
+        { for (const auto note : { 0.25f, 0.5f, 0.749f, 1.0f, 1.189f, 1.498f, 2.0f, 2.378f }) for (int n = 1; n <= 12; ++n) { const auto k = (float) n, d = 1.0f + 0.004f * (s.dice.nextFloat() - 0.5f); if (c4 * note * k < 9000.0f) s.sine ([=] (float t) { return 0.22f * std::pow (k, -0.9f) * std::exp (-t * (2.6f + 0.35f * k)); }, [=] (float) { return c4 * note * k * d; }); }
+          s.noise ([] (float t) { return 0.35f * std::exp (-t * 14.0f); }, [] (float t) { return 700.0f + 2500.0f * std::exp (-t * 20.0f); }, 0.8f); drum (s, 0, 0.0f); } },
+    { "Minor chord stab", 0.9f, [] (Sketch& s)
+        { for (const auto note : { 0.5f, 1.0f, 1.189f, 1.498f }) for (int v = 0; v < 2; ++v) for (int n = 1; n <= 22; ++n) { const auto k = (float) n, d = 1.0f + 0.004f * (float) v; s.sine ([=] (float t) { return 0.25f / k / (1.0f + std::pow (k * note / (2.0f + 16.0f * std::exp (-t * 9.0f)), 3.0f)) * std::exp (-t * 3.0f); }, [=] (float) { return c4 * note * k * d; }); } } },
+    { "Piano", 2.2f, [] (Sketch& s)
+        { for (int n = 1; n <= 16; ++n) { const auto k = (float) n; s.strike (0.0f, c4, { { k * std::sqrt (1.0f + 0.0004f * k * k), (0.3f + std::abs (std::sin (0.41f * k + 0.5f))) * std::pow (k, -1.35f), 3.2f / (1.0f + 0.3f * k) } }, 0.8f); } s.noise ([] (float t) { return 0.12f * std::exp (-t * 60.0f); }, [] (float) { return 900.0f; }, 0.7f); } },
+    { "Electric piano", 1.8f, [] (Sketch& s) { s.strike (0.0f, c4, { { 1, 1, 2.6f }, { 2, 0.25f, 1.6f }, { 3, 0.08f, 1.0f }, { 14.0f, 0.22f, 0.12f }, { 7.0f, 0.12f, 0.22f } }, 0.9f); } },
+    { "Slap bass", 0.9f, [] (Sketch& s)
+        { for (int n = 1; n <= 24; ++n) { const auto k = (float) n; s.strike (0.0f, c4, { { k, std::abs (std::sin (0.33f * k)) * std::pow (k, -0.55f), 1.1f / (1.0f + 0.35f * k) } }, 0.6f); } s.noise ([] (float t) { return 0.5f * std::exp (-t * 130.0f); }, [] (float) { return 3000.0f; }, 0.6f); } },
+    { "Overdriven guitar", 1.6f, [] (Sketch& s)
+        { for (const auto note : { 1.0f, 1.498f }) for (int n = 1; n <= 12; ++n) { const auto k = (float) n; s.strike (0.0f, c4 * note, { { k, std::abs (std::sin (0.5f * k)) / k, 4.0f / (1.0f + 0.12f * k) } }, 1.0f); }
+          auto low = 0.0f; for (auto& x : s.x) { low += (std::tanh (7.0f * x) - low) * 0.42f; x = low; } } },
+    { "Pan pipe", 1.4f, [] (Sketch& s)
+        { s.sine ([] (float t) { return 0.8f * juce::jmin (1.0f, 25.0f * t); }, [] (float t) { return c4 * (1.0f - 0.03f * std::exp (-t * 30.0f) + 0.004f * std::sin (twoPi * 5.0f * t)); }); s.sine ([] (float t) { return 0.12f * juce::jmin (1.0f, 25.0f * t); }, [] (float) { return 3.0f * c4; });
+          s.noise ([] (float t) { return 0.05f + 0.3f * std::exp (-t * 18.0f); }, [] (float) { return 2.0f * c4; }, 0.25f); } },
+    { "Bass drum", 0.4f, [] (Sketch& s) { drum (s, 0, 0.0f); s.noise ([] (float t) { return 0.3f * std::exp (-t * 220.0f); }, [] (float) { return 2500.0f; }, 0.8f); } },
+    { "Snare drum", 0.35f, [] (Sketch& s) { drum (s, 1, 0.0f); } },
+    { "Drum break", 1.846f, [] (Sketch& s) // a bar at 130, to be cut up
+        { constexpr float step = 1.846f / 16.0f; for (const auto i : { 0, 2, 5, 10, 11 }) drum (s, 0, step * (float) i); for (const auto i : { 4, 7, 9, 12, 15 }) drum (s, 1, step * (float) i); for (int i = 0; i < 16; ++i) drum (s, 2, step * (float) i); } },
+};
+
 std::shared_ptr<const Recording> finish (std::vector<float>& x, double sampleRate)
 {
     // Offset away, the ends rounded, and as loud as the rest
@@ -128,19 +165,27 @@ const juce::StringArray& Recording::names()
     return all;
 }
 
-std::shared_ptr<const Recording> Recording::made (int which)
+const juce::StringArray& Recording::shortNames()
+{
+    static const auto all = [] { juce::StringArray n; for (const auto& r : shorts) n.add (r.name); return n; }();
+    return all;
+}
+
+static std::shared_ptr<const Recording> makeOne (const Recipe& recipe, int number)
 {
     static std::mutex mutex;
     static std::map<int, std::weak_ptr<const Recording>> known; // gone again once nobody uses it
-    if (! juce::isPositiveAndBelow (which, names().size())) return nullptr;
     const std::lock_guard<std::mutex> lock (mutex);
-    if (auto r = known[which].lock()) return r;
-    Sketch s (recipes[which].seconds, 40 + which);
-    recipes[which].make (s);
+    if (auto r = known[number].lock()) return r;
+    Sketch s (recipe.seconds, 40 + number);
+    recipe.make (s);
     auto r = finish (s.x, ek::rate);
-    known[which] = r;
+    known[number] = r;
     return r;
 }
+
+std::shared_ptr<const Recording> Recording::made (int which) { return juce::isPositiveAndBelow (which, names().size()) ? makeOne (recipes[which], which) : nullptr; }
+std::shared_ptr<const Recording> Recording::madeShort (int which) { return juce::isPositiveAndBelow (which, shortNames().size()) ? makeOne (shorts[which], 1000 + which) : nullptr; }
 
 std::shared_ptr<const Recording> Recording::own (const juce::String& file)
 {

@@ -115,7 +115,8 @@ private:
     bool fresh = true;
     static constexpr int taps = HalfBand::taps; // halves the rate again
     std::array<HalfBand::History, 2> history {};
-    int at = 0, quiet = 0;
+    int at = 0;
+    Silence quiet;
     std::array<float, 2> dc {};
 
     // The effects, at the sound card's rate
@@ -134,7 +135,7 @@ private:
     double chorusTurn = 0.0;
     tools::Smooth delaySamples;
     juce::Reverb reverb;
-    int fxQuiet = 0;
+    Silence fxQuiet;
     bool fxClear = true;
 };
 

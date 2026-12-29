@@ -91,7 +91,8 @@ private:
     std::atomic<bool> busy { false };
     static constexpr int taps = HalfBand::taps; // halves the rate again
     std::array<HalfBand::History, 2> history {};
-    int at = 0, quiet = 0;
+    int at = 0;
+    Silence quiet;
     std::array<float, 2> dc {};
 
     // The spring: shared by every voice, its output a row of the board
