@@ -57,6 +57,30 @@ Asked 2026-12-29:
   - Not measured: slurs, the end of a note, short bows and plucking. To be judged by ear. `tools/held/life.py` measures some of this already. The scripts, and a clip of the real
     ones and the model in turn, are in `~/.cache/easykeys/strings-synthetic` on the laptop.
 
+### New instruments
+Asked 2026-12-29, not tied to a release. One or two at a time, each with its ready-made sounds:
+- **More chiptune synthesizers.** There are three: the 8-Bit Computer (SID), the 8-Bit Console (NES) and the 16-Bit Console (Genesis, with the Master System's squares and noise
+  as a layer). Asked for by name are the Game Boy, the Atari ST, the Atari 2600 and Konami's VRC6; the others are what else is worth having. All can build on `ChipModule`, with its
+  ornaments. As before: names that aren't trademarks, written from what is known of the chips, no code from an emulator and no sounds from games. A suggested order:
+  1. **Game Boy**: two pulses, the first with a sweep; a wave of 32 steps to choose or draw; noise, hissing or metallic; each of them left, right or both.
+  2. **What cartridges added to the NES**, as a page of the 8-Bit Console, off in the sounds there are: the **VRC6** (two pulses with eight widths, and a saw), which it doesn't have
+     today. Then the Disk System's wave with its FM, and the waves of Namco's 163. The VRC7 is FM, and belongs with the AdLib below.
+  3. **Atari ST** (YM2149): three squares and noise, with the buzzing basses made by its envelope, and the timer tricks of its music programs. Nearly the same chip (AY-3-8910) is in
+     the ZX Spectrum 128, the Amstrad CPC and the MSX, so one instrument does for all of them.
+  4. **Atari 2600** (TIA): two rough voices with only 32 pitches each, famously out of tune. It needs a choice between its own pitches and true ones. The **Atari 8-bit computers**'
+     POKEY, with four voices and related rough tones, could be a second model in it.
+  5. **Small waves**: the PC Engine's six voices, Konami's SCC on the MSX, and the early Namco arcade games. All play short drawn waves, so one instrument with a choice of chip.
+  6. **AdLib and Sound Blaster** (OPL2 and OPL3): FM of two or four operators, with waves other than sines; the VRC7's and the MSX's FM are close relatives.
+  - The Super Nintendo and the Amiga play samples, and are better served by the tracker sampler below.
+- **A SoundFont player**, in *Samplers*: opens the player's own `.sf2` files, and `.sf3` if it can be done, with a list of the instruments in each. There is nothing for them today. To
+  settle: our own reader or a library whose licence fits; large files, which should be streamed or loaded only as far as they are used; and whether a song keeps a copy of the file
+  or only where it is. A General MIDI set to download, if one is found whose licence is clear. `.sfz` could follow.
+- **A tracker sampler**, in *Samplers*: drop in one recording and play it over the whole keyboard, faster for higher notes, as the old trackers did. Realism isn't the goal. The
+  *Sample Player* doesn't do this: it has one recording for each key. It should take a moment: drop a file, its pitch is found (and can be corrected), play.
+  - Start, end and loop shown on the wave and dragged there, the loop forwards or back and forth; a volume envelope, vibrato, glide, and the chips' ornaments.
+  - The sound of the time: 8 bits, low sample rates, with or without smoothing between samples; characters after the Amiga and the Super Nintendo, the latter with its echo.
+  - Could follow: several recordings over the keyboard, a loop cut into slices over the keys, and the instruments out of `.mod`, `.xm` and `.it` files.
+
 ### After 1.0
 Good to have, from the list made for 1.0 (2026-12-27):
 - The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38. An AppImage or Flatpak built on an older system would do for both.
