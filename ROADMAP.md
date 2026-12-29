@@ -24,6 +24,18 @@ Asked 2026-12-29:
   that far if something keeps the sound awake, such as a held pedal. Tried on the 3-Osc Analog's Fat Bass: still silent, at 5.5 times the work. The others weren't tried.
   Stop the count once it is past what it is compared with, and test it with a count that starts near the end. It was found while looking for a clicking after some 8 hours idle
   (Fat Bass, Windows, WASAPI), which it doesn't explain: that cause isn't known.
+- **The Modelled Piano sounds like a harp from about C5 to C6**: the user hears a pluck where the hammer should be. Compared on 2026-12-29 with the Salamander's Yamaha C5 and
+  VCSL's Steinway B, keys 72 to 84; nothing is changed yet:
+  - The real ones swell for 10 to 20 ms and are still within 3 dB of their loudest after 50 ms. The model is loudest almost at once, and has lost about 4 dB after 20 ms and
+    6 dB after 50. That is how a plucked string behaves, and the likely cause. Keys 60 to 69 do it too, a little less; from 87 up it is much closer.
+  - It starts with a push below the note's own pitch, 4 dB under the whole where the real ones have it 16 dB under, and gone after some 20 ms. In the real ones that part is a
+    thump that takes 50 to 100 ms to die.
+  - Neither comes from the wood or the noises: with *Soundboard* and *Hammer* at 0 the start is the same, and turned right up they change next to nothing here. *Hardness* and
+    *Unison* hardly change it either. How loud the partials are beside each other is right, within about 2 dB.
+  - To look at first: what the strings give while the hammer still touches them (`PianoModule::processBlock`), which the measured table doesn't correct, as it was made from how
+    the partials ring; then a slower start through the soundboard, and a thump that can be heard here (`blow` is nearly nothing below key 84). The recordings have a room and
+    microphones in them, so not all of the swell is the piano's. To be judged by ear. The scripts, and a clip of the real one and the model in turn, are in
+    `~/.cache/easykeys/piano-harp` on the laptop.
 
 ### After 1.0
 Good to have, from the list made for 1.0 (2026-12-27):
