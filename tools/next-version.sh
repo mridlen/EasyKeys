@@ -26,5 +26,5 @@ fi
 # The newest release that this comes after; the sample packs have tags of their own, not counted
 last="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"
 release=true
-if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':!README.md' ':!ROADMAP.md' ':!SPEC.md' ':!docs'; then release=false; fi
+if [ -n "$last" ] && git diff --quiet "$last" HEAD -- . ':!README.md' ':!ROADMAP.md' ':!CHANGELOG.md' ':!SPEC.md' ':!docs'; then release=false; fi
 printf 'version=%s\nlast=%s\npreview=%s\nrelease=%s\n' "$version" "$last" "$preview" "$release"

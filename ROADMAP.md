@@ -13,23 +13,14 @@ How work goes in:
 
 ## Next
 
-### Release 1.0
-Asked 2026-12-27. The version numbers and most of what 1.0 needs are done (PR #37). Until `EASYKEYS_STAGE` in `CMakeLists.txt` is made empty, merging
-publishes previews, `1.0.0-rc.1` and so on; the merge that empties it publishes 1.0.0.
-
-**Still needed before 1.0**
-- **Trying it by hand.** The user will, from 2026-12-29: on Windows the program and the VST3 in a DAW, on a Mac the program built with `install.sh` (a company Mac, so no DAW on
-  it). Start, sound, a keyboard, download a sample pack, a plugin, save and reopen a song, quit. Nobody has tried the VST3 in a DAW on a Mac: say so in the release notes.
-- **The muting bug** (below): found, or knowingly released with. It is the one open bug that could silence somebody on stage.
-- Then make the files in `tests/saved/1.0` once more if the format changed since, and never again after the release.
-
-**Good to have**
+### After 1.0
+Good to have, from the list made for 1.0 (2026-12-27):
 - The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38. An AppImage or Flatpak built on an older system would do for both.
 - An installer for Windows. Signing it costs money, as Apple's does: decided 2026-12-27, no paid signature for the Mac.
 - A short page for somebody new: download, first sound, connect a keyboard. The README is a reference.
 - A place to report bugs: a form on GitHub that asks for the version, the system and the song.
 - Tests for a song that can't be saved and a keyboard unplugged and plugged in again (see below), and listening through the instruments (see below).
-- Release notes for 1.0 written by hand: what EasyKeys is. Later ones can stay automatic.
+- Trying the VST3 by hand in a DAW on a Mac: nobody has, and the notes of 1.0.0 say so.
 
 ### What the code review left
 From [docs/code-review.md](docs/code-review.md), whose 23 findings are all fixed (PR #34):
@@ -99,14 +90,13 @@ of effects, on one thread and on several, did not bring it about. **Next time**:
 run `~/.cache/easykeys/mute-bug/catch.sh` on the laptop, which says whether it is lost inside EasyKeys or after it.
 A possible cause is gone since the code review: in the Linux downloads the OB could leave the processor so that other synths and effects with an LFO
 made invalid numbers. It isn't known to be this bug.
+On 2026-12-28 the user hadn't noticed it in a very long time, so it may be gone with one of the fixes since, and 1.0 doesn't wait for it.
+They will say if they catch it while it happens.
 
 ## In review
 
-- **For the next preview of 1.0** (asked 2026-12-28), which will be `1.0.0-rc.1`:
-  - A program built with `install.sh` says which preview it comes after and by how many changes, `1.0.0-rc.1+3`, where it said `1.0.0`.
-  - The version is beside *EasyKeys* in the top left corner, so that a picture of the screen shows it.
-  - Paragraphs in *Credits* are no longer broken where the lines of the file are.
-  - The preview of PR #37 was never published: on Windows its version was cut in two. Pull requests are built with a version now too, so that this shows before merging.
+- **EasyKeys 1.0.0** (asked 2026-12-28): `CHANGELOG.md`, with what 1.0 is, which the release shows on its page. Later releases show what is written there under their
+  number, if anything, above the list of pull requests. `EASYKEYS_STAGE` is empty, so the merge publishes 1.0.0, and every one after it 1.0.1, 1.0.2 and so on.
 
 ## Ideas mentioned, not scheduled
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
@@ -118,6 +108,14 @@ made invalid numbers. It isn't known to be this bug.
 
 ## Done
 
+- **The last things before 1.0** (asked 2026-12-28, PR #38):
+  - A program built with `install.sh` says which release it comes after and by how many changes, `1.0.0-rc.1+3`, where it said `1.0.0`.
+  - The version is beside *EasyKeys* in the top left corner, so that a picture of the screen shows it.
+  - Paragraphs in *Credits* are no longer broken where the lines of the file are.
+  - Pull requests are built with a version, as releases are. No preview of 1.0 was ever published: Windows cut the version in two the first time, and GitHub
+    had no Mac free the second.
+  - Tried by hand by the user on 2026-12-28, with builds slightly older than the last: the program on macOS, downloaded and built with `install.sh`, and the program
+    and the VST3 on Windows. All of it worked.
 - **Towards 1.0** (asked 2026-12-27, PR #37):
   - Releases are numbered 1.0.0, 1.0.1 and so on by themselves, and the program, the VST3, the tag and the downloads all say the same. *Settings* and *Credits* show it. Changes to
     documents alone make no release.

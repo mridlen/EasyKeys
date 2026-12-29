@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.24)
 # tools/next-version.sh), and gives it all to this as EASYKEYS_VERSION. While there is a stage, main makes previews such
 # as 1.0.0-rc.1: empty it to make the real release.
 set(EASYKEYS_SERIES 1.0)
-set(EASYKEYS_STAGE rc)
+set(EASYKEYS_STAGE)
 set(EASYKEYS_VERSION "" CACHE STRING "The release this is built for, such as 1.0.3. Empty when it isn't one")
 if(EASYKEYS_VERSION)
     set(EASYKEYS_VERSION_TEXT "${EASYKEYS_VERSION}")
