@@ -19,7 +19,7 @@ public:
         for (int i = 0; i < 2; ++i)
         {
             const auto n = juce::String (i + 1), name = "Pulse " + n + " ";
-            duty[i] = &add (Param::choice ("duty" + n, name + "width", { "12.5%", "25%", "50%", "75%" }, i == 0 ? 2 : 1));
+            duty[i] = &add (Param::choice ("duty" + n, name + "width", { "1/8", "1/4", "1/2", "3/4" }, i == 0 ? 2 : 1));
             tune[i] = &add (Param::linear ("tune" + n, name + "tune", -36.0f, 36.0f, 0.0f, "st"));
             fine[i] = &add (Param::linear ("fine" + n, name + "fine tune", -50.0f, 50.0f, 0.0f, "ct"));
             level[i] = &add (Param::percent ("level" + n, name + "level", i == 0 ? 0.8f : 0.0f));

@@ -72,6 +72,7 @@ public:
         adsr[1] = &add (Param::logarithmic ("decay", "Decay", 5.0f, 20000.0f, 2000.0f, "ms"));
         adsr[2] = &add (Param::percent ("sustain", "Sustain", 1.0f));
         adsr[3] = &add (Param::logarithmic ("release", "Release", 5.0f, 10000.0f, 150.0f, "ms"));
+        for (auto& s : shown) s.store (-1.0f);
         smoothing = &add (Param::choice ("smoothing", "Between its samples", { "Steps", "Straight lines", "Rounded off", "Clean" }, clean));
         bits = &add (Param::linear ("bits", "Bits", 3.0f, 16.0f, 16.0f, "", 0));
         lowRate = &add (Param::logarithmic ("lowRate", "Recorded at", 2000.0f, 48000.0f, 48000.0f, "Hz"));

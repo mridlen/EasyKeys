@@ -5,6 +5,7 @@
 #include "core/Silence.h"
 #include "instruments/ChipParts.h"
 #include "instruments/SoundFont.h"
+#include "ui/Graphs.h"
 
 namespace
 {
@@ -362,4 +363,39 @@ EK_TEST ("left alone for days")
     check (s > 0 && s == Silence::most, "it stops counting where it no longer matters");
     s = 0;
     check (s == 0, "and starts again");
+}
+
+EK_TEST ("drawn waves and dragged markers")
+{
+    Chain c;
+    const auto graphOf = [] (Module& m, const std::function<bool (const Graph&)>& is)
+    {
+        for (const auto& page : m.panel()) for (const auto& row : page.rows) for (const auto& s : row) if (is (s.graph)) return s.graph;
+        return Graph {};
+    };
+    const auto mouse = [] (juce::Component& on_, juce::Point<float> at, juce::Point<float> from)
+    {
+        return juce::MouseEvent (juce::Desktop::getInstance().getMainMouseSource(), at, juce::ModifierKeys::leftButtonModifier, 0.5f, 0, 0, 0, 0, &on_, &on_, juce::Time(), from, juce::Time(), 1, at != from);
+    };
+    auto& pocket = *c.instrumentWithId ("pocket");
+    GraphView wave (pocket, graphOf (pocket, [] (const Graph& g) { return g.type == Graph::Type::drawing; }), juce::Colours::green);
+    wave.setSize (332, 116); // 10 for each step, within its edge
+    const auto first = juce::Point<float> (8.0f, 10.0f), last = juce::Point<float> (324.0f, 106.0f);
+    wave.mouseDown (mouse (wave, first, first));
+    wave.mouseDrag (mouse (wave, last, first)); // in one leap, as a quick hand does
+    wave.mouseUp (mouse (wave, last, first));
+    auto falls = true;
+    for (int i = 1; i < chip::waveSteps; ++i) falls = falls && pocket.param ("step" + juce::String (i + 1)).get() <= pocket.param ("step" + juce::String (i)).get() + 0.001f;
+    check (falls && pocket.param ("step1").get() > 0.9f && pocket.param ("step32").get() < 0.1f, "a line across it draws every step");
+
+    auto& tracker = *c.instrumentWithId ("tracker");
+    c.use (tracker);
+    GraphView recording (tracker, graphOf (tracker, [] (const Graph& g) { return ! g.markers.isEmpty(); }), juce::Colours::yellow);
+    recording.setSize (412, 116);
+    const auto at = [] (float place) { return juce::Point<float> (6.0f + 400.0f * place, 50.0f); };
+    const auto drag = [&] (float from, float to) { recording.mouseDown (mouse (recording, at (from), at (from))); recording.mouseDrag (mouse (recording, at (to), at (from))); recording.mouseUp (mouse (recording, at (to), at (from))); };
+    drag (0.4f, 0.55f);
+    check (std::abs (tracker.param ("loopStart").get() - 0.55f) < 0.02f && tracker.param ("start").get() < 0.001f, "the loop's start goes where it is dragged: " + juce::String (tracker.param ("loopStart").get(), 2));
+    drag (0.0f, 0.2f);
+    check (std::abs (tracker.param ("start").get() - 0.2f) < 0.02f, "and the start of the recording");
 }
