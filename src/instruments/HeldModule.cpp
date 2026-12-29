@@ -746,7 +746,7 @@ private:
         const auto toHiss = std::sqrt (0.5f * rate) / 0.57735f * 0.70711f;
         const auto heavy = isBow ? 14.0f * (weight->get() - 0.35f) : 0.0f, puff = v.puff * tongue->get();
         const auto extraAir = noise->natural() + heavy + (how == harmonic ? 5.0f : 0.0f) + 7.0f * overblown + (isBow ? 8.0f : 0.0f) * closer * closer + breathes;
-        const auto scraping = 0.52f * juce::Decibels::gainToDecibels (v.puff, -200.0f) + 14.0f * (tongue->get() - 0.4f) + 0.5f * heavy - 5.0f * (1.0f - b) + (tongue->get() <= 0.0f ? -100.0f : 0.0f);
+        const auto scraping = 0.52f * juce::Decibels::gainToDecibels (v.puff, -200.0f) + 9.0f * (tongue->get() - 0.4f) + 0.2f * heavy - 5.0f * (1.0f - b) + (tongue->get() <= 0.0f ? -100.0f : 0.0f);
         for (int i = 0; i < numNoise; ++i)
         {
             auto db = tone.soft[i] + blown * (tone.strong[i] - tone.soft[i]) + extraAir + (isWind ? 5.0f * juce::jmin (0.8f, human->get()) * juce::jlimit (-2.5f, 2.0f, v.sways[i]) : 0.0f);

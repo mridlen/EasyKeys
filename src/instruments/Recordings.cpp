@@ -137,7 +137,7 @@ const Recipe shorts[] {
     { "Bass drum", 0.4f, [] (Sketch& s) { drum (s, 0, 0.0f); s.noise ([] (float t) { return 0.3f * std::exp (-t * 220.0f); }, [] (float) { return 2500.0f; }, 0.8f); } },
     { "Snare drum", 0.35f, [] (Sketch& s) { drum (s, 1, 0.0f); } },
     { "Drum break", 1.846f, [] (Sketch& s) // a bar at 130, to be cut up
-        { constexpr float step = 1.846f / 16.0f; for (const auto i : { 0, 2, 10, 11 }) drum (s, 0, step * (float) i); for (const auto i : { 4, 7, 9, 12, 15 }) drum (s, 1, step * (float) i); for (int i = 0; i < 16; i += 2) drum (s, 2, step * (float) i); } },
+        { constexpr float step = 1.846f / 16.0f; for (const auto i : { 0, 2, 5, 10, 11 }) drum (s, 0, step * (float) i); for (const auto i : { 4, 7, 9, 12, 15 }) drum (s, 1, step * (float) i); for (int i = 0; i < 16; ++i) drum (s, 2, step * (float) i); } },
 };
 
 std::shared_ptr<const Recording> finish (std::vector<float>& x, double sampleRate)

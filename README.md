@@ -191,15 +191,15 @@ Grouped as in the menu above the list of sounds.
     converter, a tremolo on the sound or on any one operator, and square waves and noise from its little helper. Fifty-one sounds
 
   - **Pocket Console**: two pulses, the first with a sweep, a wave of 32 steps to choose or to draw with the mouse, and noise,
-    hissing or metallic. Each is heard on the left, on the right or in the middle, through its little speaker if you like. COUNT_pocket sounds
+    hissing or metallic. Each is heard on the left, on the right or in the middle, through its little speaker if you like. Fifty sounds
   - **16-Bit Computer**: three squares and noise, the buzzing basses that its music programs got out of the volume, and a timer
-    that cuts a square into something fatter. COUNT_computer16 sounds
+    that cuts a square into something fatter. Fifty sounds
   - **Early Console**: two of the oldest chips, a console's and a computer's, with ten rough tones made of ones and zeros. In
-    tune, or with the few pitches that they really had. COUNT_early sounds
+    tune, or with the few pitches that they really had. Fifty-one sounds
   - **Small Waves**: two short waves at a time, one of which can bend the other, as a console, a cartridge or an arcade
-    game played them. Twenty to choose from, or your own, drawn. COUNT_smallwaves sounds
+    game played them. Twenty to choose from, or your own, drawn. Fifty sounds
   - **Sound Card**: FM of two or four operators with eight waves, from the years when a computer game asked which sound card you
-    had. COUNT_soundcard sounds
+    had. Fifty sounds
 
   They can play chords or one note, and most can share one chip's channels among the keys
 

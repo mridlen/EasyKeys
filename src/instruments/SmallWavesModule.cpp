@@ -24,7 +24,7 @@ public:
             level[i] = &add (Param::percent ("level" + n, name + "level", i == 0 ? 0.8f : 0.0f));
         }
         bends = &add (Param::percent ("bends", "Wave 2 bends wave 1", 0.0f));
-        bendFade = &add (Param::logarithmic ("bendFade", "Bending fades in", 10.0f, 5000.0f, 5000.0f, "ms"));
+        bendFade = &add (Param::logarithmic ("bendFade", "Bending dies away in", 10.0f, 5000.0f, 5000.0f, "ms"));
         juce::StringArray starts { "Itself" }; starts.addArray (waveNames());
         startWave = &add (Param::choice ("startWave", "Wave 1 starts as", starts, 0));
         startTime = &add (Param::logarithmic ("startTime", "For the first", 8.0f, 2000.0f, 60.0f, "ms"));

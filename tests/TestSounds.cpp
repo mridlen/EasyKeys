@@ -179,7 +179,7 @@ EK_TEST ("choosing an instrument")
         for (auto* name : { PatchLibrary::computerChipName, PatchLibrary::console8Name, PatchLibrary::console16Name })
             check (library.groupOf (name) == "Synths: chiptune", juce::String (name) + " is with the chips");
         for (const auto& e : library.entries()) // so that a new one isn't left out of the groups
-            if (! e.isUser() && ! e.isKeysplit && e.sampled < 0 && e.player < 0 && e.plugin.isEmpty() && e.instrument != PatchLibrary::playerName)
+            if (! e.isUser() && ! e.isKeysplit && e.sampled < 0 && e.player < 0 && e.plugin.isEmpty() && e.instrument != PatchLibrary::playerName && e.instrument != "Tracker Sampler" && e.instrument != "SoundFont Player")
                 check (library.groupOf (e.instrument) != "Samplers", e.instrument + " has a group that suits it");
         int last = 0; bool inOrder = true;
         juce::String before;

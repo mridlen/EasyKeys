@@ -606,7 +606,8 @@ EK_TEST ("inside a DAW")
     view->windowScale = [&] { return size; };
     view->setWindowScale = [&] (float to) { size = to; };
     int sizes = 0; juce::String ticked, names;
-    for (juce::PopupMenu::MenuItemIterator i (view->windowSizes()); i.next();)
+    const auto menu = view->windowSizes();
+    for (juce::PopupMenu::MenuItemIterator i (menu); i.next();)
         if (const auto& item = i.getItem(); item.action)
         {
             ++sizes; names << item.text << " ";

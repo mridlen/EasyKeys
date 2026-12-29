@@ -16,7 +16,9 @@ double cents (double a, double b) { return 1200.0 * std::log2 (a / b); }
 /** One key, with nothing on it that isn't asked for. */
 std::vector<float> tone (Ready& q, Module::Settings s, int key = 60, double total = 0.8)
 {
-    Module::Settings all { { "sustain", 1 }, { "attack", 1 }, { "vibrato", 0 }, { "ornament", 0 }, { "drop", 0 }, { "touch", 0 } };
+    Module::Settings all;
+    for (const auto& x : Module::Settings { { "sustain", 1 }, { "attack", 1 }, { "vibrato", 0 }, { "ornament", 0 }, { "touch", 0 } })
+        if (std::any_of (q.m.params().begin(), q.m.params().end(), [&] (const Param* p) { return p->spec.id == x.first; })) all.push_back (x);
     for (const auto& x : s)
     {
         const auto i = std::find_if (all.begin(), all.end(), [&] (const auto& y) { return juce::String (y.first) == x.first; });
@@ -89,7 +91,7 @@ EK_TEST ("early console")
     for (int model : { 0, 1 }) inTuneAt (q, { { "model", (float) model }, { "level1", 0.8f }, { "tone1", pure } }, "chip " + juce::String (model) + " as an instrument");
     // Its own pitches are few: two keys next to each other, high up, can be the same one, and hardly any is right
     double worst = 0;
-    for (int key : { 60, 65, 71, 76, 80, 83 })
+    for (int key : { 71, 83, 94, 99, 101, 103 })
     {
         const auto x = tone (q, { { "level1", 0.8f }, { "tone1", pure }, { "ownPitches", 1 } }, key);
         double best = 0, at = 0; for (double c = -500; c <= 500; c += 5) if (const auto p = partOf (x, hz (key) * std::exp2 (c / 1200), 0.2, 48000, 8192); p > best) { best = p; at = c; }
@@ -108,7 +110,7 @@ EK_TEST ("small waves")
         const auto x = tone (q, { { "model", (float) model }, { "wave1", 0 }, { "level1", 0.8f } });
         check (part (x, 60, 3) < 0.07 * part (x, 60, 1), "its sine is nearly one");
     }
-    const auto plain = tone (q, { { "wave1", 0 }, { "wave2", 0 }, { "level1", 0.8f } }), bent = tone (q, { { "wave1", 0 }, { "wave2", 0 }, { "level1", 0.8f }, { "bends", 0.8f } });
+    const auto plain = tone (q, { { "wave1", 0 }, { "wave2", 0 }, { "level1", 0.8f } }), bent = tone (q, { { "wave1", 0 }, { "wave2", 0 }, { "level1", 0.8f }, { "fine2", 0 }, { "bends", 0.6f } });
     double was = 0, is = 0; for (int n = 2; n < 9; ++n) { was += part (plain, 60, n); is += part (bent, 60, n); }
     check (is > 3.0 * was, "one wave bends the other, which makes it brighter");
     check (isNoisy (tone (q, { { "level1", 0 }, { "noise", 0.9f }, { "noiseDecay", 3000 } })), "its noise");
@@ -189,22 +191,22 @@ EK_TEST ("tracker sampler")
     q.m.apply ({ { "source", 0 } });
     check (q.m.remedy() == Module::Remedy::chooseRecording && q.m.status().isNotEmpty(), "without one it says what to do");
     dynamic_cast<TakesRecording&> (q.m).setOwn (name);
-    const auto note = q.m.param ("root")->natural() + 0.01f * q.m.param ("rootFine")->natural();
+    const auto note = q.m.param ("root").natural() + 0.01f * q.m.param ("rootFine").natural();
     check (std::abs (note - (69.0 + 12.0 * std::log2 (was / 440.0))) < 0.05, "it finds the note of it: " + juce::String (note, 2));
     // On every key it is in tune, longer than the recording is, with its loop going round
     for (int loop : { 1, 2 })
         for (int key : { 52, 69, 81 })
         {
-            q.m.param ("loop")->set ((float) loop / 2.0f);
+            q.m.param ("loop").set ((float) loop / 2.0f);
             const auto x = play (q.c, { { 0.0, on (key) } }, 4.0)[0];
             const auto found = finePitchOf (x, hz (key), 48000, 2.8);
             check (rmsOf (x, 3.0, 3.9) > 0.3 * rmsOf (x, 0.1, 0.4) && std::abs (cents (found, hz (key))) < 12.0, "looped, it plays on and in tune at " + juce::String (key) + ": " + juce::String (cents (found, hz (key)), 1));
         }
-    q.m.param ("loop")->set (0.0f);
+    q.m.param ("loop").set (0.0f);
     auto x = play (q.c, { { 0.0, on (69) } }, 2.0)[0];
     check (rmsOf (x, 1.3, 1.9) < 0.001 && rmsOf (x, 0.1, 0.8) > 0.02, "once only, it ends where the recording does");
     // A slice of it is as long as it is, at its own pitch on every key
-    q.m.param ("slices")->set (0.5f);
+    q.m.param ("slices").set (0.5f);
     x = play (q.c, { { 0.0, on (62) } }, 0.6)[0];
     check (rmsOf (x, 0.02, 0.1) > 0.02 && rmsOf (x, 0.25, 0.55) < 0.002, "one of eight slices is an eighth of it");
     const auto xml = q.m.saveState();
@@ -212,11 +214,11 @@ EK_TEST ("tracker sampler")
     again.loadState (*xml);
     check (dynamic_cast<TakesRecording&> (again).own() == name && saved::neededFor (*xml) == 2, "a song remembers it");
     // Rough: with few bits it hisses, and stepping between its samples it is brighter
-    q.m.param ("slices")->set (0.0f);
-    q.m.param ("loop")->set (0.5f);
+    q.m.param ("slices").set (0.0f);
+    q.m.param ("loop").set (0.5f);
     const auto rest = [&] { const auto y = play (q.c, { { 0.0, on (69) } }, 0.8)[0]; const auto all = rmsOf (y, 0.2, 0.55); const auto a = partOf (y, 440, 0.2, 48000, 16384), bb = partOf (y, 880, 0.2, 48000, 16384); return std::sqrt (juce::jmax (0.0, all * all - 0.5 * (a * a + bb * bb))) / all; };
     const auto clean = rest();
-    q.m.param ("bits")->set (0.0f);
+    q.m.param ("bits").set (0.0f);
     const auto rough = rest();
     check (rough > 2.0 * clean + 0.02, "three bits are rough: " + juce::String (clean, 3) + ", " + juce::String (rough, 3));
 }
