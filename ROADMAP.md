@@ -36,6 +36,19 @@ Asked 2026-12-29:
     the partials ring; then a slower start through the soundboard, and a thump that can be heard here (`blow` is nearly nothing below key 84). The recordings have a room and
     microphones in them, so not all of the swell is the piano's. To be judged by ear. The scripts, and a clip of the real one and the model in turn, are in
     `~/.cache/easykeys/piano-harp` on the laptop.
+- **The Modelled Strings still sound synthetic**, the user says. Compared on 2026-12-29 with VSCO 2's violin, double bass, and violin, viola and cello sections: 133 held notes,
+  soft and loud, against *Solo Violin*, *Bowed Bass*, *Violins*, *Violas* and *Cellos* at the same keys. Nothing is changed yet. What differs, the likeliest causes first:
+  - **Solo notes are too steady.** Over a second or so each partial of the real violin and bass drifts by 2 to 3 dB, in the model by about 1. The pitch, vibrato aside, wanders by
+    2 to 3 cents against 1, with 1.5 of quick unsteadiness against 0.2 to 0.4.
+  - **Vibrato is too wide and too regular**: 25 cents to each side on the violin where the recordings have 9, and 11 on the bass, which was recorded without. The partials also
+    swell more in step with each other (0.50 against 0.35, where 1 is all together).
+  - **Soft notes start too fast.** From a tenth to nine tenths of their level takes the real violin, violins and violas about 1.1 to 1.4 s, and the model 0.11 to 0.17 s. Some of that
+    is how the player chose to begin. Loud ones are right for the violin (0.1 s), but the violins take 0.44 s against 0.11. The solo violin also starts too bright.
+  - **Neighbouring partials are too even**, most of all in the sections: they differ by 4 to 8 dB in the recordings and by 3 to 4 in the model, soft notes the most.
+  - **A solo player is exactly mono**; the recordings have the room in them, left and right. The violins are too narrow as well. A little room of its own may do much here.
+  - The sections have 3 to 7 dB too much hiss above 4 kHz. The overall balance of low and high is otherwise within about 2 dB for the violin and the sections; the bass is too bright.
+  - Not measured: slurs, the end of a note, short bows and plucking. To be judged by ear. `tools/held/life.py` measures some of this already. The scripts, and a clip of the real
+    ones and the model in turn, are in `~/.cache/easykeys/strings-synthetic` on the laptop.
 
 ### After 1.0
 Good to have, from the list made for 1.0 (2026-12-27):
