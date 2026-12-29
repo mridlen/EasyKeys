@@ -1,0 +1,70 @@
+# Change log
+
+What each release of EasyKeys brings, newest first. The [releases page](https://github.com/mridlen/EasyKeys/releases) also lists the pull requests in each one.
+
+<!-- A release whose number has a heading here shows what is under it on its page. Keep every paragraph and point on one line: GitHub breaks the lines there where they are broken here. -->
+
+## 1.0.0
+
+The first full release of EasyKeys: a keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage. Split and layer sounds over your keyboards, add effects, arrange it all in songs and set lists, and play. It is free software, and runs as a program or as a VST3 instrument in a DAW.
+
+The [manual](https://github.com/mridlen/EasyKeys#readme) has the details of everything here.
+
+### Instruments and sounds
+
+- **43 instruments of its own**, with more than 3,200 ready-made sounds:
+  - **Analog-style synths**: 3-Osc Analog, Bass Line, Duophonic Synth, Mono Synth, Patch Synth, Pin Synth, Binaural Poly, Grand Poly, Hybrid Poly, OB Analog, String Machine and Vintage Poly
+  - **Virtual analog synths**: Atomic Galaxy, Block Synth, Hyper Synth, Morph Lead and Supersaw
+  - **Digital synths**: FM Digital, FM Matrix, Granular Synth, Phase Distortion, Spectral Synth and Wavetable Synth
+  - **Chiptune synths**: 8-Bit Computer, 8-Bit Console and 16-Bit Console
+  - **Voices**: the Talking Synth, which says or sings what you type, and a Vocoder
+  - **Pianos, organs and keys**: Modelled Piano, Modelled Electric Piano, Electric Clav, Tonewheel Organ and Pipe Organ
+  - **Modelled instruments**, worked out as you play instead of recorded: Guitar, Bass, Brass, Woodwinds, Strings and Mallets
+  - **Drum machines**: Analog Drums and Punch Drums, each with sixteen kits that bring a beat
+  - **Samplers**: recordings of a grand piano, an electric piano, strings and bells (a free download from inside the program), and a Sample Player for recordings of your own
+- **Your plugins too**: VST3, LV2 and CLAP instruments and effects. Each runs in a program of its own, so when one crashes, EasyKeys plays on.
+- **Preset import** from Nord Lead 2, 2X, 3 and 4, Access Virus A, B, C and TI, Alesis Ion and Micron, Minimoog Voyager, Prophet-5 and Prophet-10 Rev4, Yamaha DX7, Casio CZ, FM8, Synth1 and OB-Xf. DX7 and OB-Xf sounds play on the engine they were made for; the others are translated, so they come close rather than match.
+- **Surprise** makes a new sound out of the one you have, a little different or very different. **Presets** saves the settings of any instrument, effect or plugin.
+
+### Effects
+
+- **24 effects**, up to ten on each sound in any order: reverbs, delays, modulation, distortion, compressor, EQ, tape, looper, amplifier and more. The whole song can have effects of its own as well.
+- **For guitar and bass**: a pedalboard with 45 pedals, twelve ready-made boards, eight scenes, a tuner, a view to read while standing, and nine amplifiers and cabinets. It also loads Neural Amp Modeler captures and cabinet recordings of your own.
+
+### Playing
+
+- **Keysplits** of up to 64 sounds, split or layered, over several keyboards. One sound can be in more than one place.
+- **MIDI learn** connects nearly any control to your keyboard's knobs, sliders, buttons and pedals, differently in each layout if you like.
+- **An arpeggiator** on every sound, with patterns you can draw.
+- **A sequencer** on every sound, all in step with each other: four patterns each, recording, and thirty ready-made patterns.
+- **Tempo**: tap it, type it, or follow a MIDI clock or the DAW.
+
+### Songs and shows
+
+- **Songs** with up to 16 layouts. Held notes keep their sound when you change from one to another.
+- **Set lists** that step through a whole gig with one pedal, with the next song made ready while you play.
+- **Backing tracks**, up to four audio inputs, a mixer, and notes for lyrics and chords in large type.
+- **Recording** to 24-bit FLAC, and it can keep the last few minutes for when something good has already happened.
+- **Export** a song or a whole set list to one file, for another computer or for safe keeping.
+
+### Getting it
+
+| System | Needs |
+|---|---|
+| Windows | Windows 10 or later, 64 bits |
+| macOS | macOS 11 or later, Apple or Intel processor |
+| Linux | 64 bits (x86), glibc 2.38 or later, such as Ubuntu 24.04 or Debian 13 |
+
+The files with `VST3` in their name are for DAWs; the others are the program. On Linux and macOS you can also build it yourself with `install.sh`.
+
+### Good to know
+
+- EasyKeys isn't signed with paid certificates, so Windows and macOS ask about it the first time. [How to open it](https://github.com/mridlen/EasyKeys#install).
+- The VST3 hasn't been tried by hand in a DAW on a Mac yet. If you try it, please [say how it went](https://github.com/mridlen/EasyKeys/issues).
+- The Talking Synth speaks English only.
+
+### If you used the 0.1.0 builds
+
+- Releases are now numbered 1.0.1, 1.0.2 and so on, and the version is beside *EasyKeys* at the top left.
+- Your songs and sounds open as before. From now on, a file saved by a newer EasyKeys that an older one can't fully read is refused with a reason and left as it is, instead of losing what the older one doesn't know.
+- The Mac programs are for Intel processors as well as Apple's.

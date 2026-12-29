@@ -140,8 +140,10 @@ jobs:
           for f in EasyKeys-*; do mv "$f" "EasyKeys-$VERSION-${f#EasyKeys-}"; done
           ls -l
           if [ "$PREVIEW" = true ]; then kind="--prerelease --latest=false"; else kind=--latest; fi
+          # What CHANGELOG.md says about it, if anything, goes above the list of pull requests
+          awk -v h="## $VERSION" '$0 == h { on = 1; next } /^## / { on = 0 } on' ../CHANGELOG.md > ../notes.md
           gh release create "v$VERSION" EasyKeys-* \
             --target "${{ github.sha }}" \
             --title "EasyKeys $VERSION" \
-            --generate-notes ${LAST:+--notes-start-tag "$LAST"} \
+            --notes-file ../notes.md --generate-notes ${LAST:+--notes-start-tag "$LAST"} \
             $kind

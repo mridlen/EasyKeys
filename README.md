@@ -1,9 +1,9 @@
 # EasyKeys
 
 A keyboard performance instrument for Linux, Windows and macOS, in the spirit of MainStage.
-`SPEC.md` holds the full vision. This file covers what exists now, and `ROADMAP.md` what is planned.
+`SPEC.md` holds the full vision. This file covers what exists now, `CHANGELOG.md` what each release brought, and `ROADMAP.md` what is planned.
 
-EasyKeys has forty instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
+EasyKeys has more than forty instruments of its own and plays the plugins you have. Split or layer up to 64 sounds over your
 keyboards, put up to ten effects on each, arrange them in songs with layouts and set lists, and connect every knob to
 your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 
@@ -456,7 +456,7 @@ third stay in step.
   which synth they were made for, and the sounds play on the instrument here that is closest to it:
   Clavia Nord Lead 2, 2X, 3 and 4 or Synth1 (Morph Lead), Access Virus A, B, C and TI (Hyper Synth), Alesis Ion and Micron
   (Atomic Galaxy), Minimoog Voyager (3-Osc Analog), Sequential Prophet-5 and Prophet-10 Rev4 (Vintage Poly), Native Instruments FM8 (FM Matrix), Yamaha DX7
-  (FM Digital) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.nl4s`, `.nl4sbundle`, `.nl4p`,
+  (FM Digital), Casio CZ (Phase Distortion) and OB-Xf (OB Analog). It takes `.syx`, MIDI files, `.sy1`, `.nfm8`, `.nl4s`, `.nl4sbundle`, `.nl4p`,
   `.nl4pbundle`, `.fxp`
   and zips of them, each where that synth uses it. The FM Digital and the OB Analog play theirs with the engine
   they were made for; for the others it is a translation, so that a sound is close, rather than the same, and a part the
@@ -660,8 +660,8 @@ memory doesn't take the others with it. `ctest` has every section as a test, and
 
 Every push is built and tested on Linux, macOS and Windows by GitHub Actions. When all three pass on `main`, the programs are published as a
 [release](https://github.com/mridlen/EasyKeys/releases/latest) with what changed since the one before, unless only documents did. Each release is numbered one
-higher than the last, `1.0.1`, `1.0.2` and so on, by itself (`tools/next-version.sh`). The first two numbers are `EASYKEYS_SERIES` in `CMakeLists.txt`. While
-`EASYKEYS_STAGE` there is `rc`, they are previews such as `1.0.0-rc.1`; make it empty for the real one.
+higher than the last, `1.0.1`, `1.0.2` and so on, by itself (`tools/next-version.sh`). The first two numbers are `EASYKEYS_SERIES` in `CMakeLists.txt`. `EASYKEYS_STAGE`
+there is empty; while it is `rc`, they are previews such as `1.1.0-rc.1`. A release whose number has a heading in `CHANGELOG.md` shows what is under it on its page.
 
 Songs from every release must open in all later ones: `tests/saved` has files from them. When something is added that an older EasyKeys would lose, raise the
 number in `src/core/SavedFormat.h`, as it says there.
