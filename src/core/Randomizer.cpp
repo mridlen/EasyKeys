@@ -36,7 +36,8 @@ bool leftAlone (const juce::String& synth, const juce::String& id)
     // Frequency modulation: what each operator is tuned to makes the note; only the depths and shapes change
     if ((synth == "fm" || synth == "fmmatrix") && matches (id, "coarse|fine|detune")) return true;
     // The sound chips' ornaments are notes, and so are their operators' and oscillators' tunings
-    if ((synth == "computer8" || synth == "console8" || synth == "console16") && matches (id, "^ornament|^ratio|^fine|detune|^place$|^startTime$")) return true;
+    if (juce::StringArray { "computer8", "console8", "console16", "pocket", "early", "computer16", "smallwaves", "soundcard" }.contains (synth)
+        && matches (id, "^ornament|^ratio|fine\\d?$|detune|^place$|^startTime$|^sweep|^step\\d|bend|^twice$|^timer$|^cut$")) return true;
     // The board from the two-eared synth's sources to its places can take any of it anywhere
     if (synth == "binaural" && matches (id, "^m\\d\\d$|^range|^binaural$|^lforange$|^cross$|^wait|^top|^lfomode$|^lfolevel$")) return true;
     // The pin board: nothing that turns the level or the envelope's start down from the board

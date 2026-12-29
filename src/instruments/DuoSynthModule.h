@@ -73,7 +73,8 @@ private:
     bool fresh = true;
     static constexpr int taps = HalfBand::taps; // halves the rate again
     HalfBand::History history {};
-    int at = 0, quiet = 0;
+    int at = 0;
+    Silence quiet;
 };
 
 /** A sound for it, in the units on the panel. Percentages go from 0 to 1 and choices count from 0. The rest keep

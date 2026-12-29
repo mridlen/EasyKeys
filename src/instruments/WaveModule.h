@@ -110,7 +110,8 @@ private:
     std::array<float, mostCopies> ratios {}, lefts {}, rights {};
     static constexpr int taps = HalfBand::taps; // halves the rate again
     std::array<HalfBand::History, 2> history {};
-    int at = 0, quiet = 0;
+    int at = 0;
+    Silence quiet;
     std::array<float, 2> dc {};
     juce::SmoothedValue<float> loud;
 };

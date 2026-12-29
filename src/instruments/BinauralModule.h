@@ -142,7 +142,8 @@ private:
     bool fresh = true;
     static constexpr int taps = HalfBand::taps; // halves the rate again
     std::array<HalfBand::History, 2> history {};
-    int at = 0, quiet = 0;
+    int at = 0;
+    Silence quiet;
     std::array<float, 2> dc {};
     static constexpr int chorusSize = 8192;
     std::array<std::vector<float>, 2> chorusLine;

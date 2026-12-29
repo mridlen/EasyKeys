@@ -33,6 +33,8 @@ private:
     void paintEnvelope (juce::Graphics&);
     void paintDrawbars (juce::Graphics&);
     void paintMatrix (juce::Graphics&);
+    void paintDrawing (juce::Graphics&);
+    void draw (juce::Point<float> to);
     int barAt (float x) const;
     juce::Rectangle<float> cellArea (int cell) const;
     int cellAt (juce::Point<float>) const; // -1 for none
@@ -47,6 +49,7 @@ private:
     ParamWatcher watcher;
     int handle = -1;
     float startX = 0, startY = 0;
+    juce::Point<float> drawnFrom;
 };
 
 } // namespace ek

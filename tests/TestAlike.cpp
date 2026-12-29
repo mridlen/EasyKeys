@@ -62,7 +62,7 @@ void soundsIn (PatchLibrary& library, const juce::String& group)
     check (! synths.empty(), "there are synths among the " + group);
     for (const auto& [synth, sounds] : synths)
     {
-        const auto simple = juce::StringArray { "Bass Line", "Mono Synth", "8-Bit Computer", "8-Bit Console", "16-Bit Console" }.contains (synth);
+        const auto simple = juce::StringArray { "Bass Line", "Mono Synth", "8-Bit Computer", "8-Bit Console", "16-Bit Console", "Pocket Console", "Early Console", "16-Bit Computer", "Small Waves", "Sound Card" }.contains (synth);
         const auto wanted = synth == "String Machine" ? 30 : simple ? 50 : 100;
         check ((int) sounds.size() >= wanted, synth + " has " + juce::String ((int) sounds.size()) + " sounds of " + juce::String (wanted));
         std::vector<std::tuple<float, juce::String, juce::String>> pairs;

@@ -37,7 +37,11 @@ TopBar::TopBar (AudioHost& h, Param& song, Param& recordParam) : host (h), recor
         addAndMakeVisible (c);
     }
     inputs.setVisible (false);
-    settings.setVisible (! host.isPlugin()); // in a DAW, sound and keyboards are set up there
+    if (host.isPlugin()) // sound and keyboards are set up in the DAW, but some have no way to make its window larger
+    {
+        settings.setButtonText ("Size");
+        settings.setTooltip ("How large this window is");
+    }
     inputs.setColour (juce::TextButton::buttonOnColourId, theme::danger);
     inputs.setColour (juce::TextButton::textColourOnId, theme::background);
     inputs.setTooltip ("Whether microphones and other audio inputs are heard");

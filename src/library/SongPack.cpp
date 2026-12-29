@@ -36,6 +36,7 @@ void SongPack::Uses::add (const juce::XmlElement& song)
                 if (auto* i = e.getChildByName ("Impulse")) recordings.addIfNotAlreadyThere (i->getStringAttribute ("file"));
             if (auto* r = e.getChildByName ("Recording")) recordings.addIfNotAlreadyThere (r->getStringAttribute ("file")); // the Granular Synth's
             if (auto* c = e.getChildByName ("Capture")) recordings.addIfNotAlreadyThere (c->getStringAttribute ("file")); // of an amplifier
+            if (auto* f = e.getChildByName ("SoundFont")) fonts.addIfNotAlreadyThere (f->getStringAttribute ("file")); // too big, and mostly not ours to hand on
             if (const auto bank = e.getStringAttribute ("bank"); bank.isNotEmpty()) packs.addIfNotAlreadyThere (bank);
             if (const auto plugin = e.getStringAttribute ("plugin"); plugin.isNotEmpty()) plugins.addIfNotAlreadyThere (plugin);
         }
@@ -68,6 +69,7 @@ juce::Result SongPack::write (const juce::File& to, const std::vector<std::pair<
         e->setAttribute ("entry", entry);
         trackNumbers[f.getFullPathName()] = contents.getNumChildElements() - 1;
     }
+    for (const auto& f : uses.fonts) leftOut.add ("the SoundFont " + f.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false) + ", which has to be copied by itself");
     for (const auto& r : uses.recordings)
     {
         const auto f = ownFile (r);

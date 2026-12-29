@@ -600,6 +600,21 @@ EK_TEST ("inside a DAW")
     check (other.saveState()->toString() == s.saveState()->toString(), "and opened from it");
     check (juce::approximatelyEqual (other.level.get(), 0.3f), "as it was left");
 
+    // The size of its window, which not every DAW lets the player drag
+    check (view->windowSizes().getNumItems() == 0, "no sizes to choose from where there is no window to change");
+    float size = 1.0f;
+    view->windowScale = [&] { return size; };
+    view->setWindowScale = [&] (float to) { size = to; };
+    int sizes = 0; juce::String ticked, names;
+    for (juce::PopupMenu::MenuItemIterator i (view->windowSizes()); i.next();)
+        if (const auto& item = i.getItem(); item.action)
+        {
+            ++sizes; names << item.text << " ";
+            if (item.isTicked) ticked << item.text;
+            if (item.text.startsWith ("1.5x")) item.action();
+        }
+    check (sizes == 6 && ticked.startsWith ("1x") && names.contains ("2x") && size == 1.5f, "the window can be made larger: " + names);
+
     view = nullptr;
     host.release();
     check (block (256) == 0.0f, "silent once the DAW has let it go");

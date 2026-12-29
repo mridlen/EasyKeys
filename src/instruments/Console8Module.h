@@ -1,6 +1,6 @@
 #pragma once
 
-#include "ChipModule.h"
+#include "ChipParts.h"
 #include "DuoSynthModule.h"
 
 namespace ek
@@ -30,6 +30,11 @@ private:
         double steps = 0.0;                  // of the triangle, in turns
         float triangle = 0.0f, hiss = 0.0f, noiseLevel = 0.0f, noiseTurn = 0.0f, noiseNow = 0.0f;
         juce::uint32 bits = 1;
+        // What cartridges added
+        std::array<DuoSynthModule::Oscillator, 2> more;
+        std::array<float, 5> moreVolume {}; // those two, the saw, the disk's wave and the short wave
+        std::array<double, 3> moreAt {};
+        float bend = 0.0f, bendTurn = 0.0f;
     };
 
     void quieten (int) override;
@@ -40,6 +45,7 @@ private:
 
     Param *duty[2], *tune[2], *fine[2], *level[2], *startDuty, *startTime, *adsr[4], *stepped, *echo;
     Param *triLevel, *triTune, *triLength, *noiseLevel, *noisePitch, *noiseShort, *noiseFollow, *noiseDecay, *chipTuning;
+    Param *moreWidth[2], *moreTune[5], *moreFine[5], *moreLevel[5], *diskWave, *diskBend, *diskBendRate, *diskBendFollow, *shortWave, *shortLength;
 
     std::array<Sound, mostVoices> sounds;
     struct
@@ -47,6 +53,10 @@ private:
         float duty[2], tune[2], level[2], startDuty, startTime, tri, triTune, triTime, noise, noiseHz, noiseFade;
         bool stepped, isShort, follows, chipTuned;
         int echo;
+        bool anyMore, bendFollows;
+        float moreWidth[2], moreTune[5], moreLevel[5], bend, bendStep;
+        chip::Wave disk, small;
+        int shortSteps;
     } now {};
 };
 

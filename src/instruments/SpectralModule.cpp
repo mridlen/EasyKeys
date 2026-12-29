@@ -436,7 +436,8 @@ private:
     std::array<Slow, 2> slow;
     std::array<tools::Line, 2> delays;
     float ripple = 0, endTurn = 0, lengthNow = -1, tame[2] {};
-    int tick = 0, quiet = 0, endWas = 0;
+    int tick = 0, endWas = 0;
+    Silence quiet;
     juce::int64 newest = 0;
     std::array<std::atomic<float>, most> shown;
 };

@@ -54,11 +54,11 @@ GraphView::GraphView (Module& m, Graph g, juce::Colour c)
                 axes.push_back (std::make_unique<Axis> (*p));
                 addAndMakeVisible (*axes.back());
             }
-    const auto draggable = graph.type == Graph::Type::envelope || graph.type == Graph::Type::drawbars || graph.type == Graph::Type::matrix
-                        || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
+    const auto draggable = graph.type == Graph::Type::envelope || graph.type == Graph::Type::drawbars || graph.type == Graph::Type::matrix || graph.type == Graph::Type::drawing
+                        || ! graph.markers.isEmpty() || graph.dragX.isNotEmpty() || graph.dragY.isNotEmpty();
     if (graph.live) startTimerHz (30);
     setInterceptsMouseClicks (draggable, false);
-    if (draggable && graph.type != Graph::Type::envelope && graph.type != Graph::Type::drawbars && graph.type != Graph::Type::matrix)
+    if (draggable && graph.type != Graph::Type::envelope && graph.type != Graph::Type::drawbars && graph.type != Graph::Type::matrix && graph.type != Graph::Type::drawing)
         setMouseCursor (juce::MouseCursor::UpDownLeftRightResizeCursor);
 }
 
@@ -70,6 +70,7 @@ void GraphView::paint (juce::Graphics& g)
     else if (graph.type == Graph::Type::picture)  graph.picture (g, plot());
     else if (graph.type == Graph::Type::drawbars) paintDrawbars (g);
     else if (graph.type == Graph::Type::matrix)   paintMatrix (g);
+    else if (graph.type == Graph::Type::drawing)  paintDrawing (g);
     else                                          paintEnvelope (g);
 }
 
@@ -177,6 +178,38 @@ void GraphView::paintDrawbars (juce::Graphics& g)
     }
 }
 
+void GraphView::paintDrawing (juce::Graphics& g)
+{
+    const auto r = plot();
+    const auto w = r.getWidth() / (float) graph.bars.size(), middle = r.getCentreY();
+    g.setColour (theme::line);
+    g.drawHorizontalLine ((int) middle, r.getX(), r.getRight());
+    for (int i = 0; i < graph.bars.size(); ++i)
+    {
+        const auto y = r.getBottom() - module.param (graph.bars[i]).get() * r.getHeight();
+        g.setColour (accent.withAlpha (i == handle ? 0.55f : 0.3f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (r.getX() + w * (float) i, juce::jmin (y, middle), r.getX() + w * (float) (i + 1) - 1.0f, juce::jmax (y, middle)));
+        g.setColour (accent);
+        g.fillRect (r.getX() + w * (float) i, y - 1.5f, w - 1.0f, 3.0f);
+    }
+}
+
+/** Every bar between here and where it was before is set, so that a quick stroke leaves no gaps. */
+void GraphView::draw (juce::Point<float> to)
+{
+    const auto r = plot();
+    const auto heightOf = [&r] (float y) { return juce::jlimit (0.0f, 1.0f, (r.getBottom() - y) / r.getHeight()); };
+    const auto a = barAt (drawnFrom.x), b = barAt (to.x);
+    for (int i = juce::jmin (a, b); i <= juce::jmax (a, b); ++i)
+    {
+        const auto along = a == b ? 1.0f : (float) (i - a) / (float) (b - a);
+        module.param (graph.bars[i]).set (heightOf (drawnFrom.y + (to.y - drawnFrom.y) * along));
+    }
+    drawnFrom = to;
+    handle = b;
+    repaint();
+}
+
 juce::Rectangle<float> GraphView::cellArea (int cell) const
 {
     auto r = plot();
@@ -259,9 +292,20 @@ void GraphView::mouseMove (const juce::MouseEvent& e)
         if (const auto c = cellAt (e.position); c != handle) { handle = c; repaint(); }
         return;
     }
-    if (graph.type == Graph::Type::drawbars)
+    if (graph.type == Graph::Type::drawbars || graph.type == Graph::Type::drawing)
     {
         if (const auto b = barAt (e.position.x); b != handle) { handle = b; repaint(); }
+        return;
+    }
+    if (! graph.markers.isEmpty())
+    {
+        const auto r = plot();
+        const auto away = [&] (int i) { return std::abs (r.getX() + module.param (graph.markers[i]).get() * r.getWidth() - e.position.x); };
+        int nearest = 0;
+        // Of two that are in the same place, the one that can go to where the mouse is
+        for (int i = 1; i < graph.markers.size(); ++i)
+            if (away (i) < away (nearest) || (juce::approximatelyEqual (away (i), away (nearest)) && e.position.x > r.getX() + module.param (graph.markers[i]).get() * r.getWidth())) nearest = i;
+        if (nearest != handle) { handle = nearest; repaint(); }
         return;
     }
     if (graph.type != Graph::Type::envelope) return;
@@ -275,7 +319,9 @@ void GraphView::mouseMove (const juce::MouseEvent& e)
 std::vector<Param*> GraphView::dragged() const
 {
     if (graph.type == Graph::Type::matrix) return handle >= 0 ? lookUp (module, { graph.cells[handle] }) : std::vector<Param*> {};
+    if (graph.type == Graph::Type::drawing) return lookUp (module, graph.bars);
     if (graph.type == Graph::Type::drawbars) return lookUp (module, { graph.bars[handle] });
+    if (! graph.markers.isEmpty()) return lookUp (module, { graph.markers[juce::jmax (0, handle)] });
     if (graph.type != Graph::Type::envelope) return lookUp (module, { graph.dragX, graph.dragY });
     if (handle == 1) return { adsr (1), adsr (2) };
     return { adsr (handle == 2 ? 3 : 0) };
@@ -286,6 +332,8 @@ void GraphView::mouseDown (const juce::MouseEvent& e)
     if (e.mods.isPopupMenu() && ! axes.empty()) return; // the menu for MIDI learn
     mouseMove (e); // a touch arrives without hovering first
     for (auto* p : dragged()) p->beginChangeGesture();
+    if (! graph.markers.isEmpty()) { startX = module.param (graph.markers[juce::jmax (0, handle)]).get(); return; }
+    if (graph.type == Graph::Type::drawing) { drawnFrom = e.position; draw (e.position); return; }
     if (graph.type == Graph::Type::matrix)
     {
         startY = handle >= 0 ? module.param (graph.cells[handle]).get() : 0.0f;
@@ -311,8 +359,10 @@ void GraphView::mouseDown (const juce::MouseEvent& e)
 void GraphView::mouseDrag (const juce::MouseEvent& e)
 {
     if (e.mods.isPopupMenu() && ! axes.empty()) return; // the menu for MIDI learn
+    if (graph.type == Graph::Type::drawing) return draw (e.position);
     const auto r = plot();
     const auto dx = (float) e.getDistanceFromDragStartX(), dy = (float) -e.getDistanceFromDragStartY() / r.getHeight();
+    if (! graph.markers.isEmpty()) return module.param (graph.markers[juce::jmax (0, handle)]).set (startX + dx / r.getWidth());
     if (graph.type == Graph::Type::matrix)
     {
         // Up for more; slowly enough to set it finely

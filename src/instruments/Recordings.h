@@ -26,6 +26,9 @@ struct Recording
     /** Those that come with it; all that have a pitch are at C4, the key 60. */
     static const juce::StringArray& names();
     static std::shared_ptr<const Recording> made (int which);
+    /** And short ones, for the tracker's sampler. */
+    static const juce::StringArray& shortNames();
+    static std::shared_ptr<const Recording> madeShort (int which);
     /** One of the player's own, a copy among their recordings, up to a minute of it. Null if it isn't there. Message thread. */
     static std::shared_ptr<const Recording> own (const juce::String& file);
     /** The same file just as it is, both sides together. Empty if it isn't there. Message thread. */

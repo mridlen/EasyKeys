@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "../instruments/SoundFont.h"
 #include "../core/SavedFormat.h"
 #include "../core/Version.h"
 #include "../effects/Amplifier.h"
@@ -206,7 +207,7 @@ void MainView::parentHierarchyChanged() { keyboard.takeFocus(); }
 
 void MainView::resized()
 {
-    const auto scale = juce::jmin ((float) getWidth() / 1280.0f, (float) getHeight() / 800.0f);
+    const auto scale = juce::jmin ((float) getWidth() / nominalWidth, (float) getHeight() / nominalHeight);
     if (scale <= 0.0f) return;
     surface.setTransform (juce::AffineTransform::scale (scale));
     surface.setBounds (0, 0, juce::roundToInt ((float) getWidth() / scale), juce::roundToInt ((float) getHeight() / scale));
@@ -374,7 +375,26 @@ void MainView::putRight (Module& m, Module::Remedy r)
         return chooseRecording (m, "Choose a recording of a space (an impulse response)", 64, [c] (const juce::String& f) { c->setOwn (f); });
     if (auto* t = dynamic_cast<TakesRecording*> (&m); t != nullptr && r == Module::Remedy::chooseRecording)
         return chooseRecording (m, t->asksFor(), 256, [t] (const juce::String& f) { t->setOwn (f); });
+    if (r == Module::Remedy::chooseSoundFont) return chooseSoundFont (m);
     putRight (r);
+}
+
+void MainView::chooseSoundFont (Module& m)
+{
+    const auto* takes = dynamic_cast<TakesSoundFont*> (&m);
+    if (takes == nullptr) return;
+    const auto now = takes->font().existsAsFile() ? takes->font() : TakesSoundFont::folder().isDirectory() ? TakesSoundFont::folder()
+                         : juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Downloads");
+    chooser = std::make_unique<juce::FileChooser> ("Choose a SoundFont (.sf2 or .sf3)", now, "*.sf2;*.sf3");
+    juce::Component::SafePointer<MainView> self (this);
+    using B = juce::FileBrowserComponent;
+    chooser->launchAsync (B::openMode | B::canSelectFiles, [self, &m] (const juce::FileChooser& c)
+    {
+        if (self == nullptr || c.getResult() == juce::File() || ! self->isShown (m)) return; // by now it may have been taken out
+        const auto done = dynamic_cast<TakesSoundFont&> (m).setFont (c.getResult());
+        self->topBar.setProblem (done.failed() ? done.getErrorMessage() : juce::String());
+        self->keyboard.takeFocus();
+    });
 }
 
 bool MainView::isShown (const Module& m) const
@@ -1697,9 +1717,28 @@ private:
     static constexpr int controlHeight = 92, healthHeight = 84;
 };
 
+juce::PopupMenu MainView::windowSizes()
+{
+    juce::PopupMenu m;
+    if (! windowScale || ! setWindowScale) return m;
+    m.addSectionHeader ("Size of this window");
+    const auto* screenHere = juce::Desktop::getInstance().getDisplays().getDisplayForRect (getScreenBounds());
+    const auto now = windowScale();
+    for (const auto scale : windowScales)
+    {
+        const auto fits = screenHere == nullptr || (nominalWidth * scale <= (float) screenHere->userBounds.getWidth() && nominalHeight * scale <= (float) screenHere->userBounds.getHeight());
+        m.addItem (juce::String (scale, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd (".") + "x" + (fits ? "" : " (larger than the screen)"), fits, std::abs (scale - now) < 0.01f,
+                   [self = juce::Component::SafePointer<MainView> (this), scale] { if (self != nullptr && self->setWindowScale) self->setWindowScale (scale); });
+    }
+    m.addSeparator();
+    m.addItem ("If the DAW's window stays as it was, close it and open it again", false, false, {});
+    return m;
+}
+
 void MainView::showAudioSettings()
 {
-    if (host.isPlugin()) return; // the DAW's
+    if (host.isPlugin()) // the DAW's, all but this
+        return windowSizes().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (topBar.settingsButton()));
     if (audioDialog != nullptr) { audioDialog->toFront (true); return; }
     auto selector = std::make_unique<juce::AudioDeviceSelectorComponent> (host.devices, 0, song.inputs().empty() ? 0 : AudioHost::maxChannelsIn, 2, 2,
                                                                           false, false, true, false);

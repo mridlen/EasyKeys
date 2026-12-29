@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Param.h"
+#include "Silence.h"
 
 namespace ek
 {
@@ -21,7 +22,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, sequence, matrix, words }; // arpeggio, sequence: the arpeggiator's and the sequencer's own grids
+    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, sequence, matrix, words, drawing, list }; // arpeggio, sequence: the arpeggiator's and the sequencer's own grids
 
     Type type = Type::none;
 
@@ -40,6 +41,13 @@ struct Graph
     // drawbars: a parameter for each, pulled down for more
     juce::StringArray bars;
     std::vector<juce::uint32> barColours;
+    // picture: these can be dragged from left to right, each along the whole width, such as the ends of a loop
+    juce::StringArray markers;
+    // list: one of many, which may change while it is shown
+    std::function<juce::StringArray()> items;
+    std::function<int()> chosen;
+    std::function<void (int)> choose;
+    // drawing: the bars again, upright and side by side, that are drawn across, as a wave is
 
     // matrix: a percentage in each cell, row by row; dragging one sets it, tapping switches it on or off
     juce::StringArray cells, rowNames, columnNames; // the last column is set apart, unless heardColumn is off
@@ -108,7 +116,7 @@ public:
     virtual juce::String status() const { return {}; }
 
     /** What would put that right, where one press can do it. */
-    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin, chooseImpulse, chooseRecording, chooseCapture, chooseCaptureOrImpulse };
+    enum class Remedy { none, addVoice, inputsLive, getSamples, restartPlugin, findPlugin, chooseImpulse, chooseRecording, chooseCapture, chooseCaptureOrImpulse, chooseSoundFont };
     virtual Remedy remedy() const { return Remedy::none; }
 
     /** Whether it makes sound, or is about to, without a key being held. Audio thread. */

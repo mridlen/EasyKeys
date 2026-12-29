@@ -43,7 +43,12 @@ public:
     MainView& view() { return *screen; }
     juce::Point<int> editorSize;
 
+    /** The size chosen last in any of them, for one that is new in a project. 0 when none was. */
+    float usualScale() const;
+    void setUsualScale (float);
+
 private:
+    juce::File scaleFile() const;
     juce::File folder;
     std::unique_ptr<Song> song;
     std::unique_ptr<PatchLibrary> library;

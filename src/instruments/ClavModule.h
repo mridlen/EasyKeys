@@ -38,7 +38,7 @@ private:
         float smooth = 0.0f, stiff[4] {};
         float hit = 0.0f, hitStep = 0.0f, hitSize = 0.0f; // the hammer, from 1 to 0
         float struck = 0.0f;
-        int quiet = 0;
+        Silence quiet;
     };
 
     /** A filter with low, band and high outputs. */

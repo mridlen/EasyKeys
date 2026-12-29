@@ -1048,7 +1048,7 @@ juce::Result PatchLibrary::savePreset (const juce::String& name, const Module& m
 
     // Only the sound: whether it is on, and what the keyboard controls, stay with wherever it is loaded
     auto xml = m.saveState();
-    xml->setAttribute ("format", 1);
+    xml->setAttribute ("format", saved::neededFor (*xml));
     xml->setAttribute ("name", name);
     xml->removeAttribute ("enabled");
     xml->removeAttribute ("onCc");

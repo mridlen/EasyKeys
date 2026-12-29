@@ -13,73 +13,15 @@ How work goes in:
 
 ## Next
 
-### The next release
-Asked 2026-12-29:
-- **A size for the plugin's window**: a way to choose it inside the VST3, such as 1x, 1.5x and 2x, kept with the project. Today only the DAW's own window can resize it,
-  and some have no way to: found in Jeskola Buzz with the Polac VST loader. The screen already scales to the window it is given (`MainView::resized`), so what is missing is
-  the choice, and the editor asking the DAW for that size (`PluginEditor` in `src/plugin/Plugin.cpp`). To be tried in Buzz, which may not follow, and with a size that is
-  larger than the screen.
-- **Counters of silence that overflow**: about twenty instruments count the samples since they last sounded (`quiet`) in an `int` that nothing stops. After about 12 hours at
-  48 kHz, or 6 for a Pipe Organ that hasn't been played yet, it goes below zero, and the instrument works at full cost while silent, until the next note. It only gets
-  that far if something keeps the sound awake, such as a held pedal. Tried on the 3-Osc Analog's Fat Bass: still silent, at 5.5 times the work. The others weren't tried.
-  Stop the count once it is past what it is compared with, and test it with a count that starts near the end. It was found while looking for a clicking after some 8 hours idle
-  (Fat Bass, Windows, WASAPI), which it doesn't explain: that cause isn't known.
-- **The Modelled Piano sounds like a harp from about C5 to C6**: the user hears a pluck where the hammer should be. Compared on 2026-12-29 with the Salamander's Yamaha C5 and
-  VCSL's Steinway B, keys 72 to 84; nothing is changed yet:
-  - The real ones swell for 10 to 20 ms and are still within 3 dB of their loudest after 50 ms. The model is loudest almost at once, and has lost about 4 dB after 20 ms and
-    6 dB after 50. That is how a plucked string behaves, and the likely cause. Keys 60 to 69 do it too, a little less; from 87 up it is much closer.
-  - It starts with a push below the note's own pitch, 4 dB under the whole where the real ones have it 16 dB under, and gone after some 20 ms. In the real ones that part is a
-    thump that takes 50 to 100 ms to die.
-  - Neither comes from the wood or the noises: with *Soundboard* and *Hammer* at 0 the start is the same, and turned right up they change next to nothing here. *Hardness* and
-    *Unison* hardly change it either. How loud the partials are beside each other is right, within about 2 dB.
-  - To look at first: what the strings give while the hammer still touches them (`PianoModule::processBlock`), which the measured table doesn't correct, as it was made from how
-    the partials ring; then a slower start through the soundboard, and a thump that can be heard here (`blow` is nearly nothing below key 84). The recordings have a room and
-    microphones in them, so not all of the swell is the piano's. To be judged by ear. The scripts, and a clip of the real one and the model in turn, are in
-    `~/.cache/easykeys/piano-harp` on the laptop.
-- **The Modelled Strings still sound synthetic**, the user says. Compared on 2026-12-29 with VSCO 2's violin, double bass, and violin, viola and cello sections: 133 held notes,
-  soft and loud, against *Solo Violin*, *Bowed Bass*, *Violins*, *Violas* and *Cellos* at the same keys. Nothing is changed yet. What differs, the likeliest causes first:
-  - **The cellos and the bass sound like brass**, says the user: begin with these two. Against real trombone and tuba notes too, the clearest difference is at the start. A bow
-    scrapes before the string settles: 40 ms in, what lies between the partials is 9 dB under them in the real cellos and bass, and still 17 to 20 dB under after 150 ms. In
-    the model it is 20 to 23 dB under by 40 ms, and the cellos follow the trombone's (24) within a few dB all the way. They also come in smoothly over some 45 ms, all partials
-    together, where the real ones catch at once. The bass's third to sixth partials are 2 to 4 dB too strong, and the cellos' third to fifth 1 to 3 dB. They don't brighten as
-    they build, as brass does.
-    *Bite* at 100% goes about a third of the way in the first 50 ms; *Noise* goes further, but leaves the held note too noisy. So the scrape should be louder, last some
-    200 ms and die by itself (`puff` in `Held::plan` halves its level in 31 ms), with a start that catches.
-  - **Solo notes are too steady.** Over a second or so each partial of the real violin and bass drifts by 2 to 3 dB, in the model by about 1. The pitch, vibrato aside, wanders by
-    2 to 3 cents against 1, with 1.5 of quick unsteadiness against 0.2 to 0.4.
-  - **Vibrato is too wide and too regular**: 25 cents to each side on the violin where the recordings have 9, and 11 on the bass, which was recorded without. The partials also
-    swell more in step with each other (0.50 against 0.35, where 1 is all together).
-  - **Soft notes start too fast.** From a tenth to nine tenths of their level takes the real violin, violins and violas about 1.1 to 1.4 s, and the model 0.11 to 0.17 s. Some of that
-    is how the player chose to begin. Loud ones are right for the violin (0.1 s), but the violins take 0.44 s against 0.11. The solo violin also starts too bright.
-  - **Neighbouring partials are too even**, most of all in the sections: they differ by 4 to 8 dB in the recordings and by 3 to 4 in the model, soft notes the most.
-  - **A solo player is exactly mono**; the recordings have the room in them, left and right. The violins are too narrow as well. A little room of its own may do much here.
-  - The sections have 3 to 7 dB too much hiss above 4 kHz. The overall balance of low and high is otherwise within about 2 dB for the violin and the sections; the bass is too bright.
-  - Not measured: slurs, the end of a note, short bows and plucking. To be judged by ear. `tools/held/life.py` measures some of this already. The scripts, and a clip of the real
-    ones and the model in turn, are in `~/.cache/easykeys/strings-synthetic` on the laptop.
-
-### New instruments
-Asked 2026-12-29, not tied to a release. One or two at a time, each with its ready-made sounds:
-- **More chiptune synthesizers.** There are three: the 8-Bit Computer (SID), the 8-Bit Console (NES) and the 16-Bit Console (Genesis, with the Master System's squares and noise
-  as a layer). Asked for by name are the Game Boy, the Atari ST, the Atari 2600 and Konami's VRC6; the others are what else is worth having. All can build on `ChipModule`, with its
-  ornaments. As before: names that aren't trademarks, written from what is known of the chips, no code from an emulator and no sounds from games. A suggested order:
-  1. **Game Boy**: two pulses, the first with a sweep; a wave of 32 steps to choose or draw; noise, hissing or metallic; each of them left, right or both.
-  2. **What cartridges added to the NES**, as a page of the 8-Bit Console, off in the sounds there are: the **VRC6** (two pulses with eight widths, and a saw), which it doesn't have
-     today. Then the Disk System's wave with its FM, and the waves of Namco's 163. The VRC7 is FM, and belongs with the AdLib below.
-  3. **Atari ST** (YM2149): three squares and noise, with the buzzing basses made by its envelope, and the timer tricks of its music programs. Nearly the same chip (AY-3-8910) is in
-     the ZX Spectrum 128, the Amstrad CPC and the MSX, so one instrument does for all of them.
-  4. **Atari 2600** (TIA): two rough voices with only 32 pitches each, famously out of tune. It needs a choice between its own pitches and true ones. The **Atari 8-bit computers**'
-     POKEY, with four voices and related rough tones, could be a second model in it.
-  5. **Small waves**: the PC Engine's six voices, Konami's SCC on the MSX, and the early Namco arcade games. All play short drawn waves, so one instrument with a choice of chip.
-  6. **AdLib and Sound Blaster** (OPL2 and OPL3): FM of two or four operators, with waves other than sines; the VRC7's and the MSX's FM are close relatives.
-  - The Super Nintendo and the Amiga play samples, and are better served by the tracker sampler below.
-- **A SoundFont player**, in *Samplers*: opens the player's own `.sf2` files, and `.sf3` if it can be done, with a list of the instruments in each. There is nothing for them today. To
-  settle: our own reader or a library whose licence fits; large files, which should be streamed or loaded only as far as they are used; and whether a song keeps a copy of the file
-  or only where it is. A General MIDI set to download, if one is found whose licence is clear. `.sfz` could follow.
-- **A tracker sampler**, in *Samplers*: drop in one recording and play it over the whole keyboard, faster for higher notes, as the old trackers did. Realism isn't the goal. The
-  *Sample Player* doesn't do this: it has one recording for each key. It should take a moment: drop a file, its pitch is found (and can be corrected), play.
-  - Start, end and loop shown on the wave and dragged there, the loop forwards or back and forth; a volume envelope, vibrato, glide, and the chips' ornaments.
-  - The sound of the time: 8 bits, low sample rates, with or without smoothing between samples; characters after the Amiga and the Super Nintendo, the latter with its echo.
-  - Could follow: several recordings over the keyboard, a loop cut into slices over the keys, and the instruments out of `.mod`, `.xm` and `.it` files.
+### The chips, the samplers, the piano and the strings: what 1.0.1 leaves
+- **A clicking after some 8 hours idle**, which stopped at the first note (3-Osc Analog's Fat Bass, VST3 on Windows, WASAPI, 48 kHz, 1056 samples): the cause isn't known. The
+  counters of silence that were found while looking for it can no longer overflow, but they didn't explain a sound. If it comes back: which DAW, and whether its meter shows it.
+- **The size of the plugin's window** is to be tried in Jeskola Buzz with the Polac VST loader, where it was missed.
+- **The piano and the strings** are nearer to the recordings by measurement; how near they are by ear is for the user to say. Not measured for the strings: slurs, the end of
+  a note, short bows and plucking. Scripts: `~/.cache/easykeys/piano-harp` and `~/.cache/easykeys/strings-synthetic` on the laptop.
+- **SoundFonts**: a General MIDI set to download, if one is found whose licence is clear; modulators other than those for velocity; `.sfz`.
+- **Tracker sampler**: several recordings over the keyboard, and the instruments out of `.mod`, `.xm` and `.it` files.
+- **Chips**: recorded samples on the 8-Bit Console and the pocket one's wave channel.
 
 ### After 1.0
 Good to have, from the list made for 1.0 (2026-12-27):
@@ -162,6 +104,10 @@ On 2026-12-28 the user hadn't noticed it in a very long time, so it may be gone 
 They will say if they catch it while it happens.
 
 ## In review
+
+- **1.0.1: more chips, two samplers, the piano, the strings and the plugin's window** (asked 2026-12-29, PR #40): five chiptune synths (Pocket Console, 16-Bit Computer, Early Console,
+  Small Waves, Sound Card), the 8-Bit Console's *Cartridge* page, the SoundFont Player and the Tracker Sampler; the Modelled Piano's start and the Modelled Strings' bow, measured against recordings;
+  a size for the VST3's window; counters of silence that can't overflow. Songs that use what is new are saved as format 2.
 
 - **EasyKeys 1.0.0** (asked 2026-12-28): `CHANGELOG.md`, with what 1.0 is, which the release shows on its page. Later releases show what is written there under their
   number, if anything, above the list of pull requests. `EASYKEYS_STAGE` is empty, so the merge publishes 1.0.0, and every one after it 1.0.1, 1.0.2 and so on.

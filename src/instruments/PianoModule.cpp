@@ -195,6 +195,11 @@ struct PianoModule::Key
     float hammer = 0.0f, speed = 0.0f, mass = 0.003f, stiff = 1.0e9f, power = 2.5f, giveAll = 0.0f;
     int contact = 0;
     float level = 1.0f, left[lanes] {}, right[lanes] {},  growling = 0.0f, phantom = 0.0f;
+    // How the note opens: a real string from the middle upwards is at its loudest only some hundredths of a second after the blow
+    float opens = 0.0f;                    // how much of that this key has
+    float since = 1.0e6f, opening = 1.0f;  // seconds since the blow, and the loudness it has by now
+    float cut[5] { 1, 0, 0, 0, 0 }, kept[2][2] {}; // takes away the push of the hammer, which is below the note itself
+    float thumpAt = -1.0f, thumpSize = 0.0f; // of the blow on the wood
     float gave[chunk] {}; // to the bridge, since the last time that the others rang along
     bool didGive = false;
     float softer = 1.0f; // felt that is hardly pressed
@@ -375,6 +380,8 @@ void PianoModule::reset()
         k.touching = k.down = k.held = k.sostenuto = false;
         k.damped = 1.0f;
         k.phantom = k.loud = 0.0f;
+        k.since = 1.0e6f; k.opening = 1.0f; k.thumpAt = -1.0f;
+        for (auto& side : k.kept) for (auto& x : side) x = 0.0f;
         for (auto& x : k.gave) x = 0.0f;
         k.didGive = false;
     }
@@ -426,6 +433,12 @@ void PianoModule::tune (Strings& s, int i)
     k.growling = growl->get() * between ({ { 21, 1.0f }, { 45, 0.6f }, { 64, 0.1f }, { 72, 0.0f } }, key);
     k.level = 0.0105f * betweenLog ({ { 21, 1.6f }, { 48, 2.0f }, { 60, 2.6f }, { 72, 2.9f }, { 96, 4.6f }, { 108, 7.0f } }, key);
     k.giveAll = 0.0f;
+    k.opens = between ({ { 52, 0.0f }, { 62, 0.8f }, { 70, 1.0f }, { 85, 1.0f }, { 92, 0.5f }, { 98, 0.0f } }, key);
+    {
+        const auto w = twoPi * juce::jmin (0.4f * sr, 0.74f * hz) * dt, c = std::cos (w), alpha = std::sin (w) * 0.62f, a0 = 1.0f + alpha;
+        k.cut[0] = 0.5f * (1.0f + c) / a0; k.cut[1] = -2.0f * k.cut[0]; k.cut[2] = k.cut[0];
+        k.cut[3] = -2.0f * c / a0; k.cut[4] = (1.0f - alpha) / a0;
+    }
 
     const auto top = juce::jmin (13000.0f, 0.45f * sr);
     for (int set = 0; set < Key::numSets; ++set)
@@ -482,6 +495,9 @@ void PianoModule::strike (Strings& s, int i, float velocity)
     }
     k.touching = true;
     k.contact = 0;
+    k.since = 0.0f;
+    k.thumpAt = 0.0f;
+    k.thumpSize = k.speed * k.opens * hammerNoise->get();
     for (int set = Key::prompt; set <= Key::after2; ++set) k.active[set] = k.from[set + 1] - k.from[set];
 
     const auto side = juce::jlimit (0, 2, view->choiceIndex());
@@ -595,6 +611,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         s.body.set (tools::Biquad::peak, 260.0f, 0.7f, 3.0f * (1.0f - s.lidAt), rate);
     }
     const auto knocking = hammerNoise->get();
+    constexpr auto openBy = 3.5f, openTo = 4.5f, thumpLevel = 0.075f; // against recordings of two grands
     const auto along = sympathy->get() * sympathy->get() * sympathy->get() * 0.9f;
 
     auto event = midi.begin();
@@ -624,7 +641,7 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
             if (k.isQuiet()) { k.loud *= 0.99f; continue; }
 
             alignas (32) float sum[chunk * lanes] {};
-            float own[chunk] {};
+            float own[chunk] {}, l_[chunk], r_[chunk];
             const auto pull = k.damperPull * k.damped;
             auto done2 = 0;
             if (k.touching)
@@ -700,8 +717,41 @@ void PianoModule::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
             {
                 auto o = 0.0f, l = 0.0f, r = 0.0f;
                 for (int j = 0; j < lanes; ++j) { const auto x = sum[t * lanes + j]; o += x; l += x * k.left[j]; r += x * k.right[j]; }
-                own[t] = o; left[t] += l; right[t] += r;
+                own[t] = o; l_[t] = l; r_[t] = r;
             }
+
+            if (k.opens > 0.0f)
+            {
+                k.since += (float) n * dt;
+                const auto risen = 1.0f - std::exp (-k.since / 0.0085f);
+                const auto dB = k.opens * (-openBy + risen * (openBy + openTo * std::exp (-k.since / 0.22f)));
+                const auto to = std::pow (10.0f, 0.05f * dB);
+                const auto ease = 1.0f - std::exp (-dt / 0.0008f);
+                const auto filter = [&k] (int side, float x)
+                {
+                    auto* z = k.kept[side];
+                    const auto y = k.cut[0] * x + z[0];
+                    z[0] = k.cut[1] * x - k.cut[3] * y + z[1];
+                    z[1] = k.cut[2] * x - k.cut[4] * y;
+                    return x + k.opens * (y - x);
+                };
+                for (int t = 0; t < n; ++t)
+                {
+                    k.opening += (to - k.opening) * ease;
+                    left[t] += k.opening * filter (0, l_[t]);
+                    right[t] += k.opening * filter (1, r_[t]);
+                    if (k.thumpAt >= 0.0f)
+                    {
+                        // The wood takes the blow in some thousandths of a second: a knock well below the note
+                        // The wood goes on for some hundredths of a second
+                        k.thumpAt += dt;
+                        const auto fade = (1.0f - k.thumpAt * k.thumpAt / 0.0225f);
+                        if (k.thumpAt >= 0.15f) k.thumpAt = -1.0f;
+                        else thud[t] += thumpLevel * k.thumpSize * std::sin (twoPi * 150.0f * k.thumpAt) * fade * std::exp (-k.thumpAt / 0.035f);
+                    }
+                }
+            }
+            else for (int t = 0; t < n; ++t) { left[t] += l_[t]; right[t] += r_[t]; }
 
             // A string that swings wide is pulled tighter twice in each turn, which is heard as a growl in the bass
             if (k.growling > 0.0f)

@@ -39,6 +39,27 @@ Console8Module::Console8Module()
     noiseDecay = &add (std::move (t));
     chipTuning = &add (Param::toggle ("chipTuning", "The chip's own tuning", false));
     addPlaying();
+
+    // The chips that some cartridges had beside the console's own. All silent unless asked for
+    const juce::StringArray widths { "6%", "12.5%", "19%", "25%", "31%", "37.5%", "44%", "50%" };
+    const char* const ids[] { "pulse3", "pulse4", "saw", "disk", "short" };
+    const char* const names[] { "Pulse 3 ", "Pulse 4 ", "Saw ", "Disk wave ", "Short wave " };
+    for (int i = 0; i < 5; ++i)
+    {
+        const juce::String id (ids[i]), name (names[i]);
+        if (i < 2) moreWidth[i] = &add (Param::choice (id + "Width", name + "width", widths, i == 0 ? 7 : 4));
+        moreTune[i] = &add (Param::linear (id + "Tune", name + "tune", -36.0f, 36.0f, 0.0f, "st"));
+        moreFine[i] = &add (Param::linear (id + "Fine", name + "fine tune", -50.0f, 50.0f, 0.0f, "ct"));
+        moreLevel[i] = &add (Param::percent (id, name + "level", 0.0f));
+    }
+    auto withoutMine = chip::waveNames();
+    withoutMine.removeString ("My own");
+    diskWave = &add (Param::choice ("diskWave", "Disk wave", withoutMine, 9));
+    diskBend = &add (Param::percent ("diskBend", "Disk wave is bent", 0.0f));
+    diskBendRate = &add (Param::logarithmic ("diskBendRate", "Speed of the bending", 0.5f, 800.0f, 6.0f, "Hz"));
+    diskBendFollow = &add (Param::toggle ("diskBendFollow", "Its bending follows the keys", false));
+    shortWave = &add (Param::choice ("shortWave", "Short wave", withoutMine, 2));
+    shortLength = &add (Param::choice ("shortLength", "Steps of the short wave", { "32 steps", "16 steps", "8 steps", "4 steps" }, 1));
 }
 
 std::vector<Page> Console8Module::panel()
@@ -57,6 +78,12 @@ std::vector<Page> Console8Module::panel()
                  { pulses, envelope },
                  { { "Triangle", 1.0f, { { { "chipTuning", "The chip's own tuning" } }, { { "triangle", "Level" }, { "triangleTune", "Tune" }, { "triangleTime", "Plays for" } } } },
                    { "Noise", 1.0f, { { { "noiseShort", "Metallic" }, { "noiseFollow", "Follows keys" } }, { { "noise", "Level" }, { "noisePitch", "Pitch" }, { "noiseDecay", "Decay" } } } } } } },
+             { "Cartridge", {
+                 { { "Three more channels: two pulses with eight widths, and a saw", 1.0f, {
+                     { { "pulse3Width", "" }, { "pulse4Width", "" } },
+                     { { "pulse3", "Pulse 3" }, { "pulse3Tune", "Tune" }, { "pulse3Fine", "Fine" }, { "pulse4", "Pulse 4" }, { "pulse4Tune", "Tune" }, { "pulse4Fine", "Fine" }, { "saw", "Saw" }, { "sawTune", "Tune" }, { "sawFine", "Fine" } } } } },
+                 { { "The disk drive's wave, which can be bent", 1.0f, { { { "diskWave", "" }, { "diskBendFollow", "Follows keys" } }, { { "disk", "Level" }, { "diskTune", "Tune" }, { "diskFine", "Fine" }, { "diskBend", "Bent" }, { "diskBendRate", "Speed" } } } },
+                   { "Short wave", 0.7f, { { { "shortWave", "" }, { "shortLength", "" } }, { { "short", "Level" }, { "shortTune", "Tune" }, { "shortFine", "Fine" } } } } } } },
              ornamentPage(), playingPage() };
 }
 
@@ -72,6 +99,8 @@ void Console8Module::quieten (int n)
     s.left = 0;
     s.frameTurn = 1.0f;
     s.triangle = s.hiss = s.noiseLevel = 0.0f;
+    s.more = {};
+    s.moreVolume.fill (0.0f);
 }
 
 void Console8Module::strike (int n, bool afresh)
@@ -105,6 +134,36 @@ void Console8Module::newBlock()
     now.follows = noiseFollow->isOn();
     now.chipTuned = chipTuning->isOn();
     for (auto& s : sounds) setContour (s.contour, adsr);
+
+    now.anyMore = false;
+    for (int i = 0; i < 5; ++i)
+    {
+        now.moreTune[i] = std::round (moreTune[i]->natural()) + 0.01f * moreFine[i]->natural();
+        now.moreLevel[i] = moreLevel[i]->get();
+        now.anyMore = now.anyMore || now.moreLevel[i] > 0.0f;
+        if (i < 2) now.moreWidth[i] = (float) (moreWidth[i]->choiceIndex() + 1) / 16.0f;
+    }
+    if (! now.anyMore) return;
+    const auto fill = [] (chip::Wave& to, int which, int steps, int heights)
+    {
+        const auto& from = chip::waves()[(size_t) which].second;
+        const auto each = chip::waveSteps / steps;
+        auto middle = 0.0f;
+        for (int i = 0; i < steps; ++i)
+        {
+            auto sum = 0.0f;
+            for (int k = 0; k < each; ++k) sum += from[(size_t) (i * each + k)] / (float) each;
+            to[(size_t) i] = chip::rounded (sum, heights);
+            middle += to[(size_t) i] / (float) steps;
+        }
+        for (int i = 0; i < steps; ++i) to[(size_t) i] -= middle;
+    };
+    fill (now.disk, diskWave->choiceIndex(), 32, 64);
+    now.shortSteps = 32 >> shortLength->choiceIndex();
+    fill (now.small, shortWave->choiceIndex(), now.shortSteps, 16);
+    now.bend = 2.0f * diskBend->get() * diskBend->get();
+    now.bendStep = diskBendRate->natural() / rate;
+    now.bendFollows = diskBendFollow->isOn();
 }
 
 float Console8Module::tuned (float hz, int perTurn) const noexcept
@@ -193,7 +252,39 @@ ChipModule::Sides Console8Module::render (int n, float pitch, bool& finished)
         sum += 0.7f * s.hiss * s.noiseNow;
     }
 
-    finished = s.left == 0 && s.volume[0] < 1.0e-4f && s.volume[1] < 1.0e-4f && s.triangle <= 0.0f && s.hiss <= 0.0f;
+    const auto moreHeard = [&s] { return *std::max_element (s.moreVolume.begin(), s.moreVolume.end()) >= 1.0e-4f; };
+    if (now.anyMore || moreHeard())
+    {
+        const auto volume = s.frames[(size_t) s.frame].volume;
+        for (size_t i = 0; i < 5; ++i)
+        {
+            auto& v = s.moreVolume[i];
+            v += (volume * now.moreLevel[i] - v) * ease;
+            if (v < 1.0e-5f) continue;
+            const auto step = juce::jlimit (1.0e-6f, 0.25f, tuned (hzOf (pitch + now.moreTune[i]), i == 2 ? 14 : 16) / rate);
+            if (i < 2)
+            {
+                s.more[i].next (step, now.moreWidth[i], -1.0f);
+                sum += 0.8f * v * (s.more[i].pulse - (2.0f * now.moreWidth[i] - 1.0f));
+            }
+            else if (i == 2) // it adds up in seven steps, and falls
+                sum += 0.9f * v * chip::stretch ([] (int k) { return (float) (k - 3) / 3.0f; }, 7, s.moreAt[0], (double) step * 7.0);
+            else if (i == 3)
+            {
+                s.bendTurn += now.bendFollows ? now.bendStep * std::exp2 ((pitch - 60.0f) / 12.0f) : now.bendStep;
+                s.bendTurn -= std::floor (s.bendTurn);
+                const auto bent = juce::jmax (0.02f, 1.0f + now.bend * (1.0f - 4.0f * std::abs (s.bendTurn - 0.5f)));
+                sum += 0.9f * v * chip::stretch ([this] (int k) { return now.disk[(size_t) (k & 31)]; }, 32, s.moreAt[1], (double) juce::jmin (0.25f, step * bent) * 32.0);
+            }
+            else
+            {
+                if (s.moreAt[2] >= (double) now.shortSteps) s.moreAt[2] = 0.0;
+                sum += 0.9f * v * chip::stretch ([this] (int k) { return now.small[(size_t) (k & 31)]; }, now.shortSteps, s.moreAt[2], (double) step * now.shortSteps);
+            }
+        }
+    }
+
+    finished = s.left == 0 && s.volume[0] < 1.0e-4f && s.volume[1] < 1.0e-4f && s.triangle <= 0.0f && s.hiss <= 0.0f && ! moreHeard();
     sum *= 0.28f;
     return { sum, sum };
 }
@@ -298,6 +389,23 @@ const std::vector<Console8Sound>& console8Sounds()
 
         { "Pocket Trumpet", "8-Bit Console leads", { { "duty1", eighth }, { "startDuty", startHalf }, { "startTime", 90 }, { "attack", 15 }, { "sustain", 0.75f },
             { "release", 70 }, { "ornament", slideUp }, { "ornamentSpeed", 60 }, { "vibrato", 0.35f }, { "vibratoDelay", 350 }, { "mode", single }, { "level2", 0.4f }, { "duty2", quarter }, { "tune2", -12 } } },
+
+        // With what cartridges and the disk drive added
+        { "Vampire's Violin", "8-Bit Console with a cartridge", { { "level1", 0 }, { "saw", 0.8f }, { "pulse3", 0.5f }, { "pulse3Width", 3 }, { "pulse3Fine", 7 }, { "sustain", 0.8f }, { "vibrato", 0.4f }, { "ornament", slideUp }, { "mode", single } } },
+        { "Three Extra Channels", "8-Bit Console with a cartridge", { { "level1", 0.4f }, { "duty1", quarter }, { "pulse3", 0.6f }, { "pulse3Width", 7 }, { "pulse3Fine", -7 }, { "pulse4", 0.6f }, { "pulse4Width", 2 }, { "pulse4Tune", 12 }, { "saw", 0.5f }, { "sawTune", -12 }, { "sustain", 0.6f }, { "vibrato", 0.2f } } },
+        { "Whip Bass", "8-Bit Console with a cartridge", { { "level1", 0 }, { "saw", 0.9f }, { "sawTune", -24 }, { "triangle", 0.7f }, { "triangleTune", -12 }, { "decay", 350 }, { "sustain", 0.5f }, { "mode", single } } },
+        { "Six Percent Lead", "8-Bit Console with a cartridge", { { "level1", 0 }, { "pulse3", 0.9f }, { "pulse3Width", 0 }, { "pulse4", 0.6f }, { "pulse4Width", 4 }, { "pulse4Fine", 10 }, { "sustain", 0.7f }, { "vibrato", 0.35f }, { "glide", 30 }, { "mode", singleJoined } } },
+        { "Castle Organ Cartridge", "8-Bit Console with a cartridge", { { "level1", 0.5f }, { "duty1", halfWide }, { "pulse3", 0.6f }, { "pulse3Tune", 12 }, { "pulse4", 0.5f }, { "pulse4Width", 7 }, { "pulse4Tune", 19 }, { "saw", 0.4f }, { "sustain", 1 }, { "release", 30 }, { "touch", 0 } } },
+        { "Saw String Pad", "8-Bit Console with a cartridge", { { "level1", 0 }, { "saw", 0.7f }, { "pulse3", 0.5f }, { "pulse3Width", 5 }, { "pulse3Fine", 9 }, { "pulse4", 0.5f }, { "pulse4Width", 3 }, { "pulse4Fine", -9 }, { "attack", 350 }, { "sustain", 0.8f }, { "release", 600 }, { "stepped", 0 } } },
+        { "Disk Drive Bell", "8-Bit Console with a cartridge", { { "level1", 0 }, { "disk", 0.95f }, { "diskWave", 0 }, { "diskBend", 0.6f }, { "diskBendRate", 700 }, { "diskBendFollow", 1 }, { "decay", 1500 }, { "sustain", 0 }, { "release", 1000 }, { "stepped", 0 } } },
+        { "Side B Flute", "8-Bit Console with a cartridge", { { "level1", 0 }, { "disk", 0.95f }, { "diskWave", 1 }, { "diskBend", 0.12f }, { "diskBendRate", 6 }, { "attack", 40 }, { "sustain", 0.85f }, { "release", 120 }, { "ornament", above }, { "ornamentSpeed", 50 }, { "mode", single } } },
+        { "Fountain On Disk", "8-Bit Console with a cartridge", { { "level1", 0 }, { "disk", 0.9f }, { "diskWave", 9 }, { "ornament", minorFall }, { "ornamentLoops", 1 }, { "ornamentFollow", 5 }, { "sustain", 0.7f }, { "release", 500 } } },
+        { "Growling Disk Bass", "8-Bit Console with a cartridge", { { "level1", 0 }, { "disk", 1 }, { "diskWave", 14 }, { "diskTune", -12 }, { "diskBend", 0.55f }, { "diskBendRate", 131 }, { "diskBendFollow", 1 }, { "sustain", 0.8f }, { "mode", single } } },
+        { "Disk Choir", "8-Bit Console with a cartridge", { { "level1", 0 }, { "disk", 0.9f }, { "diskWave", 12 }, { "diskBend", 0.1f }, { "diskBendRate", 5 }, { "attack", 250 }, { "sustain", 0.8f }, { "release", 600 }, { "stepped", 0 }, { "short", 0.3f }, { "shortWave", 13 }, { "shortTune", 12 } } },
+        { "Eight Steps", "8-Bit Console with a cartridge", { { "level1", 0 }, { "short", 0.95f }, { "shortWave", 2 }, { "shortLength", 2 }, { "decay", 700 }, { "sustain", 0.5f }, { "ornament", flick }, { "vibrato", 0.3f } } },
+        { "Short Wave Marimba", "8-Bit Console with a cartridge", { { "level1", 0.25f }, { "duty1", eighth }, { "short", 0.95f }, { "shortWave", 14 }, { "decay", 350 }, { "sustain", 0 }, { "release", 250 } } },
+        { "Everything Plugged In", "8-Bit Console with a cartridge", { { "level1", 0.5f }, { "duty1", quarter }, { "level2", 0.4f }, { "fine2", 8 }, { "triangle", 0.5f }, { "triangleTune", -12 }, { "saw", 0.4f }, { "sawFine", -6 }, { "disk", 0.4f }, { "diskTune", 12 }, { "short", 0.4f }, { "shortWave", 11 }, { "sustain", 0.6f }, { "release", 150 } } },
+        { "Bent Out Of Shape", "8-Bit Console with a cartridge", { { "level1", 0 }, { "disk", 1 }, { "diskWave", 18 }, { "diskBend", 0.9f }, { "diskBendRate", 11 }, { "decay", 1500 }, { "sustain", 0.4f }, { "release", 400 } } },
     };
     return sounds;
 }
