@@ -7,6 +7,12 @@
 #include <bit>
 #include <string_view>
 
+#if JUCE_MSVC
+ #define EK_BY_ITSELF __declspec (noinline)
+#else
+ #define EK_BY_ITSELF __attribute__ ((noinline))
+#endif
+
 namespace ek
 {
 namespace
@@ -115,17 +121,21 @@ const Breath& breathOf (const char* name)
     return breaths[0];
 }
 
-/** The bow's scrape before the string catches: in dB against the whole tone, in each octave from the note up to where it falls away.
-    Measured on recordings of each; it is what tells a bow from a breath. */
+/** The bow's scrape before the string catches: the string slips now and then, which roughens its own tone, and the hair is heard a little
+    besides. Both are a share of the tone, never a sound of their own: a noise that comes before its note is heard as a drum.
+    How much and how long is from recordings of each; it is what tells a bow from a breath. */
 struct Scrape
 {
     const char* name;
-    float level, until; // Hz
+    float slips;        // how far the tone is roughened at first, against the tone
+    float hair, until;  // the hair at first, against the tone, and the Hz where it falls away
+    float catches;      // seconds until there is about a third of it left
     float bass;         // dB: how much less there is of the partials from the third to the sixth than the table says
     float start;        // how much slower a loud note starts than its kind's attack, one player's or many's
     float many;
 };
-constexpr Scrape scrapes[] { { "violin", -15, 4500, 0, 1.0f, 1.9f }, { "viola", -10, 4200, 0, 0.9f, 0.9f }, { "cello", -12, 2200, 3.0f, 0.6f, 0.6f }, { "bass", -13, 900, 4.2f, 0.9f, 1.2f } };
+constexpr Scrape scrapes[] { { "violin", 0.6f, 0.16f, 4500, 0.035f, 0, 1.0f, 1.9f }, { "viola", 0.7f, 0.18f, 4200, 0.05f, 0, 0.9f, 0.9f },
+    { "cello", 0.8f, 0.2f, 2200, 0.07f, 3.0f, 0.6f, 0.6f }, { "bass", 0.75f, 0.18f, 900, 0.06f, 4.2f, 0.9f, 1.2f } };
 const Scrape& scrapeOf (const char* name)
 {
     for (const auto& s : scrapes) if (std::string_view (s.name) == name) return s;
@@ -421,6 +431,7 @@ private:
         int partials = 0;
         float slower = 1, tilt = 0, body = 0, deeper = 1, sharp = 0; // no two instruments or players are alike
         int from = 0;                                                // where in the resonances its own begin
+        float slips = 0, slipsStep = 0, grain = 0, hair = 0, hairStep = 0, hairLow[2] {}, hairBase = 0; // the scrape, see Scrape
         float a[mostPartials] {}, step[mostPartials] {}, trembles[mostPartials] {};
     };
     struct Voice
@@ -578,7 +589,7 @@ private:
         const auto isSection = isBow && players->natural() > 2.5f;
         // A bow that is hardly pressed takes far longer to catch the string
         const auto gently = isBow ? 1.0f + 1.6f * (1.0f - b) * (1.0f - b) : 1.0f;
-        const auto faster = attack->natural() * (1.45f - 0.9f * b) * gently * (isBow ? (isSection ? scrapeOf (kind.from).many : scrapeOf (kind.from).start) : 1.0f);
+        const auto faster = attack->natural() * (1.45f - 0.9f * b) * gently * (isBow ? (isSection ? scrapeOf (kind.from).many : scrapeOf (kind.from).start) * (1.2f - 0.5f * tongue->get()) : 1.0f); // and with more bite, sooner
         // The partials come one after another, see below: what they share is quicker than that
         const auto start = isStruck ? (how == plucked ? 1.0f : 12.0f) : 0.25f * kind.attack * faster;
         const auto isEnding = ! v.held;
@@ -592,6 +603,9 @@ private:
         }
         v.env = juce::jlimit (0.0f, 1.0f, v.env);
         v.puff *= std::exp (-seconds / (isBow ? 0.045f : 0.022f));
+        // How hard the bow scrapes, about one: none without bite, and as loud as the rest of its noise is set
+        const auto heavy = isBow ? 14.0f * (weight->get() - 0.35f) : 0.0f;
+        const auto scratch = isBow && how != plucked ? 2.5f * tongue->get() * juce::Decibels::decibelsToGain (noise->natural() + 0.2f * heavy - 5.0f * (1.0f - b)) : 0.0f;
         v.dip *= std::exp (-1000.0f * seconds / (0.6f * juce::jlimit (10.0f, 120.0f, glide->natural())));
         // From one note to the next: straight there for a slide, as for a finger that moves
         const auto to = (float) v.key;
@@ -733,6 +747,17 @@ private:
             }
             q.partials = most;
             while (q.partials > 1 && q.a[q.partials - 1] < 1.0e-6f && q.step[q.partials - 1] < 1.0e-9f) { --q.partials; q.a[q.partials] = q.step[q.partials] = 0.0f; }
+            if (isBow)
+            {
+                // Each player's own, when their string catches
+                const auto still = isIn ? scratch * std::exp (-sounding / (scrape.catches * std::sqrt (q.slower))) : 0.0f;
+                auto sum = 0.0f; // not in the loop above, which would no longer be done eight at a time
+                if (still > 0.001f) for (int n = 0; n < q.partials; ++n) { const auto g = q.a[n] + q.step[n] * (float) hop; sum += g * g; }
+                const auto slips = still > 0.001f ? juce::jmin (1.0f, still * scrape.slips) : 0.0f;
+                const auto hair = still > 0.001f ? juce::jmin (1.0f, still * scrape.hair) * std::sqrt (0.5f * sum) : 0.0f;
+                if (still <= 0.001f) { if (q.slips < 1.0e-4f) q.slips = 0.0f; if (q.hair < 1.0e-6f) q.hair = 0.0f; }
+                q.slipsStep = (slips - q.slips) * per; q.hairStep = (hair - q.hair) * per;
+            }
         }
         // The air or the bow itself, in octaves, against the whole tone; the tongue lets a puff through
         const auto isPluck = how == plucked;
@@ -744,23 +769,16 @@ private:
             ringsBy = windy.isShut ? -windy.rings : windy.rings;
         }
         const auto toHiss = std::sqrt (0.5f * rate) / 0.57735f * 0.70711f;
-        const auto heavy = isBow ? 14.0f * (weight->get() - 0.35f) : 0.0f, puff = v.puff * tongue->get();
+        const auto puff = v.puff * tongue->get() * (isBow ? juce::Decibels::decibelsToGain (noise->natural()) : 1.0f);
         const auto extraAir = noise->natural() + heavy + (how == harmonic ? 5.0f : 0.0f) + 7.0f * overblown + (isBow ? 8.0f : 0.0f) * closer * closer + breathes;
-        const auto scraping = 0.52f * juce::Decibels::gainToDecibels (v.puff, -200.0f) + 9.0f * (tongue->get() - 0.4f) + 0.2f * heavy - 5.0f * (1.0f - b) + (tongue->get() <= 0.0f ? -100.0f : 0.0f);
         for (int i = 0; i < numNoise; ++i)
         {
             auto db = tone.soft[i] + blown * (tone.strong[i] - tone.soft[i]) + extraAir + (isWind ? 5.0f * juce::jmin (0.8f, human->get()) * juce::jlimit (-2.5f, 2.0f, v.sways[i]) : 0.0f);
             auto g = isPluck ? 0.0f : juce::Decibels::decibelsToGain (juce::jmin (-24.0f, db), -140.0f) * loudness;
-            if (isBow && ! isPluck)
-            {
-                // It dies away evenly in decibels, about a hundred in a second. Per root hertz, as the bands are
-                const auto hz = noiseFrom * std::exp2 ((float) i);
-                const auto inside = -11.0f * juce::jmax (0.0f, std::log2 (hz / scrape.until)) - 14.0f * juce::jmax (0.0f, std::log2 (0.75f * f0 / hz));
-                if (isSection && hz > 3000.0f) g *= 0.8f;
-                const auto x = scrape.level + inside + scraping - 10.0f * std::log10 (0.7071f * hz);
-                g += juce::Decibels::decibelsToGain (x, -140.0f) * loudness;
-            }
-            else g += juce::Decibels::decibelsToGain (juce::jmin (-30.0f, tone.strong[i] + 20.0f), -140.0f) * puff * loudness * (isPluck ? 1.5f : 1.0f);
+            if (isSection && noiseFrom * std::exp2 ((float) i) > 3000.0f) g *= 0.8f;
+            // A bow's own start is in each player's tone, above
+            if (! isBow || isPluck)
+                g += juce::Decibels::decibelsToGain (juce::jmin (-30.0f, tone.strong[i] + 20.0f), -140.0f) * puff * loudness * (isPluck ? 1.5f : 1.0f);
             v.airStep[i] = ((band[i].isOn ? g * toHiss : 0.0f) - v.air[i]) / (float) hop;
         }
         if (keys != nullptr && v.age <= seconds * 1.5f) v.tap = 0.05f * keys->get() * (0.4f + 0.6f * v.velocity);
@@ -779,6 +797,27 @@ private:
         const auto y = x < 0.0f ? 0.0f : x > (float) (numBody - 1) - 0.001f ? (float) (numBody - 1) - 0.001f : x;
         const auto i = (int) y;
         return tone.body[i] + (y - (float) i) * (tone.body[i + 1] - tone.body[i]);
+    }
+
+    /** The string that slips under the bow: what makes its tone louder and softer at random, and so rough around each partial, and
+        some of the hair to add. Never put into play() itself: the compiler then no longer does the partials there eight at a time, and all of
+        it takes more than twice as long. So does putting this into their loop in most other ways; see what "ten keys" cost in the tests. */
+    EK_BY_ITSELF void scrapeAlong (Player& q, float* rough, float* hair, int n)
+    {
+        const auto turns = q.turnPerSample, until = juce::jmin (0.45f, juce::jmax (2.5f * turns, scrapeOf (kind.from).until / rate));
+        // A noise through a filter that lets a share k of each sample in is quieter by the root of k / (2 - k)
+        const auto slow = 1.0f - std::exp (-twoPi * juce::jlimit (30.0f / rate, 250.0f / rate, 0.35f * turns)), asOne = 1.7320508f * std::sqrt ((2.0f - slow) / slow);
+        const auto high = 1.0f - std::exp (-twoPi * until), low = 1.0f - std::exp (-twoPi * 0.75f * turns);
+        const auto hairAsOne = 1.7320508f / std::sqrt (juce::jmax (0.002f, juce::MathConstants<float>::halfPi * until - 2.0f * turns));
+        for (int i = 0; i < n; ++i)
+        {
+            q.grain += slow * (random() - q.grain);
+            q.hairLow[0] += high * (random() - q.hairLow[0]); q.hairLow[1] += high * (q.hairLow[0] - q.hairLow[1]);
+            q.hairBase += low * (q.hairLow[1] - q.hairBase);
+            rough[i] = 1.0f + juce::jlimit (-0.9f, 1.5f, q.slips * asOne * q.grain);
+            hair[i] = q.hair * hairAsOne * (q.hairLow[1] - q.hairBase);
+            q.slips = juce::jmax (0.0f, q.slips + q.slipsStep); q.hair = juce::jmax (0.0f, q.hair + q.hairStep);
+        }
     }
 
     void play (Voice& v, float* l, float* r, int n)
@@ -826,11 +865,15 @@ private:
                     }
                 for (int k = 0; k < 8; ++k) q.a[from_ + k] = juce::jmax (0.0f, g[k]);
             }
+            const auto isScraping = q.slips > 0.0f || q.slipsStep > 0.0f || q.hair > 0.0f || q.hairStep > 0.0f;
+            float rough[chunk], hair[chunk];
+            if (isScraping) scrapeAlong (q, rough, hair, n);
             q.phase += q.turnPerSample * (float) n; q.phase -= std::floor (q.phase);
             const auto at = q.pan * wide, toLeft = std::sqrt (0.5f * (1.0f - at)) * 1.41421f, toRight = std::sqrt (0.5f * (1.0f + at)) * 1.41421f;
             for (int i = 0; i < n; ++i)
             {
                 auto y = lanes[i][0] + lanes[i][1] + lanes[i][2] + lanes[i][3] + lanes[i][4] + lanes[i][5] + lanes[i][6] + lanes[i][7];
+                if (isScraping) y = y * rough[i] + hair[i];
                 if (isGrowling) y *= growls[i];
                 l[i] += y * toLeft; r[i] += y * toRight;
             }

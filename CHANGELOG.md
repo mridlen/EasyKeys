@@ -4,6 +4,10 @@ What each release of EasyKeys brings, newest first. The [releases page](https://
 
 <!-- A release whose number has a heading here shows what is under it on its page. Keep every paragraph and point on one line: GitHub breaks the lines there where they are broken here. -->
 
+## 1.0.2
+
+- **Modelled Strings**: the bow no longer hits like a drum at the start of each note. Its scrape is now a roughness in the string's own tone, as strong as on recordings or a little less, for each player at their own time and place. *Bite* goes all the way down, and also makes notes start sooner; *Noise* turns down the scrape as well as the bow's hiss. Songs with it will sound different from before.
+
 ## 1.0.1
 
 Seven new instruments, a better Modelled Piano and Modelled Strings, and a size for the plugin's window. Songs from 1.0.0 open as they are; one that uses what is new here needs 1.0.1
