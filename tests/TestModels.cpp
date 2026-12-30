@@ -463,5 +463,43 @@ EK_GROUP ("modelled brass", "modelled woodwinds", "modelled strings")
         x = play (q.c, { { 0.0, on (60) } }, 2.0)[0];
         double least = 1, most = 0; for (double t = 0.8; t < 1.8; t += 0.015) { const auto r = rmsOf (x, t, t + 0.015); least = juce::jmin (least, r); most = juce::jmax (most, r); }
         check (least < 0.4 * most, "tremolo is heard as strokes");
+        // The hiss of the bow goes with its strokes: what is left between the partials, high up where they are faint, with the noise turned up
+        const auto hissOf = [&] (float stroke, double from, double to)
+        {
+            // The same notes with and without it have the same tone, so the difference is the hiss alone
+            const auto with_ = [&] (float noise) { q.m.apply (with ({ { "stroke", stroke }, { "speed", 5 }, { "tongue", 0 }, { "noise", noise } })); return play (q.c, { { 0.0, on (60) } }, 2.0)[0]; };
+            auto y = with_ (12); const auto without = with_ (-24);
+            for (size_t i = 0; i < y.size(); ++i) y[i] -= without[i];
+            double low = 1, high_ = 0; for (double t = from; t < to; t += 0.02) { const auto r = rmsOf (y, t, t + 0.02); low = juce::jmin (low, r); high_ = juce::jmax (high_, r); }
+            return std::pair { low, high_ };
+        };
+        const auto steady = hissOf (0, 0.6, 1.8), shaken = hissOf (2, 0.6, 1.8), early = hissOf (1, 0.02, 0.1), late = hissOf (1, 1.0, 1.8);
+        check (steady.first > 0.4 * steady.second, "a long bow hisses evenly: " + juce::String (dB (steady.first, steady.second), 1));
+        check (shaken.first < 0.35 * shaken.second, "tremolo's hiss goes with its strokes: " + juce::String (dB (shaken.first, shaken.second), 1));
+        check (early.second > 1.0e-4 && late.second < 0.01 * early.second, "a short bow's hiss ends with it: " + juce::String (dB (late.second, early.second), 1));
+        // The bow's scrape is in the tone: it neither comes before it, as a drum would, nor stands above it
+        for (const auto& [kind, key] : { std::pair { 0, 69 }, { 1, 60 }, { 2, 48 }, { 3, 36 } })
+        {
+            const auto with_ = [&] (float bite, float noise) { q.m.apply (with ({ { "instrument", (float) kind }, { "tongue", bite }, { "noise", noise } })); return play (q.c, { { 0.0, on (key, 0.7f) } }, 1.2)[0]; };
+            const auto usual = with_ (0.4f, 0), full = with_ (1, 0), quiet = with_ (1, -24), none = with_ (0, 0), hardly = with_ (0.01f, 0);
+            const auto name = juce::StringArray { "Violin", "Viola", "Cello", "Double bass" }[kind] + ": ";
+            const auto first = [&] (const std::vector<float>& y) { return dB (rmsOf (y, 0, 0.02), rmsOf (none, 0, 0.02)); };
+            check (first (usual) < 4.5, name + "no burst before the tone: " + juce::String (first (usual), 1));
+            check (first (full) < 12.0, name + "not even with all the bite: " + juce::String (first (full), 1));
+            // Between the partials, while the string catches
+            const auto rough = [&] (const std::vector<float>& y)
+            {
+                double in = 0, out = 0;
+                for (int n = 1; n <= 8; ++n)
+                {
+                    in += std::pow (partOf (y, hz (key) * n, 0.0), 2.0);
+                    for (double k = 0.3; k < 0.71; k += 0.05) out += std::pow (partOf (y, hz (key) * (n + k), 0.0), 2.0);
+                }
+                return std::sqrt (out / in);
+            };
+            check (rough (full) > 1.3 * rough (none), name + "bite roughens the tone: " + juce::String (rough (full) / rough (none), 2));
+            check (rough (hardly) < 1.3 * rough (none), name + "a hundredth of it is next to nothing: " + juce::String (rough (hardly) / rough (none), 2));
+            check (rough (quiet) < 0.8 * rough (full), name + "Noise turns the scrape down too: " + juce::String (rough (quiet) / rough (full), 2));
+        }
     }
 }
