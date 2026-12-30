@@ -13,18 +13,43 @@ How work goes in:
 
 ## Next
 
-### A Filter effect
-Asked 2026-12-30: "one size fits all", to cover all the bases. There is none for a sound's own chain. The EQ has three bands and no low-pass or high-pass, the
-Wah is one voiced peak, and the Envelope Filter and Talking Filter are only pedals in the Pedalboard. Proposed, for the user to change:
-- **Kinds**: low-pass, high-pass, band-pass and notch, at 12 and 24 dB per octave, and a comb and a vowel filter. A few characters for the low-pass and high-pass:
-  clean, and a warmer one that is driven and can ring by itself.
-- **Always in sight**: cutoff, resonance, drive and mix, with the curve to drag, moving as the filter does. Cutoff and resonance glide without steps under a
-  knob, a pedal or MIDI learn.
-- **What moves the cutoff**, each with an amount, up or down, and all usable together: an LFO (several shapes, sample and hold among them, free or in time with the song), how hard
-  one plays (attack and release), and the keys (key tracking). A spread between left and right, for stereo sweeps.
-- **Ready-made sounds**: plain low and high cuts, DJ sweeps, slow and rhythmic sweeps, auto-wah, telephone, vowels.
-- It is an effect like the others, so it also works on the whole song. Mix at 0% leaves the sound as it was, and high resonance must stay safe for the ears.
-- The Wah, the EQ and the pedals stay as they are, so that saved songs sound the same. Songs that use the Filter need a higher number in `src/core/SavedFormat.h`.
+### A Filter effect: one filter to rule them all
+Asked 2026-12-30: not a generic filter, but the full gamut of filter models, with FSM's Philthy for Jeskola Buzz as the example. There is none for a sound's own chain: the EQ
+has three bands and no low-pass or high-pass, the Wah is one voiced peak, and the Envelope Filter and Talking Filter are only pedals in the Pedalboard. What the user asked for is
+the range of models; the lists and the rest are proposed, for the user to change.
+
+**The models**, in families, in a picker that says what each does, as the Pedalboard's does:
+- **FSM's seventeen**, all of Philthy's, under his names: 6L Multipeak, 6L Separated, 6L HiSquelch, 4L Skull D, 4L Twin Peaks, 4L Killah, 4L Phlatt, 2L Phlatt, 2L FrontFlt, 2L LaserOne,
+  2L FMish, Notchez, 6H Relaxed, 6B Plain, 6X BatGuy, 6X Vocal1, 6X Vocal2. Philthy is the filters of his Infector synth, whose source is published:
+  [`FSM/Infector/Filters.cpp`](https://github.com/Buzztrax/buzzmachines/blob/master/FSM/Infector/Filters.cpp), Krzysztof Foltman, Library GPL 2 or later, which fits our licence. Credit him.
+  Each is three two-pole filters in a row, and the name is his recipe: the number is the poles that cut, L, H, B and X are low, high, band and other, and what is left of the
+  three adds peaks or notches at set distances from the cutoff. It is written for 44.1 kHz only: ours must sound the same at every rate. The source is from 2007 and Philthy 0.5
+  from 2003, so compare with the user's own copy by ear.
+- **Classic circuits**, each with its own way of overloading and ringing, "in the style of" and without trademarks: the transistor ladder (6, 12, 18 and 24 dB); the diode ladder of acid
+  basses; the screaming low-pass and high-pass pair of the MS-20; the SEM's sweep from low-pass through notch to high-pass; the Oberheim four-pole and the many mixed modes of
+  the Xpander; the smooth Japanese four-pole of the Jupiter and Juno; the Prophet's; the Steiner-Parker; the dirty Wasp; the harsh Polivoks; the Synthi's; and the low-pass gate that
+  closes like a struck drum.
+- **Clean and exact**: low-pass and high-pass from 6 to 48 dB per octave, band-pass, notch, peak, shelves, tilt and all-pass.
+- **Several at once**: two or three peaks that move together or apart, low-pass with high-pass, rows of notches.
+- **Voices**: vowels to glide between, for a man, a woman and a child, and a choir.
+- **Combs and phases**: combs that add or take away, tuned to the keys; phaser and flanger shapes from 2 to 24 stages; a bank of resonators, for strings, bells, tubes and wood.
+- **Broken on purpose**: filters with distortion inside the loop, that bend their own cutoff or resonance; feedback that screams; sample and hold; ring modulation at the cutoff.
+
+**Around the models**
+- Two filters, A and B, each any model: one after the other, side by side, left and right, or a morph from one to the other.
+- Cutoff, resonance, drive and mix always in sight, and one more knob whose name and work go with the model (spacing, vowel, stages, slope). The curve can be dragged, and moves as the filter does.
+- What moves the cutoff, all usable together: an LFO (several shapes, free or in time with the song), how hard one plays, the keys, and a spread between left and right.
+- Cutoff and resonance glide without steps under a knob, a pedal or MIDI learn. Changing the model while playing doesn't click.
+- Ready-made sounds for every family: at least one for each model, and DJ sweeps, rhythmic sweeps, auto-wah and telephone.
+
+**To mind while building**
+- Look first at what there is: Atomic Galaxy has twenty kinds of filter, and the 3-Osc Analog, Bass Line, Duophonic Synth and Pin Synth have circuits of their own. Those synths must sound the same after.
+  For the rest, [sst-filters](https://github.com/surge-synthesizer/sst-filters) of Surge XT (GPL 3) has ladders, diode, MS-20, Oberheim and Xpander kinds, combs and warping
+  filters: take or write our own, crediting either.
+- Tests for every model: at 44.1, 48 and 96 kHz, cutoff and resonance at both ends and swept fast, nothing invalid or dangerously loud. Models near the same loudness.
+- Only the chosen models take memory and processor time. The circuits that distort need oversampling: measure what the dearest one takes.
+- Model numbers are saved in songs: new ones are only ever added at the end, whatever order the picker shows. Mix at 0% leaves the sound as it was.
+- The Wah, the EQ and the pedals stay as they are. Songs that use the Filter need a higher number in `src/core/SavedFormat.h`.
 
 ### The chips, the samplers, the piano and the strings: what 1.0.1 leaves
 - **A clicking after some 8 hours idle**, which stopped at the first note (3-Osc Analog's Fat Bass, VST3 on Windows, WASAPI, 48 kHz, 1056 samples): the cause isn't known. The
