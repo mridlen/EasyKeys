@@ -463,6 +463,20 @@ EK_GROUP ("modelled brass", "modelled woodwinds", "modelled strings")
         x = play (q.c, { { 0.0, on (60) } }, 2.0)[0];
         double least = 1, most = 0; for (double t = 0.8; t < 1.8; t += 0.015) { const auto r = rmsOf (x, t, t + 0.015); least = juce::jmin (least, r); most = juce::jmax (most, r); }
         check (least < 0.4 * most, "tremolo is heard as strokes");
+        // The hiss of the bow goes with its strokes: what is left between the partials, high up where they are faint, with the noise turned up
+        const auto hissOf = [&] (float stroke, double from, double to)
+        {
+            // The same notes with and without it have the same tone, so the difference is the hiss alone
+            const auto with_ = [&] (float noise) { q.m.apply (with ({ { "stroke", stroke }, { "speed", 5 }, { "tongue", 0 }, { "noise", noise } })); return play (q.c, { { 0.0, on (60) } }, 2.0)[0]; };
+            auto y = with_ (12); const auto without = with_ (-24);
+            for (size_t i = 0; i < y.size(); ++i) y[i] -= without[i];
+            double low = 1, high_ = 0; for (double t = from; t < to; t += 0.02) { const auto r = rmsOf (y, t, t + 0.02); low = juce::jmin (low, r); high_ = juce::jmax (high_, r); }
+            return std::pair { low, high_ };
+        };
+        const auto steady = hissOf (0, 0.6, 1.8), shaken = hissOf (2, 0.6, 1.8), early = hissOf (1, 0.02, 0.1), late = hissOf (1, 1.0, 1.8);
+        check (steady.first > 0.4 * steady.second, "a long bow hisses evenly: " + juce::String (dB (steady.first, steady.second), 1));
+        check (shaken.first < 0.35 * shaken.second, "tremolo's hiss goes with its strokes: " + juce::String (dB (shaken.first, shaken.second), 1));
+        check (early.second > 1.0e-4 && late.second < 0.01 * early.second, "a short bow's hiss ends with it: " + juce::String (dB (late.second, early.second), 1));
         // The bow's scrape is in the tone: it neither comes before it, as a drum would, nor stands above it
         for (const auto& [kind, key] : { std::pair { 0, 69 }, { 1, 60 }, { 2, 48 }, { 3, 36 } })
         {

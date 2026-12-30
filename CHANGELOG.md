@@ -6,7 +6,7 @@ What each release of EasyKeys brings, newest first. The [releases page](https://
 
 ## 1.0.2
 
-- **Modelled Strings**: the bow no longer hits like a drum at the start of each note. Its scrape is now a roughness in the string's own tone, as strong as on recordings or a little less, for each player at their own time and place. *Bite* goes all the way down, and also makes notes start sooner; *Noise* turns down the scrape as well as the bow's hiss. Songs with it will sound different from before.
+- **Modelled Strings**: the bow no longer hits like a drum at the start of each note. Its scrape is now a roughness in the string's own tone, as strong as on recordings or a little less, for each player at their own time and place. *Bite* goes all the way down, and also makes notes start sooner; *Noise* turns down the scrape as well as the bow's hiss, and the hiss now follows each stroke of *Short bows* and *Tremolo*. Songs with it will sound different from before.
 
 ## 1.0.1
 

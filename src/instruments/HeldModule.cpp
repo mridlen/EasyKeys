@@ -691,6 +691,7 @@ private:
         const auto ringing = (isBow ? 1.1f : 0.32f) / 6.0206f * (0.4f + 1.5f * juce::jmin (0.5f, unsteady));
         const auto restless = juce::jmin (2.2f, 2.5f * unsteady) * (isBow && ! isSection ? 2.0f : 1.0f) * std::sqrt (1.0f - goesOn * goesOn) * 1.7320508f;
         const auto comes = how == plucked ? 0.0f : (how == shortBow ? 0.2f : how == tremolo ? 0.5f : 1.0f) * juce::jmin (isBow ? 8.0f : 6.0f, faster);
+        auto drawn = 0.0f; // how fast the bows move, all players' power together: the hiss of the hair goes with it
         for (int p = 0; p < mostPlayers; ++p)
         {
             auto& q = v.players[(size_t) p];
@@ -711,6 +712,7 @@ private:
             auto extra = lgScale + (unsteady * 1.1f * q.level + 0.055f * depthOf * kind.swings * swing) / 6.02f;
             auto tilt = 0.012f * depthOf * kind.swings * swing; // more breath is brighter too
             auto dies = 0.0f;
+            const auto unstroked = extra;
             if (how == tremolo)
             {
                 q.bow += seconds * speed->natural() * 0.5f * (0.93f + 0.14f * q.pace * (1.0f + 0.3f * q.wander)); q.bow -= std::floor (q.bow);
@@ -719,6 +721,7 @@ private:
             }
             else if (how == shortBow) { const auto x = q.age - late; extra -= 9.966f * juce::jmax (0.0f, x - 0.035f) / (0.45f * std::pow (kind.plucked, 0.7f)); }
             else if (how == plucked) dies = 9.966f * juce::jmax (0.0f, q.age - late) / juce::jmax (0.15f, kind.plucked * std::exp2 ((tone.heights[1] - pitch) / 20.0f));
+            if (how == tremolo || how == shortBow) drawn += isIn ? std::exp2 (2.0f * (extra - unstroked)) : 0.0f;
             const auto lg = lgF + c / 1200.0f + q.body, steps = (lgF + 3.0f + c / 1200.0f) * (float) Resonances::perOctave + (float) q.from;
             tilt = tilt * 0.4982892f + q.tilt;
             const auto sounding = q.age - late, settles = std::exp (-juce::jmax (0.0f, sounding) / 0.09f);
@@ -768,13 +771,14 @@ private:
             v.tubeAt = juce::jlimit (4.0f, (float) tubeSize - 3.0f, rate / f0 * (windy.isShut ? 0.5f : 1.0f));
             ringsBy = windy.isShut ? -windy.rings : windy.rings;
         }
+        const auto stroked = how == tremolo || how == shortBow ? std::sqrt (drawn / (float) many) : 1.0f;
         const auto toHiss = std::sqrt (0.5f * rate) / 0.57735f * 0.70711f;
         const auto puff = v.puff * tongue->get() * (isBow ? juce::Decibels::decibelsToGain (noise->natural()) : 1.0f);
         const auto extraAir = noise->natural() + heavy + (how == harmonic ? 5.0f : 0.0f) + 7.0f * overblown + (isBow ? 8.0f : 0.0f) * closer * closer + breathes;
         for (int i = 0; i < numNoise; ++i)
         {
             auto db = tone.soft[i] + blown * (tone.strong[i] - tone.soft[i]) + extraAir + (isWind ? 5.0f * juce::jmin (0.8f, human->get()) * juce::jlimit (-2.5f, 2.0f, v.sways[i]) : 0.0f);
-            auto g = isPluck ? 0.0f : juce::Decibels::decibelsToGain (juce::jmin (-24.0f, db), -140.0f) * loudness;
+            auto g = isPluck ? 0.0f : juce::Decibels::decibelsToGain (juce::jmin (-24.0f, db), -140.0f) * loudness * stroked;
             if (isSection && noiseFrom * std::exp2 ((float) i) > 3000.0f) g *= 0.8f;
             // A bow's own start is in each player's tone, above
             if (! isBow || isPluck)
