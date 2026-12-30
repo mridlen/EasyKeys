@@ -3,6 +3,9 @@
 #include <atomic>
 #include <cstdio>
 #include "Tests.h"
+#if JUCE_LINUX
+ #include <dlfcn.h>
+#endif
 #include "effects/Sequencer.h"
 #include "effects/Pedalboard.h"
 #include "ui/PedalboardPanel.h"
@@ -116,6 +119,12 @@ int main (int argc, char** argv)
     const juce::ScopedJuceInitialiser_GUI juceInit;
     const juce::ScopedNoDenormals noDenormals;
     const juce::ArgumentList args (argc, argv);
+
+   #if JUCE_LINUX
+    // X11 makes tables when the first cursor needs them, and keeps them. JUCE unloads it at the end, and the memory check, which looks after
+    // that, then takes them for leaks. So it stays loaded here; where there is none, nothing needs it
+    dlopen ("libX11.so.6", RTLD_NOW | RTLD_NODELETE);
+   #endif
 
     // Plugins run in another copy of this very program
     PluginWorker::extraFormats = [] (juce::AudioPluginFormatManager& m) { m.addFormat (std::make_unique<TestFormat>()); };
