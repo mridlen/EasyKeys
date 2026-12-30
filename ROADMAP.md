@@ -13,6 +13,19 @@ How work goes in:
 
 ## Next
 
+### A Filter effect
+Asked 2026-12-30: "one size fits all", to cover all the bases. There is none for a sound's own chain. The EQ has three bands and no low-pass or high-pass, the
+Wah is one voiced peak, and the Envelope Filter and Talking Filter are only pedals in the Pedalboard. Proposed, for the user to change:
+- **Kinds**: low-pass, high-pass, band-pass and notch, at 12 and 24 dB per octave, and a comb and a vowel filter. A few characters for the low-pass and high-pass:
+  clean, and a warmer one that is driven and can ring by itself.
+- **Always in sight**: cutoff, resonance, drive and mix, with the curve to drag, moving as the filter does. Cutoff and resonance glide without steps under a
+  knob, a pedal or MIDI learn.
+- **What moves the cutoff**, each with an amount, up or down, and all usable together: an LFO (several shapes, sample and hold among them, free or in time with the song), how hard
+  one plays (attack and release), and the keys (key tracking). A spread between left and right, for stereo sweeps.
+- **Ready-made sounds**: plain low and high cuts, DJ sweeps, slow and rhythmic sweeps, auto-wah, telephone, vowels.
+- It is an effect like the others, so it also works on the whole song. Mix at 0% leaves the sound as it was, and high resonance must stay safe for the ears.
+- The Wah, the EQ and the pedals stay as they are, so that saved songs sound the same. Songs that use the Filter need a higher number in `src/core/SavedFormat.h`.
+
 ### The chips, the samplers, the piano and the strings: what 1.0.1 leaves
 - **A clicking after some 8 hours idle**, which stopped at the first note (3-Osc Analog's Fat Bass, VST3 on Windows, WASAPI, 48 kHz, 1056 samples): the cause isn't known. The
   counters of silence that were found while looking for it can no longer overflow, but they didn't explain a sound. If it comes back: which DAW, and whether its meter shows it.
