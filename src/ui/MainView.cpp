@@ -1488,7 +1488,14 @@ void MainView::showPresets (Module& m, juce::Component& button)
     if (! ready.empty())
     {
         menu.addSectionHeader ("Ready-made");
-        for (int i = 0; i < (int) ready.size(); ++i) menu.addItem (readyFrom + i, ready[(size_t) i].name);
+        for (int i = 0; i < (int) ready.size();)
+        {
+            if (ready[(size_t) i].group.isEmpty()) { menu.addItem (readyFrom + i, ready[(size_t) i].name); ++i; continue; }
+            juce::PopupMenu group;
+            const auto name = ready[(size_t) i].group;
+            for (; i < (int) ready.size() && ready[(size_t) i].group == name; ++i) group.addItem (readyFrom + i, ready[(size_t) i].name);
+            menu.addSubMenu (name, group);
+        }
     }
     menu.addSectionHeader ((ready.empty() ? "Presets of " : "Your presets of ") + m.displayName());
     for (int i = 0; i < names.size(); ++i) menu.addItem (loadFrom + i, names[i]);

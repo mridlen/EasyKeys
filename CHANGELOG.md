@@ -4,6 +4,10 @@ What each release of EasyKeys brings, newest first. The [releases page](https://
 
 <!-- A release whose number has a heading here shows what is under it on its page. Keep every paragraph and point on one line: GitHub breaks the lines there where they are broken here. -->
 
+## 1.0.3
+
+- **Filter**, a new effect: one filter to rule them all. Over a hundred models, two at a time: all seventeen of FSM's Philthy for Jeskola Buzz, classic circuits, clean filters from 6 to 48 dB per octave, several peaks or notches at once, voices, combs, phasers, things that ring, and some that are broken on purpose. An LFO, an envelope that the notes start, how hard you play and the keys can move them. Songs that use it need 1.0.3.
+
 ## 1.0.2
 
 - **Modelled Strings**: the bow no longer hits like a drum at the start of each note. Its scrape is now a roughness in the string's own tone, as strong as on recordings or a little less, for each player at their own time and place. *Bite* goes all the way down, and also makes notes start sooner; *Noise* turns down the scrape as well as the bow's hiss, and the hiss now follows each stroke of *Short bows* and *Tremolo*. Songs with it will sound different from before.

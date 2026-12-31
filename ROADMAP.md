@@ -13,6 +13,12 @@ How work goes in:
 
 ## Next
 
+### The Filter: what could follow
+From the Filter effect (PR #43, below):
+- **To be judged by ear by the user**: FSM's seventeen beside their own copy of Philthy 0.5, whose source is four years older than the one that was used (his 6X and Notchez models
+  above all), and the classic circuits, which are in the style of their kinds and were set by measurement.
+- More of FSM's: Philta has models of its own.
+
 ### The chips, the samplers, the piano and the strings: what 1.0.1 leaves
 - **A clicking after some 8 hours idle**, which stopped at the first note (3-Osc Analog's Fat Bass, VST3 on Windows, WASAPI, 48 kHz, 1056 samples): the cause isn't known. The
   counters of silence that were found while looking for it can no longer overflow, but they didn't explain a sound. If it comes back: which DAW, and whether its meter shows it.
@@ -104,6 +110,10 @@ On 2026-12-28 the user hadn't noticed it in a very long time, so it may be gone 
 They will say if they catch it while it happens.
 
 ## In review
+
+- **A Filter effect: one filter to rule them all** (asked 2026-12-30, PR #43): over a hundred models in eight families, FSM's seventeen first, two at a time and in five ways,
+  with an LFO, an envelope that the notes start, touch and the keys to move them, a menu in parts that says what each does, curves measured on the filter itself, and a ready-made setting for every model.
+  Songs that use it are saved as format 3, with the models by name, so that the list can grow in any order.
 
 - **1.0.1: more chips, two samplers, the piano, the strings and the plugin's window** (asked 2026-12-29, PR #40): five chiptune synths (Pocket Console, 16-Bit Computer, Early Console,
   Small Waves, Sound Card), the 8-Bit Console's *Cartridge* page, the SoundFont Player and the Tracker Sampler; the Modelled Piano's start and the Modelled Strings' bow, measured against recordings;

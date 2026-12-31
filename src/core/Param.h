@@ -22,6 +22,14 @@ public:
         bool bipolar = false; // knob arc is drawn from the centre
         std::function<float (float)> toNatural;      // normalised -> engine/display units
         std::function<juce::String (float)> toText;  // normalised -> text
+
+        // For a choice of very many: where each group begins, and a few words about each. The menu is then in parts.
+        struct Group { juce::String name; int first; };
+        std::vector<Group> groups {};
+        juce::StringArray about {};
+        // For a knob that does something else with each choice of another: what it is called now, and what that depends on
+        std::function<juce::String()> calledNow {};
+        std::vector<Param*> callers {};
     };
 
     explicit Param (Spec);

@@ -162,6 +162,14 @@ were made for EasyKeys. The recordings are made by the program itself.
 
 **Flanger**, **Bit Crusher**, **Frequency Shifter**, **Harmonizer**, **Shimmer**, **Granular Delay** and **Looper** were made for EasyKeys.
 
+**Filter** was made for EasyKeys, with other people's knowledge in it. Its first seventeen models are the filters of the Infector synth and the
+Philthy effect for Jeskola Buzz by Krzysztof Foltman (FSM), under his own names, from his source: copyright 2007 Krzysztof Foltman. Licence: GNU Library
+General Public License, version 2 or later. Changed for EasyKeys: they sound the same at every sample rate and can be swept, and a higher cutoff moves all of
+them up. https://github.com/Buzztrax/buzzmachines. The way its clean filters are computed is Andrew Simper's (*Solving the continuous SVF equations using trapezoidal
+integration*, 2013), the ladders and loops without a delay are after Vadim Zavalishin's *The Art of VA Filter Design*, and the vowels are
+the averages that Gordon Peterson and Harold Barney measured (1952). The classic circuits are in the style of their kinds, not measured on anybody's machine;
+their code is our own.
+
 **Vocoder** and its sounds were made for EasyKeys.
 
 **Grand piano** recordings are the Salamander Grand Piano by Alexander Holm, a Yamaha C5, with tuning by Markus Fiedler and key mapping by kinwie. Licence: CC BY 3.0, https://creativecommons.org/licenses/by/3.0/. Changed for EasyKeys: eight of the sixteen velocity layers, 16 bits, and the silence before each note removed. https://github.com/sfzinstruments/SalamanderGrandPiano
