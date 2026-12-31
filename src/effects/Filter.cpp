@@ -90,7 +90,7 @@ private:
 class Filter final : public Module
 {
 public:
-    Filter() : Module ({ "filter", "Filter", "One filter to rule them all: " + juce::String ((int) filters::models().size()) + " models, two at a time", 0xff5fd6d0 })
+    Filter() : Module ({ "filter", "Filter", juce::String ((int) filters::models().size()) + " models, two at a time", 0xff5fd6d0 })
     {
         for (int f = 0; f < 2; ++f)
         {
@@ -143,7 +143,7 @@ public:
                                         { onlyWithB ({ "cutoffB", "Cutoff" }), onlyWithB ({ "resonanceB", "Resonance" }), onlyWithB ({ "shapeB", "Character" }) } }, picture (1) };
         Section all { "Together", 1.3f, { { { "routing", "Filters" } }, { { "drive", "Drive" }, onlyWithB ({ "blend", "A to B" }), { "mix", "Mix" }, { "level", "Level" } } } };
         Section lfo { "LFO", 1.5f, { { { "wave", "Shape" }, { "follow", "Tempo" } },
-                                     { { "rate", "Speed" }, { "amount", "Amount" }, { "stereo", "Stereo" }, onlyWithB ({ "morphing", "To A to B" }) } } };
+                                     { { "rate", "Speed" }, { "amount", "Amount" }, { "stereo", "Stereo" }, onlyWithB ({ "morphing", "Morph" }) } } };
         Section played { "How hard you play", 1.4f, { { { "touch", "Amount" }, { "sense", "Sensitivity" }, { "attack", "Attack" }, { "release", "Release" } } } };
         Section where { "Keys and sides", 0.8f, { { { "keys", "Keys" }, { "spread", "Apart" } } } };
         return { { "Filters", { { a, b, all } } }, { "Movement", { { lfo, played, where } } } };
@@ -320,6 +320,8 @@ public:
 
 protected:
     // The models by name, so that the list can grow in any order
+    juce::String madeBy() const override { return "FSM's are by Krzysztof Foltman (LGPL), changed for EasyKeys"; }
+
     void saveExtra (juce::XmlElement& xml) const override
     {
         for (size_t f = 0; f < 2; ++f)

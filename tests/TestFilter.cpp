@@ -189,6 +189,7 @@ static float model (const char* id) { return (float) filters::indexOf (id); }
 EK_TEST ("the filter effect")
 {
     const auto f = createFilter();
+    check (f->madeBy().contains ("Krzysztof Foltman"), "it says whose FSM's filters are");
     const auto at = [] (const std::vector<float>& x, double hz) { return partOf (x, hz, 0.3); };
     const auto both = [&] { auto x = toneOf (200, 0.2f, 0.8); const auto y = toneOf (5000, 0.2f, 0.8); for (size_t i = 0; i < x.size(); ++i) x[i] += y[i]; return x; }();
 

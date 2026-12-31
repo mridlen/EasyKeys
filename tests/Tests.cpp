@@ -422,6 +422,7 @@ int main (int argc, char** argv)
         for (const auto& later : laterInstruments()) cost (later.name, [&later] { return std::unique_ptr<juce::AudioProcessor> (later.make().release()); });
         cost ("PluginModule", [] { return std::make_unique<PluginModule>(); });
         cost ("drive", [] { return std::unique_ptr<juce::AudioProcessor> (createDrive().release()); });
+        cost ("filter", [] { return std::unique_ptr<juce::AudioProcessor> (createFilter().release()); });
         cost ("eq", [] { return std::unique_ptr<juce::AudioProcessor> (createEq().release()); });
         cost ("chorus", [] { return std::unique_ptr<juce::AudioProcessor> (createChorus().release()); });
         cost ("delay", [] { return std::unique_ptr<juce::AudioProcessor> (createDelay().release()); });
@@ -711,7 +712,11 @@ int main (int argc, char** argv)
                 while (c.numEffects() > 0) c.removeEffect (0);
                 for (size_t t = from; t < juce::jmin (types.size(), from + Chain::maxEffects); ++t)
                     if (auto* m = c.addEffect (types[t].id, c.numEffects())) m->enabled = false;
-                for (int i = 0; i < c.numEffects(); ++i) { view.show (c.effectAt (i)); save (c.effectAt (i).info.id); }
+                for (int i = 0; i < c.numEffects(); ++i)
+                {
+                    view.show (c.effectAt (i)); save (c.effectAt (i).info.id);
+                    if (c.effectAt (i).info.id == "filter") { view.show (c.effectAt (i), 1); save ("filter-movement"); }
+                }
             }
             while (c.numEffects() > 3) c.removeEffect (3);
             c.swapEffect (0, "drive"); c.effectAt (2).enabled = true;
