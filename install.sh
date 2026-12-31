@@ -50,6 +50,12 @@ else
     jobs=2
 fi
 
+# The version shown is counted from the newest release's tag, which GitHub adds some time after the code it is of: a pull
+# before then goes without it. The version is only a name, so without a connection the build goes on.
+if [ -e .git ] && command -v git >/dev/null; then
+    GIT_TERMINAL_PROMPT=0 git fetch --quiet --tags || echo "Could not ask for the newest release's tag: the version shown may be an earlier one's." >&2
+fi
+
 set -- -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix" -DEASYKEYS_PLUGIN="$withPlugin"
 if [ ! -f "$build/CMakeCache.txt" ] && command -v ninja >/dev/null; then set -- "$@" -G Ninja; fi
 cmake -S . -B "$build" "$@"
