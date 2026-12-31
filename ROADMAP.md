@@ -6,12 +6,21 @@ up to date: add an item when it's asked for, and move it to **Done** when its pu
 How work goes in:
 - Each batch of changes goes up as one pull request from its own branch, never straight to `main`.
 - Before a pull request: the release tests, then the full memory (ASAN) and thread (TSAN) checks from clean builds.
-- Builds use two jobs at most (`-j2`).
+- Builds use six jobs at most (`-j6`), as `CLAUDE.md` says.
 - CI must stay green on Linux, macOS and Windows. Tests wait for conditions, never for fixed times.
 - What an older EasyKeys would lose from a song raises the number in `src/core/SavedFormat.h`. Songs from every release keep opening.
 - Every instrument, sample set, impulse response or library added is credited in `CREDITS.md` and in the app.
 
 ## Next
+
+### The next release (asked 2026-12-31)
+More is to go into it than the screenshots; the user is choosing.
+- **A General MIDI player that loads SoundFonts.** The SoundFont Player reads the files already, one instrument at a time. Missing: sixteen channels with an
+  instrument each, program and bank changes for each channel (a program change picks a layout today), and drums on channel 10. To be decided: whether it also
+  plays `.mid` files. The user finds and loads the SoundFont; a set to download is possible too, as it needs a licence that fits, not the GPL itself: Debian
+  gives FluidR3 GM and MuseScore General as MIT. Read the licence in the very file before offering it.
+- **Linux: an AppImage, then perhaps a Flatpak.** The AppImage first, as it can use the plugins on the system, which a Flatpak's sandbox makes hard. Built on an older
+  system than today's Ubuntu 24.04, for an older glibc. To check: that the plugin helpers, which are the program started again, start from inside it.
 
 ### The Filter: what could follow
 From the Filter effect (PR #43, below):
@@ -25,13 +34,12 @@ From the Filter effect (PR #43, below):
 - **The size of the plugin's window** is to be tried in Jeskola Buzz with the Polac VST loader, where it was missed.
 - **The piano and the strings** are nearer to the recordings by measurement; how near they are by ear is for the user to say. Not measured for the strings: slurs, the end of
   a note, short bows and plucking. Scripts: `~/.cache/easykeys/piano-harp` and `~/.cache/easykeys/strings-synthetic` on the laptop.
-- **SoundFonts**: a General MIDI set to download, if one is found whose licence is clear; modulators other than those for velocity; `.sfz`.
+- **SoundFonts**: modulators other than those for velocity; `.sfz`.
 - **Tracker sampler**: several recordings over the keyboard, and the instruments out of `.mod`, `.xm` and `.it` files.
 - **Chips**: recorded samples on the 8-Bit Console and the pocket one's wave channel.
 
 ### After 1.0
 Good to have, from the list made for 1.0 (2026-12-27):
-- The Linux download is a bare program, without the menu entry and icon, and needs glibc 2.38. An AppImage or Flatpak built on an older system would do for both.
 - An installer for Windows. Signing it costs money, as Apple's does: decided 2026-12-27, no paid signature for the Mac.
 - A short page for somebody new: download, first sound, connect a keyboard. The README is a reference.
 - A place to report bugs: a form on GitHub that asks for the version, the system and the song.
@@ -111,16 +119,7 @@ They will say if they catch it while it happens.
 
 ## In review
 
-- **A Filter effect: one filter to rule them all** (asked 2026-12-30, PR #43): over a hundred models in eight families, FSM's seventeen first, two at a time and in five ways,
-  with an LFO, an envelope that the notes start, touch and the keys to move them, a menu in parts that says what each does, curves measured on the filter itself, and a ready-made setting for every model.
-  Songs that use it are saved as format 3, with the models by name, so that the list can grow in any order.
-
-- **1.0.1: more chips, two samplers, the piano, the strings and the plugin's window** (asked 2026-12-29, PR #40): five chiptune synths (Pocket Console, 16-Bit Computer, Early Console,
-  Small Waves, Sound Card), the 8-Bit Console's *Cartridge* page, the SoundFont Player and the Tracker Sampler; the Modelled Piano's start and the Modelled Strings' bow, measured against recordings;
-  a size for the VST3's window; counters of silence that can't overflow. Songs that use what is new are saved as format 2.
-
-- **EasyKeys 1.0.0** (asked 2026-12-28): `CHANGELOG.md`, with what 1.0 is, which the release shows on its page. Later releases show what is written there under their
-  number, if anything, above the list of pull requests. `EASYKEYS_STAGE` is empty, so the merge publishes 1.0.0, and every one after it 1.0.1, 1.0.2 and so on.
+- **Screenshots in the README** (asked 2026-12-31), made by `easykeys_tests --screenshots=docs/screenshots`, so that they can be made anew when the screen changes.
 
 ## Ideas mentioned, not scheduled
 - **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
@@ -132,6 +131,14 @@ They will say if they catch it while it happens.
 
 ## Done
 
+- **A Filter effect: one filter to rule them all** (asked 2026-12-30, PR #43): over a hundred models in eight families, FSM's seventeen first, two at a time and in five ways,
+  with an LFO, an envelope that the notes start, touch and the keys to move them, a menu in parts that says what each does, curves measured on the filter itself, and a ready-made setting for every model.
+  Songs that use it are saved as format 3, with the models by name, so that the list can grow in any order.
+- **1.0.1: more chips, two samplers, the piano, the strings and the plugin's window** (asked 2026-12-29, PR #40): five chiptune synths (Pocket Console, 16-Bit Computer, Early Console,
+  Small Waves, Sound Card), the 8-Bit Console's *Cartridge* page, the SoundFont Player and the Tracker Sampler; the Modelled Piano's start and the Modelled Strings' bow, measured against recordings;
+  a size for the VST3's window; counters of silence that can't overflow. Songs that use what is new are saved as format 2.
+- **EasyKeys 1.0.0** (asked 2026-12-28, published 2026-12-29): `CHANGELOG.md`, with what 1.0 is, which the release shows on its page. Later releases show what is written there under their
+  number, if anything, above the list of pull requests. `EASYKEYS_STAGE` is empty, so the merge publishes 1.0.0, and every one after it 1.0.1, 1.0.2 and so on.
 - **The last things before 1.0** (asked 2026-12-28, PR #38):
   - A program built with `install.sh` says which release it comes after and by how many changes, `1.0.0-rc.1+3`, where it said `1.0.0`.
   - The version is beside *EasyKeys* in the top left corner, so that a picture of the screen shows it.

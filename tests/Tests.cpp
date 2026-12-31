@@ -675,6 +675,76 @@ int main (int argc, char** argv)
         return opened.wasOk() ? 0 : 1;
     }
 
+    if (args.containsOption ("--screenshots")) // the README's pictures: --screenshots=docs/screenshots
+    {
+        const auto folder = args.getExistingFolderForOption ("--screenshots");
+        bool found = true;
+        // A song of its own for each, so that all that is on the picture belongs together
+        const auto picture = [&] (const juce::String& name, const juce::StringArray& sounds, const std::function<void (MainView&, Song&)>& arrange)
+        {
+            Song song;
+            AudioHost host (song);
+            SongLibrary songs (temp);
+            MainView view (song, host, library, songs, nullptr);
+            view.setSize (1280, 800);
+            for (int i = 0; i < sounds.size(); ++i)
+            {
+                // An instrument, or an instrument's sound: "Pin Synth/Pin Fanfare"
+                const auto instrument = sounds[i].upToFirstOccurrenceOf ("/", false, false), sound = sounds[i].fromFirstOccurrenceOf ("/", false, false);
+                auto entry = library.defaultSound (instrument);
+                if (sound.isNotEmpty())
+                {
+                    entry = -1;
+                    for (size_t e = 0; e < library.entries().size(); ++e) if (library.entries()[e].name == sound) { entry = (int) e; break; }
+                }
+                if (entry < 0) { std::cout << "there is no " << sounds[i] << std::endl; found = false; return; }
+                if (i > 0) view.addPart (PartTabs::NewPart::layer);
+                view.loadSound (entry);
+            }
+            arrange (view, song);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (600);
+            const auto file = folder.getChildFile (name + ".png");
+            file.deleteFile();
+            juce::FileOutputStream out (file);
+            juce::PNGImageFormat().writeImageToStream (view.createComponentSnapshot (view.getLocalBounds()), out);
+        };
+        const auto nothing = [] (MainView&, Song&) {};
+        picture ("analog", { PatchLibrary::ladderName }, nothing);
+        picture ("hyper-synth", { PatchLibrary::hyperName }, nothing);
+        picture ("pin-synth", { "Pin Synth/Pin Fanfare" }, nothing);
+        picture ("sequencer", { "Analog Drums" }, [] (MainView& view, Song& song)
+        {
+            song.name = "Friday Jam";
+            view.show (*view.selectedPart().sound().sequencer());
+        });
+        picture ("keysplit", { PatchLibrary::ladderName, PatchLibrary::organName, PatchLibrary::polyName, PatchLibrary::morphName }, [] (MainView& view, Song& song)
+        {
+            song.name = "Friday Jam";
+            const auto& parts = song.current().keysplit.parts();
+            const int ranges[][2] = { { 0, 47 }, { 48, 71 }, { 60, 83 }, { 84, 127 } };
+            for (size_t i = 0; i < parts.size(); ++i) parts[i]->setRange (ranges[i][0], ranges[i][1]);
+            for (auto* n : { "Verse", "Chorus", "Solo" }) view.addLayout (true)->name = n;
+            view.selectLayout (1);
+            view.showSplit (true);
+        });
+        picture ("filter", { PatchLibrary::supersawName }, [] (MainView& view, Song&)
+        {
+            auto& c = view.selectedPart().chain;
+            if (auto* m = c.addEffect ("filter", 0)) { m->enabled = true; view.show (*m); }
+        });
+        const auto pedals = [] (MainView& view) -> Pedalboard&
+        {
+            auto& c = view.selectedPart().chain;
+            while (c.numEffects() > 0) c.removeEffect (0);
+            auto& board = dynamic_cast<Pedalboard&> (*c.addEffect ("pedalboard", 0));
+            board.enabled = true;
+            board.applyPreset (board.factoryPresets()[0]);
+            return board;
+        };
+        picture ("pedalboard", { PatchLibrary::guitarName }, [&] (MainView& view, Song&) { view.show (pedals (view)); });
+        return found ? 0 : 1;
+    }
+
     if (args.containsOption ("--snapshot")) // pictures of every panel, for checking the design
     {
         const auto folder = args.getExistingFolderForOption ("--snapshot");

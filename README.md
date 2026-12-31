@@ -7,6 +7,23 @@ EasyKeys has fifty instruments of its own and plays the plugins you have. Split 
 keyboards, put up to ten effects on each, arrange them in songs with layouts and set lists, and connect every knob to
 your keyboard's controls. It runs as a program or as a VST3 plugin in a DAW.
 
+![The 3-Osc Analog, with its sounds at the left and its effects above](docs/screenshots/analog.png)
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/hyper-synth.png" alt="The Hyper Synth, one of the virtual analogs"><br>The Hyper Synth, one of the virtual analogs</td>
+<td width="50%"><img src="docs/screenshots/pin-synth.png" alt="The Pin Synth, whose board joins anything to anything"><br>The Pin Synth, whose board joins anything to anything</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/keysplit.png" alt="Four sounds over one keyboard, some of them layered"><br>Four sounds over one keyboard, some of them layered</td>
+<td width="50%"><img src="docs/screenshots/sequencer.png" alt="The sequencer, with the Analog Drums"><br>The sequencer, with the Analog Drums</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/pedalboard.png" alt="A pedalboard, here behind the Modelled Guitar"><br>A pedalboard, here behind the Modelled Guitar</td>
+<td width="50%"><img src="docs/screenshots/filter.png" alt="The Filter, with over a hundred models"><br>The Filter, two models at a time</td>
+</tr>
+</table>
+
 - [Instruments](#instruments): [drum machines](#drum-machines), [guitars and basses](#guitars-and-basses), [mallets and bells](#mallets-and-bells),
   [organs and keys](#organs-and-keys), [samplers](#samplers), [plugins](#plugins), and synths: [analog monos](#synths-analog-monos), [analog polys](#synths-analog-polys),
   [chiptune](#synths-chiptune), [digital](#synths-digital), [virtual analog](#synths-virtual-analog), [voices](#synths-voices)
@@ -681,6 +698,7 @@ Tests render audio offline and play every factory sound:
     .../easykeys_tests --jobs=2                  # two sections at a time
     .../easykeys_tests --section="hyper synth"   # those with that in their name; --list-sections names them all
     .../easykeys_tests --snapshot=some/folder    # PNG of every panel
+    .../easykeys_tests --screenshots=docs/screenshots   # the pictures at the top of this file, made anew
     .../easykeys_tests --vst3=path/to/EasyKeys.vst3   # loads the plugin as a DAW does
 
 They are in sections, by subject in `tests/Test*.cpp`, and each runs in a process of its own: one that crashes or runs out of
