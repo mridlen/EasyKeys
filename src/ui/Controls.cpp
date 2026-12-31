@@ -164,43 +164,22 @@ private:
 };
 
 /** For a choice of very many: a part of the menu for each group, with a few words about each. */
-class GroupedMenu final : public juce::ComboBox
+static void addInGroups (juce::ComboBox& box, const Param::Spec& s, const juce::StringArray& names)
 {
-public:
-    explicit GroupedMenu (const Param& p) : param (p) {}
-
-    void showPopup() override
+    for (size_t g = 0; g < s.groups.size(); ++g)
     {
-        const auto& s = param.spec;
-        juce::PopupMenu m;
-        m.setLookAndFeel (&getLookAndFeel());
-        for (size_t g = 0; g < s.groups.size(); ++g)
+        juce::PopupMenu part;
+        const auto end = g + 1 < s.groups.size() ? s.groups[g + 1].first : s.steps;
+        for (int i = s.groups[g].first; i < end; ++i)
         {
-            juce::PopupMenu part;
-            const auto end = g + 1 < s.groups.size() ? s.groups[g + 1].first : s.steps;
-            for (int i = s.groups[g].first; i < end; ++i)
-            {
-                juce::PopupMenu::Item item (getItemText (i));
-                item.itemID = i + 1;
-                item.isTicked = i + 1 == getSelectedId();
-                item.shortcutKeyDescription = s.about[i];
-                part.addItem (item);
-            }
-            const auto isHere = getSelectedId() > s.groups[g].first && getSelectedId() <= end;
-            m.addSubMenu (s.groups[g].name, part, true, nullptr, isHere);
+            juce::PopupMenu::Item item (names[i]);
+            item.itemID = i + 1;
+            item.shortcutKeyDescription = s.about[i];
+            part.addItem (item);
         }
-        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (getWidth()),
-                         [box = juce::Component::SafePointer<GroupedMenu> (this)] (int chosen)
-        {
-            if (box == nullptr) return;
-            box->hidePopup();
-            if (chosen > 0) box->setSelectedId (chosen);
-        });
+        box.getRootMenu()->addSubMenu (s.groups[g].name, part);
     }
-
-private:
-    const Param& param;
-};
+}
 
 Selector::Selector (Param& p, juce::String n, juce::Colour c, const juce::StringArray& brief)
     : param (p), name (std::move (n)), accent (c),
@@ -216,10 +195,10 @@ Selector::Selector (Param& p, juce::String n, juce::Colour c, const juce::String
         juce::StringArray whole;
         for (int i = 0; i < p.spec.steps; ++i) whole.add (p.spec.toText (valueAt (i)));
         jassert (brief.isEmpty() || brief.size() == whole.size());
-        if (! p.spec.groups.empty()) menu = std::make_unique<GroupedMenu> (p);
-        else if (brief.isEmpty())    menu = std::make_unique<juce::ComboBox>();
-        else                         menu = std::make_unique<BriefMenu> (whole);
-        menu->addItemList (brief.isEmpty() ? whole : brief, 1);
+        if (brief.isEmpty()) menu = std::make_unique<juce::ComboBox>();
+        else                 menu = std::make_unique<BriefMenu> (whole);
+        if (p.spec.groups.empty()) menu->addItemList (brief.isEmpty() ? whole : brief, 1);
+        else                       addInGroups (*menu, p.spec, whole);
         menu->setSelectedId (p.choiceIndex() + 1, juce::dontSendNotification);
         menu->setWantsKeyboardFocus (false);
         menu->setTitle (p.spec.name);

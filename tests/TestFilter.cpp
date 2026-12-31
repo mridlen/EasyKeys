@@ -282,6 +282,25 @@ EK_TEST ("the filter is saved by its models' names")
     auto& g = d.effectAt (0);
     check (g.info.id == "filter" && g.param ("modelA").choiceIndex() == filters::indexOf ("fsm-killah") && g.param ("modelB").choiceIndex() == filters::indexOf ("bell")
            && std::abs (g.param ("cutoffA").natural() - 777.0f) < 1.0f, "with the same models and knobs");
+    // The menu has a part for each family, with a few words about each model, and choosing there chooses
+    {
+        const auto control = makeControl (g.param ("modelA"), "Model", juce::Colours::white);
+        juce::ComboBox* menu = nullptr;
+        for (auto* child : control->getChildren()) if (auto* box = dynamic_cast<juce::ComboBox*> (child)) menu = box;
+        int parts = 0, inside = 0, about = 0;
+        if (menu != nullptr)
+            for (juce::PopupMenu::MenuItemIterator it (*menu->getRootMenu(), false); it.next();)
+                if (const auto& item = it.getItem(); item.subMenu != nullptr)
+                {
+                    ++parts;
+                    for (juce::PopupMenu::MenuItemIterator in (*item.subMenu, false); in.next();) { ++inside; about += in.getItem().shortcutKeyDescription.isNotEmpty(); }
+                }
+        check (parts == filters::numFamilies && inside == (int) models().size() && about == inside, "the menu is in " + juce::String (parts) + " parts, with " + juce::String (inside) + " models");
+        check (menu != nullptr && menu->getText() == "4L Killah", "and shows the one that plays");
+        if (menu != nullptr) menu->setSelectedId (filters::indexOf ("acid") + 1, juce::sendNotificationSync);
+        check (g.param ("modelA").choiceIndex() == filters::indexOf ("acid"), "choosing there chooses");
+        g.param ("modelA").set (Module::positionOf (g.param ("modelA"), model ("fsm-killah")));
+    }
     check (g.param ("modelA").text() == "4L Killah" && g.param ("shapeA").text().startsWith ("Thinning"), "which go by their names: " + g.param ("shapeA").text());
 }
 

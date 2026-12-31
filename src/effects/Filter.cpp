@@ -322,7 +322,12 @@ protected:
     // The models by name, so that the list can grow in any order
     void saveExtra (juce::XmlElement& xml) const override
     {
-        for (size_t f = 0; f < 2; ++f) xml.setAttribute (f == 0 ? "modelA" : "modelB", filters::models()[(size_t) knobs[f].model->choiceIndex()].id);
+        for (size_t f = 0; f < 2; ++f)
+        {
+            const auto* name = f == 0 ? "modelA" : "modelB";
+            xml.setAttribute (name, filters::models()[(size_t) knobs[f].model->choiceIndex()].id);
+            if (auto* p = xml.getChildByAttribute ("id", name)) p->removeAttribute ("value"); // where it is in the list may change
+        }
     }
     void loadExtra (const juce::XmlElement& xml) override
     {
