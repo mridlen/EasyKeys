@@ -297,7 +297,8 @@ are effects go in the same row.
   what each does. There are two filters, A and B, each of any model: only A, A into B, side by side, one on the left and one on the right, or a
   morph from one to the other. The curves show what they do to the sound, and can be dragged. *Character* is what each model
   has of its own, such as the slope, the vowels' mouth or the brightness of a string. On the *Movement* page an LFO, by itself or in time
-  with the song, how hard you play and the keys move the cutoffs. What rings by itself stops soon after you do. Over a hundred and thirty presets
+  with the song, how hard you play and the keys move the cutoffs. So does an envelope that starts with every note, with the first of several, or, where there are
+  no notes, such as on a guitar or on the whole song, with the sound itself. It is one envelope for all the notes together. What rings by itself stops soon after you do. Over a hundred and thirty presets
 - **Flanger**: a comb that sweeps, like two tape machines, by itself or in time
 - **Frequency Shifter**: moves every overtone by the same amount, or rings the sound with a tone
 - **Granular Delay**: echoes broken into grains, scattered, turned around and moved to other octaves

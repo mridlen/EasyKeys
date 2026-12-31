@@ -265,6 +265,111 @@ EK_TEST ("the filter effect")
     }
 }
 
+EK_TEST ("the filter's envelope")
+{
+    // A steady high tone under a low-pass that only the envelope opens: how much is heard shows where the envelope is
+    const auto f = createFilter();
+    const std::vector<std::pair<const char*, float>> usual { { "modelA", model ("low24") }, { "cutoffA", 300 }, { "resonanceA", 0 }, { "envAmount", 5 }, { "envAttack", 10 }, { "envDecay", 100 }, { "envSustain", 0.5f }, { "envRelease", 100 }, { "envVelocity", 0 } };
+    const auto with = [&] (std::vector<std::pair<const char*, float>> more) { Module::Settings s; for (const auto& x : usual) s.emplace_back (x.first, x.second); for (const auto& x : more) s.emplace_back (x.first, x.second); f->apply (s); };
+    using Notes = std::vector<std::pair<double, juce::MidiMessage>>;
+    const auto play = [&] (const Notes& notes, const std::vector<float>& in, int block = 64)
+    {
+        return through (*f, in, [&] (int b, juce::MidiBuffer& m)
+        {
+            for (const auto& [t, e] : notes) if (const auto at = (int) std::lround (t * 48000.0); at >= b * block && at < (b + 1) * block) m.addEvent (e, at - b * block);
+        }, block)[0];
+    };
+    const auto on = [] (int note, float velocity = 1.0f) { return juce::MidiMessage::noteOn (1, note, velocity); };
+    const auto off = [] (int note) { return juce::MidiMessage::noteOff (1, note); };
+    const auto pedal = [] (bool isDown) { return juce::MidiMessage::controllerEvent (1, 64, isDown ? 127 : 0); };
+    const auto tone = toneOf (3000, 0.2f, 2.0);
+    const auto loud = [] (const std::vector<float>& x, double t) { return rmsOf (x, t, t + 0.02); };
+
+    with ({});
+    auto y = play ({ { 0.5, on (60) }, { 1.2, off (60) } }, tone);
+    check (loud (y, 0.4) < 0.001 && loud (y, 0.515) > 0.1, "shut before a note, open with it: " + juce::String (loud (y, 0.4), 5) + ", " + juce::String (loud (y, 0.515), 3));
+    check (loud (y, 1.1) < 0.5 * loud (y, 0.515) && loud (y, 1.1) > 10 * loud (y, 1.8), "it falls to its sustain while the key is down");
+    check (loud (y, 1.8) < 0.001, "and shuts when the key is up");
+    for (int block : { 1, 7, 100, 512 })
+    {
+        const auto z = play ({ { 0.5, on (60) }, { 1.2, off (60) } }, tone, block);
+        float apart = 0; for (size_t i = 0; i < juce::jmin (z.size(), y.size()); ++i) apart = juce::jmax (apart, std::abs (z[i] - y[i]));
+        check (apart < 0.03f, "in blocks of " + juce::String (block) + " too: " + juce::String (apart, 4));
+    }
+
+    // A second key while the first is down
+    with ({ { "envSustain", 0 } });
+    const Notes two { { 0.2, on (60) }, { 1.0, on (64) }, { 1.1, off (64) }, { 1.2, off (60) }, { 1.5, on (60) } };
+    y = play (two, tone);
+    const auto start = [] (const std::vector<float>& x, double t) { return rmsOf (x, t + 0.008, t + 0.018); }; // while it is open: it falls fast
+    check (start (y, 0.2) > 0.06 && start (y, 1.0) > 0.06 && loud (y, 0.9) < 0.001, "every note starts it again: " + juce::String (start (y, 0.2), 3) + ", " + juce::String (start (y, 1.0), 3));
+    with ({ { "envSustain", 0 }, { "envTrigger", 1 } });
+    y = play (two, tone);
+    check (start (y, 0.2) > 0.06 && start (y, 1.0) < 0.001 && start (y, 1.5) > 0.06, "or only the first, until all keys have been up: " + juce::String (start (y, 0.2), 3) + ", " + juce::String (start (y, 1.0), 5) + ", " + juce::String (start (y, 1.5), 3));
+
+    // The pedal, letting go of everything, and keys let go of while the effect was off
+    with ({ { "envSustain", 1 } });
+    y = play ({ { 0.1, pedal (true) }, { 0.2, on (60) }, { 0.4, off (60) }, { 1.2, pedal (false) } }, tone);
+    check (loud (y, 1.1) > 0.1 && loud (y, 1.8) < 0.001, "the pedal holds it, and lets it go");
+    y = play ({ { 0.2, on (60) }, { 0.3, on (64) }, { 0.8, juce::MidiMessage::allNotesOff (1) } }, tone);
+    check (loud (y, 0.7) > 0.1 && loud (y, 1.4) < 0.001, "all notes off lets it go");
+    with ({ { "envSustain", 1 }, { "envTrigger", 1 } });
+    play ({ { 0.2, on (60) } }, tone);
+    f->reset();
+    {
+        juce::AudioBuffer<float> b (2, 64); float most = 0;
+        for (int i = 0; i < 100; ++i)
+        {
+            juce::MidiBuffer m; if (i == 20) m.addEvent (on (64), 0);
+            for (int ch = 0; ch < 2; ++ch) std::copy_n (tone.data() + i * 64, 64, b.getWritePointer (ch));
+            f->process (b, m); most = juce::jmax (most, b.getMagnitude (0, 64));
+        }
+        check (most > 0.1f, "and one that was held before it was switched off is forgotten");
+    }
+
+    with ({ { "envVelocity", 1 }, { "envSustain", 1 } });
+    const auto soft = play ({ { 0.2, on (60, 0.3f) } }, tone), hard = play ({ { 0.2, on (60, 1.0f) } }, tone);
+    check (loud (hard, 0.6) > 5 * loud (soft, 0.6), "harder notes open it further");
+    with ({ { "cutoffA", 8000 }, { "envAmount", -5 }, { "envSustain", 1 } });
+    y = play ({ { 0.5, on (60) } }, tone);
+    check (loud (y, 0.4) > 0.1 && loud (y, 0.8) < 0.01, "or it closes");
+    with ({ { "envAmount", 0 }, { "routing", 4 }, { "blend", 0 }, { "modelB", model ("high12") }, { "cutoffB", 100 }, { "envMorph", 100 }, { "envSustain", 1 } });
+    y = play ({ { 0.5, on (60) } }, tone);
+    check (loud (y, 0.4) < 0.001 && loud (y, 0.8) > 0.1, "it morphs from A to B");
+
+    // Without notes, from the sound: three bursts, and a steady one that starts it once
+    with ({ { "envTrigger", 2 }, { "envSustain", 0 } });
+    auto bursts = tone; for (size_t i = 0; i < bursts.size(); ++i) if (i % 28800 > 14400) bursts[i] = 0;
+    y = play ({}, bursts);
+    check (loud (y, 0.012) > 0.06 && loud (y, 0.612) > 0.06 && loud (y, 1.212) > 0.06 && loud (y, 0.27) < 0.02, "each start of a sound starts it: " + juce::String (loud (y, 0.012), 3) + ", " + juce::String (loud (y, 0.612), 3) + ", " + juce::String (loud (y, 1.212), 3) + ", then " + juce::String (loud (y, 0.27), 4));
+    for (double hz : { 41.2, 110.0, 3000.0 })
+    {
+        const auto steady = toneOf (hz, 0.3f, 2.0);
+        const auto at = [&] (float opens) { with ({ { "envTrigger", 2 }, { "envSustain", 0 }, { "cutoffA", (float) hz * 0.5f }, { "envAmount", opens } }); return play ({}, steady); };
+        const auto shut = at (0), opened = at (5);
+        const auto more = rmsOf (opened, 0.8, 1.9) / rmsOf (shut, 0.8, 1.9);
+        check (rmsOf (opened, 0.0, 0.1) > 1.5 * rmsOf (shut, 0.0, 0.1) && more < 1.02, "a steady " + juce::String (hz) + " Hz starts it once, and not again: " + juce::String (more, 4) + " of what a shut one lets through");
+    }
+
+    // Behind an instrument, in a chain, where the arpeggiator's and the player's notes come through
+    {
+        Chain c;
+        while (c.numEffects() > 0) c.removeEffect (0);
+        auto* e = c.addEffect ("filter", 0);
+        e->enabled = true;
+        const auto run = [&] (float opens)
+        {
+            e->apply ({ { "modelA", model ("low24") }, { "cutoffA", 60 }, { "resonanceA", 0 }, { "envAmount", opens }, { "envSustain", 1 }, { "envVelocity", 0 } });
+            c.prepare (48000, 256);
+            juce::AudioBuffer<float> b (2, 256); double sum = 0;
+            for (int i = 0; i < 150; ++i) { juce::MidiBuffer m; if (i == 30) m.addEvent (on (72), 0); c.render (b, m); if (i > 60) sum += b.getRMSLevel (0, 0, 256); }
+            return sum;
+        };
+        const auto shut = run (0), open = run (7);
+        check (open > 5 * shut && open > 0.1, "notes to the instrument open it: " + juce::String (shut, 4) + ", " + juce::String (open, 4));
+    }
+}
+
 EK_TEST ("the filter is saved by its models' names")
 {
     Chain c;

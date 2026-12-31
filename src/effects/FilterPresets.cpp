@@ -58,6 +58,22 @@ const std::vector<Ready>& moving()
     return list;
 }
 
+/** Those that the notes move. */
+const std::vector<Ready>& played()
+{
+    static const std::vector<Ready> list {
+        { "Every Note Plucked",  "ladder24", 350, 0.35f, 0.6f, { { "envAmount", 4 }, { "envAttack", 2 }, { "envDecay", 350 }, { "envSustain", 0.1f }, { "envRelease", 250 }, { "keys", 50 } } },
+        { "Brass Swell",         "smooth24", 500, 0.15f, 0.5f, { { "envAmount", 3 }, { "envAttack", 90 }, { "envDecay", 700 }, { "envSustain", 0.6f }, { "envRelease", 300 } } },
+        { "Acid by the Note",    "acid", 320, 0.8f, 0.5f, { { "envAmount", 3.2f }, { "envAttack", 2 }, { "envDecay", 260 }, { "envSustain", 0 }, { "envVelocity", 0.8f }, { "drive", 6 } } },
+        { "Slow Bloom",          "low24", 400, 0.25f, 0.5f, { { "envTrigger", 1 }, { "envAmount", 4 }, { "envAttack", 2500 }, { "envDecay", 3000 }, { "envSustain", 0.6f }, { "envRelease", 1500 } } },
+        { "Closes on Each Note", "low24", 5000, 0.3f, 0.5f, { { "envAmount", -3.5f }, { "envAttack", 2 }, { "envDecay", 500 }, { "envSustain", 0 } } },
+        { "Thin, Then Full",     "high24", 60, 0.25f, 0.5f, { { "envAmount", 4 }, { "envAttack", 1 }, { "envDecay", 600 }, { "envSustain", 0 } } },
+        { "Says Something",      "man", 600, 0.5f, 0.2f, { { "routing", morph }, { "blend", 0 }, { "cutoffB", 900 }, { "resonanceB", 0.4f }, { "envMorph", 100 }, { "envAttack", 40 }, { "envDecay", 500 }, { "envSustain", 0 }, { "envVelocity", 0.2f } }, "low24" },
+        { "Struck by the Sound", "patch-low", 350, 0.5f, 0.3f, { { "envTrigger", 2 }, { "envAmount", 3.2f }, { "envAttack", 4 }, { "envDecay", 280 }, { "envSustain", 0.1f }, { "sense", 14 } } },
+    };
+    return list;
+}
+
 const std::vector<Ready>& ofModels()
 {
     static const std::vector<Ready> list {
@@ -201,6 +217,7 @@ std::vector<Module::FactoryPreset> filterPresets()
     std::vector<Module::FactoryPreset> all;
     for (const auto& r : everyday()) all.push_back (make (r, "Everyday"));
     for (const auto& r : moving())   all.push_back (make (r, "Moving"));
+    for (const auto& r : played())   all.push_back (make (r, "With each note"));
     for (const auto& r : ofModels()) all.push_back (make (r, filters::nameOf (filters::models()[(size_t) filters::indexOf (r.model)].family)));
     return all;
 }

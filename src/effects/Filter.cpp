@@ -2,6 +2,7 @@
 #include "EffectTools.h"
 #include "FilterModels.h"
 #include <juce_dsp/juce_dsp.h>
+#include <bitset>
 
 // The Filter: two filters, each of any model in FilterModels.cpp, and what moves them
 
@@ -87,6 +88,76 @@ private:
 };
 
 //==============================================================================
+/** An envelope for the whole sound, as the notes come here together: from the notes played, or from where the sound itself starts. */
+class NoteEnvelope
+{
+public:
+    enum Trigger { everyNote, firstNote, bySound };
+    struct Settings { int trigger; float attack, decay, sustain, release, velocity, floor; }; // seconds; how much velocity counts; how loud a sound must be
+
+    void reset()
+    {
+        held.reset();
+        isPedalDown = isOpen = isRising = false;
+        value = quick = slow = 0.0f;
+        since = 1.0f;
+    }
+
+    void play (const juce::MidiMessage& e, const Settings& s)
+    {
+        if (e.isNoteOn())
+        {
+            const auto isFirst = held.none();
+            held.set ((size_t) e.getNoteNumber());
+            if (s.trigger == everyNote || (s.trigger == firstNote && isFirst)) start (1.0f - s.velocity * (1.0f - e.getFloatVelocity()));
+        }
+        else if (e.isNoteOff()) held.reset ((size_t) e.getNoteNumber());
+        else if (e.isSustainPedalOn()) isPedalDown = true;
+        else if (e.isSustainPedalOff()) isPedalDown = false;
+        else if (e.isAllNotesOff() || e.isAllSoundOff()) held.reset();
+        else if (e.isResetAllControllers()) isPedalDown = false;
+        else return;
+        if (s.trigger != bySound && held.none() && ! isPedalDown) isOpen = false;
+    }
+
+    /** A moment further, in which the sound was this loud. */
+    float next (const Settings& s, float loudest, float seconds)
+    {
+        const auto towards = [seconds] (float time) { return 1.0f - std::exp (-seconds / time); };
+        quick += (loudest - quick) * towards (loudest > quick ? 0.001f : 0.03f);
+        since += seconds;
+        if (since < 0.04f) slow = juce::jmax (slow, quick); // it is still the same start
+        else slow += (quick - slow) * towards (0.06f);
+        if (s.trigger == bySound)
+        {
+            if (since >= 0.04f && quick > s.floor && quick > 1.8f * slow) { start (1.0f); since = 0.0f; slow = quick; }
+            else if (quick < 0.5f * s.floor) isOpen = false;
+        }
+
+        if (! isOpen) value -= value * towards (s.release / 4.6f); // there but for a hundredth in the time it says
+        else if (isRising)
+        {
+            value += (1.25f * peak - value) * towards (s.attack / 1.6f); // aims above, and so arrives in that time
+            if (value >= peak) { value = peak; isRising = false; }
+        }
+        else value += (s.sustain * peak - value) * towards (s.decay / 4.6f);
+        if (value < 1.0e-5f) value = 0.0f;
+        return value;
+    }
+
+private:
+    void start (float to) // from wherever it is, so that nothing jumps
+    {
+        peak = to;
+        isOpen = true;
+        isRising = value < peak;
+    }
+
+    std::bitset<128> held;
+    bool isPedalDown = false, isOpen = false, isRising = false;
+    float value = 0.0f, peak = 1.0f, quick = 0.0f, slow = 0.0f, since = 1.0f;
+};
+
 class Filter final : public Module
 {
 public:
@@ -119,6 +190,15 @@ public:
         attack = &add (Param::logarithmic ("attack", "Attack", 0.5f, 500.0f, 5.0f, "ms"));
         release = &add (Param::logarithmic ("release", "Release", 10.0f, 3000.0f, 180.0f, "ms"));
 
+        envTrigger = &add (Param::choice ("envTrigger", "Envelope starts with", { "Every note", "The first note", "The sound" }, NoteEnvelope::everyNote));
+        envAttack = &add (Param::logarithmic ("envAttack", "Envelope attack", 1.0f, 5000.0f, 5.0f, "ms"));
+        envDecay = &add (Param::logarithmic ("envDecay", "Envelope decay", 5.0f, 10000.0f, 400.0f, "ms"));
+        envSustain = &add (Param::percent ("envSustain", "Envelope sustain", 0.3f));
+        envRelease = &add (Param::logarithmic ("envRelease", "Envelope release", 5.0f, 10000.0f, 300.0f, "ms"));
+        envAmount = &add (octaves ("envAmount", "Envelope amount", 7.0f));
+        envVelocity = &add (Param::percent ("envVelocity", "Velocity to envelope", 0.5f));
+        envMorph = &add (both ("envMorph", "Envelope to A to B"));
+
         keys = &add (both ("keys", "Follow the keys"));
         spread = &add (octaves ("spread", "Sides apart", 2.0f));
     }
@@ -146,7 +226,15 @@ public:
                                      { { "rate", "Speed" }, { "amount", "Amount" }, { "stereo", "Stereo" }, onlyWithB ({ "morphing", "Morph" }) } } };
         Section played { "How hard you play", 1.4f, { { { "touch", "Amount" }, { "sense", "Sensitivity" }, { "attack", "Attack" }, { "release", "Release" } } } };
         Section where { "Keys and sides", 0.8f, { { { "keys", "Keys" }, { "spread", "Apart" } } } };
-        return { { "Filters", { { a, b, all } } }, { "Movement", { { lfo, played, where } } } };
+        Graph shape;
+        shape.type = Graph::Type::envelope;
+        shape.adsr = { "envAttack", "envDecay", "envSustain", "envRelease" };
+        Control velocity { "envVelocity", "Velocity" };
+        velocity.onlyWhen = "envTrigger"; velocity.is = NoteEnvelope::bySound; velocity.isNot = true;
+        Section notes { "Envelope, from the notes", 1.0f, { { { "envTrigger", "Starts with" } },
+                                                            { { "envAmount", "Amount" }, { "envAttack", "Attack" }, { "envDecay", "Decay" }, { "envSustain", "Sustain" }, { "envRelease", "Release" },
+                                                              velocity, onlyWithB ({ "envMorph", "Morph" }) } }, shape };
+        return { { "Filters", { { a, b, all } } }, { "Movement", { { notes }, { lfo, played, where } } } };
     }
 
     std::vector<FactoryPreset> factoryPresets() const override { return filterPresets(); }
@@ -191,6 +279,7 @@ public:
         for (auto& f : cores) for (auto& pair : f) for (auto& core : pair) core.reset();
         heard = 0.0f;
         silence = 0;
+        envelope.reset(); // keys let go of while this was off were not heard of
     }
 
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
@@ -211,6 +300,9 @@ public:
         const auto rises = 1.0f - std::exp (-1000.0f / (attack->natural() * sr)), falls = 1.0f - std::exp (-1000.0f / (release->natural() * sr));
         const auto sensitive = juce::Decibels::decibelsToGain (sense->natural());
         const auto beats = noteBeats (follow->choiceIndex());
+        const NoteEnvelope::Settings env { envTrigger->choiceIndex(), 0.001f * envAttack->natural(), 0.001f * envDecay->natural(), envSustain->get(), 0.001f * envRelease->natural(),
+                                           envVelocity->get(), 0.01f * juce::Decibels::decibelsToGain (12.0f - sense->natural()) };
+        const auto envOctaves = envAmount->natural(), envMorphs = 0.01f * envMorph->natural();
         const auto isB = routing->choiceIndex() != onlyA || ways[wayB].isSmoothing() || ways[wayB].getCurrentValue() > 0.0f || ways[wayB + 1].getCurrentValue() > 0.0f;
         if (isB && ! wasB) for (auto& pair : cores[1]) for (auto& core : pair) core.reset();
         wasB = isB;
@@ -227,7 +319,12 @@ public:
         {
             const auto count = juce::jmin (step, n - at);
             for (; event != midi.end() && (*event).samplePosition < at + count; ++event)
-                if (const auto e = (*event).getMessage(); e.isNoteOn()) key = (float) (e.getNoteNumber() - 60) / 12.0f;
+                if ((*event).numBytes <= 3)
+                {
+                    const auto e = (*event).getMessage();
+                    if (e.isNoteOn()) key = (float) (e.getNoteNumber() - 60) / 12.0f;
+                    envelope.play (e, env);
+                }
 
             auto loudest = 0.0f;
             for (int i = at; i < at + count; ++i)
@@ -257,7 +354,8 @@ public:
             }
             keyed.setTargetValue (key);
             const auto pressed = 1.0f - std::exp (-1.6f * sensitive * heard);
-            const auto together = touch->natural() * pressed + 0.01f * keys->natural() * keyed.getNextValue();
+            const auto opened = envelope.next (env, loudest, (float) count / sr);
+            const auto together = envOctaves * opened + touch->natural() * pressed + 0.01f * keys->natural() * keyed.getNextValue();
             const auto sides = 0.5f * spread->natural();
 
             const auto db = dr.getNextValue();
@@ -284,7 +382,7 @@ public:
                     run (1, ch, b, many, by, calm, count);
                 }
                 auto toA = way[ch], toB = way[wayB + ch];
-                if (const auto move = 0.005f * morphing->natural() * swayed[ch] * way[wayMorph]; move != 0.0f)
+                if (const auto move = (0.005f * morphing->natural() * swayed[ch] + envMorphs * opened) * way[wayMorph]; move != 0.0f)
                 {
                     toB = juce::jlimit (0.0f, 1.0f, toB + move);
                     toA = 1.0f - toB;
@@ -430,6 +528,7 @@ private:
     struct Knobs { Param *model, *cutoff, *resonance, *shape; };
     std::array<Knobs, 2> knobs;
     Param *routing, *blend, *drive, *mix, *level, *wave, *rate, *follow, *amount, *stereo, *morphing, *touch, *sense, *attack, *release, *keys, *spread;
+    Param *envTrigger, *envAttack, *envDecay, *envSustain, *envRelease, *envAmount, *envVelocity, *envMorph;
 
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     bool isTwice = true, wasB = false, wasAside = false;
@@ -443,6 +542,7 @@ private:
     std::array<std::array<float, 4>, 2> lastWays {};
     Smooth dr, m, out, keyed;
     Turn turn;
+    NoteEnvelope envelope;
     struct Held { float now = 0.3f, next = -0.4f; };
     std::array<Held, 2> held;
     float swayed[2] {}, heard = 0.0f, key = 0.0f;

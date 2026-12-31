@@ -112,7 +112,7 @@ They will say if they catch it while it happens.
 ## In review
 
 - **A Filter effect: one filter to rule them all** (asked 2026-12-30, PR #43): over a hundred models in eight families, FSM's seventeen first, two at a time and in five ways,
-  with an LFO, touch and the keys to move them, a menu in parts that says what each does, curves measured on the filter itself, and a ready-made setting for every model.
+  with an LFO, an envelope that the notes start, touch and the keys to move them, a menu in parts that says what each does, curves measured on the filter itself, and a ready-made setting for every model.
   Songs that use it are saved as format 3, with the models by name, so that the list can grow in any order.
 
 - **1.0.1: more chips, two samplers, the piano, the strings and the plugin's window** (asked 2026-12-29, PR #40): five chiptune synths (Pocket Console, 16-Bit Computer, Early Console,

@@ -6,7 +6,7 @@ What each release of EasyKeys brings, newest first. The [releases page](https://
 
 ## 1.0.3
 
-- **Filter**, a new effect: one filter to rule them all. Over a hundred models, two at a time: all seventeen of FSM's Philthy for Jeskola Buzz, classic circuits, clean filters from 6 to 48 dB per octave, several peaks or notches at once, voices, combs, phasers, things that ring, and some that are broken on purpose. An LFO, how hard you play and the keys can move them. Songs that use it need 1.0.3.
+- **Filter**, a new effect: one filter to rule them all. Over a hundred models, two at a time: all seventeen of FSM's Philthy for Jeskola Buzz, classic circuits, clean filters from 6 to 48 dB per octave, several peaks or notches at once, voices, combs, phasers, things that ring, and some that are broken on purpose. An LFO, an envelope that the notes start, how hard you play and the keys can move them. Songs that use it need 1.0.3.
 
 ## 1.0.2
 
