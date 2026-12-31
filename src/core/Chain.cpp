@@ -166,7 +166,7 @@ Chain::Chain (Source source) : kind (source)
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createAmplifier, createEq, createVocoder, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
                                                          createConvolution, createTape, createLimiter,
-                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper, createAnalogColor, createPedalboard };
+                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper, createAnalogColor, createPedalboard, createFilter };
 
 Chain::~Chain() = default;
 
@@ -540,14 +540,20 @@ std::unique_ptr<juce::XmlElement> Chain::saveState() const
 {
     auto xml = std::make_unique<juce::XmlElement> ("Chain");
     auto played = instrument().saveState();
-    xml->setAttribute ("format", saved::neededFor (*played));
+    auto needed = saved::neededFor (*played);
     xml->addChildElement (played.release());
     // Only when it is used, or has been, so that sounds from before it compare equal
     if (arp != nullptr && ! arp->isUntouched())
         xml->addChildElement (arp->saveState().release());
     if (seq != nullptr && ! seq->isUntouched())
         xml->addChildElement (seq->saveState().release());
-    for (int i = 0; i < numEffects(); ++i) xml->addChildElement (effectAt (i).saveState().release());
+    for (int i = 0; i < numEffects(); ++i)
+    {
+        auto e = effectAt (i).saveState();
+        needed = juce::jmax (needed, saved::neededFor (*e));
+        xml->addChildElement (e.release());
+    }
+    xml->setAttribute ("format", needed);
     return xml;
 }
 

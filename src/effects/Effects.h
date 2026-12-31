@@ -32,6 +32,8 @@ std::unique_ptr<Module> createHarmonizer();
 std::unique_ptr<Module> createShimmer();
 std::unique_ptr<Module> createGrainDelay();
 
+std::unique_ptr<Module> createFilter(); // in Filter.cpp
+
 std::unique_ptr<Module> createLooper(); // in Looper.cpp
 
 std::unique_ptr<Module> createPedalboard(); // in Pedalboard.cpp

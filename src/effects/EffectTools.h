@@ -36,6 +36,24 @@ inline double noteBeats (int choice)
     return beats[(size_t) juce::jlimit (0, 10, choice)];
 }
 
+/** A turn that goes at its own speed or by the song's tempo. In a song it is pulled gently into its place in the bar. */
+struct Turn
+{
+    float at = 0.0f;
+    void go (const Module::Clock& clock, double beats, float hz, double sr, int samples)
+    {
+        const auto tempo = juce::jmax (1.0, clock.tempo.load (std::memory_order_relaxed)), beat = clock.beat.load (std::memory_order_relaxed);
+        at += (float) ((beats > 0.0 ? tempo / 60.0 / beats : (double) hz) / sr * samples);
+        if (beats > 0.0 && beat >= 0.0)
+        {
+            auto off = (float) std::fmod (beat / beats, 1.0) - at;
+            off -= std::round (off);
+            at += off * juce::jmin (1.0f, 0.002f * (float) samples);
+        }
+        at -= std::floor (at);
+    }
+};
+
 /** Delay line read at fractional positions. */
 class Line
 {

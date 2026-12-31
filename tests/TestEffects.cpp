@@ -67,7 +67,7 @@ EK_TEST ("adding, swapping and removing effects")
 {
     const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
     Chain c, d;
-    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 24, "starts with the usual ones, and a limiter last");
+    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 25, "starts with the usual ones, and a limiter last");
     check (c.effectAt (5).enabled && ! c.effectAt (0).enabled && Chain (Chain::Source::audioInput).effectAt (5).enabled, "the limiter is on, for an input too");
     check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb limiter", "two drives");
     c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
@@ -450,7 +450,7 @@ EK_TEST ("vocoder in a song")
 
 EK_TEST ("effects")
 {
-for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotary", "tremolo", "delay", "reverb", "flanger", "crusher", "shifter", "harmonizer", "shimmer", "graindelay", "color" })
+for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotary", "tremolo", "delay", "reverb", "flanger", "crusher", "shifter", "harmonizer", "shimmer", "graindelay", "color", "filter" })
 {
     Chain c; effectsOff (c);
     // The FM synth plays the same every time, so any difference is the effect's doing

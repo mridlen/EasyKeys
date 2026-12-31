@@ -19,10 +19,17 @@ static int textWidth (const juce::Font& f, const juce::String& s)
     return (int) std::ceil (juce::GlyphArrangement::getStringWidth (f, s));
 }
 
+static std::vector<Param*> withCallers (Param& p)
+{
+    auto all = p.spec.callers;
+    all.push_back (&p);
+    return all;
+}
+
 //==============================================================================
 Knob::Knob (Param& p, juce::String n, juce::Colour c)
     : ParamSlider (RotaryVerticalDrag, NoTextBox), param (p), name (std::move (n)), accent (c),
-      watcher ({ &p }, [this] { setValue (param.get(), juce::dontSendNotification); repaint(); })
+      watcher (withCallers (p), [this] { setValue (param.get(), juce::dontSendNotification); repaint(); })
 {
     const auto steps = p.spec.steps;
     setRange (0.0, 1.0, steps > 1 ? 1.0 / (steps - 1) : 0.0);
@@ -79,7 +86,7 @@ void Knob::paint (juce::Graphics& g)
 
     g.setFont (theme::label (14.5f, touched));
     g.setColour (touched ? accent : theme::dim);
-    g.drawFittedText (touched ? param.text() : name, textArea.toNearestInt(), juce::Justification::centred, 1, 0.8f);
+    g.drawFittedText (touched ? param.text() : param.spec.calledNow ? param.spec.calledNow() : name, textArea.toNearestInt(), juce::Justification::centred, 1, 0.8f);
 }
 
 //==============================================================================
@@ -156,6 +163,45 @@ private:
     const juce::StringArray whole;
 };
 
+/** For a choice of very many: a part of the menu for each group, with a few words about each. */
+class GroupedMenu final : public juce::ComboBox
+{
+public:
+    explicit GroupedMenu (const Param& p) : param (p) {}
+
+    void showPopup() override
+    {
+        const auto& s = param.spec;
+        juce::PopupMenu m;
+        m.setLookAndFeel (&getLookAndFeel());
+        for (size_t g = 0; g < s.groups.size(); ++g)
+        {
+            juce::PopupMenu part;
+            const auto end = g + 1 < s.groups.size() ? s.groups[g + 1].first : s.steps;
+            for (int i = s.groups[g].first; i < end; ++i)
+            {
+                juce::PopupMenu::Item item (getItemText (i));
+                item.itemID = i + 1;
+                item.isTicked = i + 1 == getSelectedId();
+                item.shortcutKeyDescription = s.about[i];
+                part.addItem (item);
+            }
+            const auto isHere = getSelectedId() > s.groups[g].first && getSelectedId() <= end;
+            m.addSubMenu (s.groups[g].name, part, true, nullptr, isHere);
+        }
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMinimumWidth (getWidth()),
+                         [box = juce::Component::SafePointer<GroupedMenu> (this)] (int chosen)
+        {
+            if (box == nullptr) return;
+            box->hidePopup();
+            if (chosen > 0) box->setSelectedId (chosen);
+        });
+    }
+
+private:
+    const Param& param;
+};
+
 Selector::Selector (Param& p, juce::String n, juce::Colour c, const juce::StringArray& brief)
     : param (p), name (std::move (n)), accent (c),
       watcher ({ &p }, [this]
@@ -170,8 +216,9 @@ Selector::Selector (Param& p, juce::String n, juce::Colour c, const juce::String
         juce::StringArray whole;
         for (int i = 0; i < p.spec.steps; ++i) whole.add (p.spec.toText (valueAt (i)));
         jassert (brief.isEmpty() || brief.size() == whole.size());
-        if (brief.isEmpty()) menu = std::make_unique<juce::ComboBox>();
-        else                 menu = std::make_unique<BriefMenu> (whole);
+        if (! p.spec.groups.empty()) menu = std::make_unique<GroupedMenu> (p);
+        else if (brief.isEmpty())    menu = std::make_unique<juce::ComboBox>();
+        else                         menu = std::make_unique<BriefMenu> (whole);
         menu->addItemList (brief.isEmpty() ? whole : brief, 1);
         menu->setSelectedId (p.choiceIndex() + 1, juce::dontSendNotification);
         menu->setWantsKeyboardFocus (false);
@@ -185,7 +232,7 @@ int Selector::labelWidth() const { return name.isEmpty() ? 0 : textWidth (theme:
 
 int Selector::idealWidth() const
 {
-    if (menu) return labelWidth() + 92;
+    if (menu) return labelWidth() + (param.spec.groups.empty() ? 92 : 220);
     int widest = 0;
     for (int i = 0; i < param.spec.steps; ++i)
         widest = juce::jmax (widest, textWidth (theme::label (14.5f), param.spec.toText (valueAt (i))));

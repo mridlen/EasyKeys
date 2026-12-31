@@ -146,7 +146,7 @@ public:
     static float positionOf (const Param&, float natural);
 
     /** Settings that come with it, offered by its Presets button beside the player's own. */
-    struct FactoryPreset { juce::String name; Settings settings; };
+    struct FactoryPreset { juce::String name; Settings settings; juce::String group {}; }; // a group is a part of the menu
     virtual std::vector<FactoryPreset> factoryPresets() const { return {}; }
     virtual void applyPreset (const FactoryPreset& p) { apply (p.settings); }
 
