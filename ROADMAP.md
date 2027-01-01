@@ -13,14 +13,14 @@ How work goes in:
 
 ## Next
 
-### The next release (asked 2026-12-31)
-More is to go into it than the screenshots; the user is choosing.
-- **A General MIDI player that loads SoundFonts.** The SoundFont Player reads the files already, one instrument at a time. Missing: sixteen channels with an
-  instrument each, program and bank changes for each channel (a program change picks a layout today), and drums on channel 10. To be decided: whether it also
-  plays `.mid` files. The user finds and loads the SoundFont; a set to download is possible too, as it needs a licence that fits, not the GPL itself: Debian
-  gives FluidR3 GM and MuseScore General as MIT. Read the licence in the very file before offering it.
-- **Linux: an AppImage, then perhaps a Flatpak.** The AppImage first, as it can use the plugins on the system, which a Flatpak's sandbox makes hard. Built on an older
-  system than today's Ubuntu 24.04, for an older glibc. To check: that the plugin helpers, which are the program started again, start from inside it.
+### Flatpak (asked 2026-12-31)
+The AppImage came first (in review), as it uses the plugins on the system. A Flatpak's sandbox hides those in `/usr/lib`, and lets only plugins through
+that are packed as Flatpak extensions, so either EasyKeys hosts few plugins there or it gets a hole that Flathub may not accept. Flathub also builds
+without a network: all of `FetchContent` has to be listed as sources. Decide first whether being in software centres is worth that.
+
+### A General MIDI set to download
+A SoundFont's instruments are in the list of sounds (in review), but the user has to find the file. Debian gives FluidR3 GM and MuseScore General as MIT, so one could be
+offered with the other downloads. Read the licence in the very file first, and ask the user before anything is uploaded.
 
 ### The Filter: what could follow
 From the Filter effect (PR #43, below):
@@ -120,11 +120,13 @@ They will say if they catch it while it happens.
 ## In review
 
 - **Screenshots in the README** (asked 2026-12-31), made by `easykeys_tests --screenshots=docs/screenshots`, so that they can be made anew when the screen changes.
+- **The same pull request** (#45), for 1.0.5: a SoundFont's instruments as sounds in the list (General MIDI; the user wants the sounds, no player of `.mid` files);
+  an AppImage for Linux; and the Virus TI import closer, with second sources for the Hyper Synth's routes, new targets, new kinds of drive, and the arpeggiator's *My rhythm*.
 
 ## Ideas mentioned, not scheduled
-- **Virus TI import, closer still** (the import itself is done, PR #12: all 3201 sounds in the user's TI banks load). What
-  doesn't come across: the arpeggiator's patterns, its hundred wavetables other than as the nearest of our twelve, its
-  filter and bit-crushing distortions other than as a little drive, and routes past the twelfth.
+- **Virus TI import, what is still missing** after the matrix, distortions and arpeggios (in review): its hundred wavetables other than as the
+  nearest of our twelve, the 63 ready-made arpeggio patterns (only their number is in a sound), the filter bank's frequency shifter and combs, and
+  saturations of the filter that only 7 of the user's 3201 sounds use.
 - The VST3 plugin: AU and CLAP too. JUCE makes an AU by itself, but it needs a Mac to try it on; CLAP needs another
   library. And a hand test of the VST3 in Reaper or Bitwig.
 - More impulse responses: OpenAIR has many more (CC BY 4.0: check each); Voxengo's forbid redistribution.

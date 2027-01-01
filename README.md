@@ -126,7 +126,8 @@ Grouped as in the menu above the list of sounds.
   hand chimes, tubular bells and vibraphone). They are streamed from disk, so that they need little
   memory; see *Recordings* below
 - **SoundFont Player**: opens a SoundFont of yours (`.sf2`, or `.sf3` with its recordings compressed) and lists the instruments
-  in it. Only the one you play is loaded. A song remembers which file and which instrument; the file stays where it is, so if
+  in it. Each of them is also a sound in the list, to search, split and layer like any other: see [General MIDI sounds](#general-midi-sounds).
+  Only the one you play is loaded. A song remembers which file and which instrument; the file stays where it is, so if
   you move it, choose it again or put it in the `SoundFonts` folder next to `My recordings`. It has ten small instruments of its own to start with
 - **Tracker Sampler**: one recording over the whole keyboard, faster for higher notes, as the music programs of the 1980s and
   90s did it. Drop a file in: its note is found by itself, and can be corrected. Drag its start, its end and the part that goes
@@ -257,7 +258,8 @@ Grouped as in the menu above the list of sounds.
   cloud of them, or vowels; the second in sync with the first or bent by it (FM); a third oscillator, a sub oscillator,
   noise and ring modulation; two filters in a row, side by side or one for each oscillator, with ladders of one to
   four poles and six kinds of saturation; envelopes whose sustain falls or rises, two more envelopes, three LFOs and
-  twelve free routes; unison of up to eight voices to a key; and its own drive, EQ, chorus, phaser or flanger, echo
+  eighteen free routes, each of which a second source can bring in (the wheel the vibrato, say) and which also reach the
+  envelopes' times, the LFOs' speeds and the effects; unison of up to eight voices to a key; and its own drive (or rectifier, fewer bits, lower rate), EQ, chorus, phaser or flanger, echo
   and reverb. A hundred sounds of leads, pads, stabs, basses and movement
 - **Morph Lead**, a quick virtual analog for the stage: two oscillators with sync and FM, a short envelope to sweep
   them, a filter of five kinds with drive, punchy envelopes and three-voice unison. Its morph moves up to twelve
@@ -384,7 +386,8 @@ interface with an instrument (Hi-Z) input and a small buffer, 128 samples or few
   slide into the next, or be accented, for lines like those of the acid machines (made for the Bass Line, but any sound
   of one note at a time follows). Rows past the
   notes you hold go round them again an octave up, so one key plays a pattern too. Eleven ready-made patterns to
-  start from
+  start from. With *My rhythm* on, the other orders (up, down...) play to the pattern's rhythm instead of evenly: each step that has
+  a note plays the next one in the order
 - A tempo for each song, to type, turn or *Tap* in the tempo box, with a click that marks the first beat of each bar. Arpeggiators follow it,
   and it starts again when the backing track is started from the beginning. *Tap* can be connected to a pedal.
   Every tap counts, so the longer you tap the closer it comes; a stray one is left out. *Decimal BPM* in the tempo box
@@ -525,7 +528,7 @@ third stay in step.
 |---|---|---|
 | Windows | Windows 10 or later, 64 bits | Windows may say that it protected your PC: *More info*, then *Run anyway* |
 | macOS | macOS 11 or later, Apple or Intel processor | macOS says that it can't check EasyKeys: *System Settings > Privacy & Security > Open Anyway*. Or, in Terminal, `xattr -dr com.apple.quarantine /Applications/EasyKeys.app` |
-| Linux | 64 bits (x86), glibc 2.38 or later, such as Ubuntu 24.04 or Debian 13 | Nothing |
+| Linux | 64 bits (x86), glibc 2.38 or later, such as Ubuntu 24.04 or Debian 13 | Nothing. The `AppImage` is the whole program in one file: allow it to be run (*Properties > Executable as Program*, or `chmod +x`), and open it |
 
 The questions are asked because EasyKeys isn't signed with certificates, which cost money every year.
 
@@ -626,8 +629,24 @@ operators as it did there. The cabinet, talk wah,
 the envelopes' tempo and stages, morphing and the arpeggiator are left out. FM8 sounds imported by earlier versions keep
 what was read then; import the file again to get the rest.
 
+Virus TI sounds bring their oscillators, filters, envelopes, LFOs, EQ and effects, and nearly everything that their matrix moves: also how
+much an LFO or another slot does, which becomes a route that the second source brings in. Their distortions come as the nearest of ours, with the
+rectifier, the bit and rate reducers and the filters as themselves. The arpeggiator comes along with its order, speed, length, swing and octaves,
+and the rhythm where the sound has one of its own. One of the TI's 63 ready-made patterns is only a number in a sound, so it is
+played evenly. Hold stays off. Its hundred wavetables are the nearest of our twelve, and its frequency shifter and the filter bank's other settings are left out. Banks imported by
+earlier versions gain all this by themselves.
+
 The instruments after the Minimoog, the TB-303, the SH-101, the CS-80 and the ARP 2600 have none to import, since
 the originals had no memories that could be sent to a computer.
+
+## General MIDI sounds
+
+EasyKeys plays the instruments of any SoundFont (`.sf2` or `.sf3`), such as the General MIDI sets with their 128 instruments and drum kits. None comes with it.
+Choose one with *Import Presets... > A SoundFont* in the menu of the sounds list, or in the SoundFont Player, or put it in the
+`SoundFonts` folder next to `My recordings`. Its instruments then are in the list of sounds, by family: *Pianos*, *Basses*, *Drum kits* and so on, each
+under the file's name. The file stays where it is. Right-click one of its headings to take it out of the list; a file in the `SoundFonts` folder goes to the Trash then.
+
+Free sets to look for are FluidR3 GM, MuseScore General and GeneralUser GS; read the licence that comes with the file.
 
 ## Control from other programs
 

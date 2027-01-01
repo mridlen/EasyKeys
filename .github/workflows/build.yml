@@ -100,6 +100,16 @@ jobs:
         shell: bash
         run: tools/package.sh build . "${{ runner.os }}"
 
+      # As somebody starts it who has downloaded it: opened by its own small program, which needs FUSE, and once more without
+      - name: The AppImage starts
+        if: runner.os == 'Linux'
+        run: |
+          for how in "" --appimage-extract-and-run; do
+            code=0
+            timeout 20 xvfb-run -a ./EasyKeys-Linux.AppImage $how || code=$?
+            [ $code = 124 ] # still running when its time was up
+          done
+
       - uses: actions/upload-artifact@v7
         with:
           name: EasyKeys-${{ matrix.name }}

@@ -4,6 +4,17 @@ What each release of EasyKeys brings, newest first. The [releases page](https://
 
 <!-- A release whose number has a heading here shows what is under it on its page. Keep every paragraph and point on one line: GitHub breaks the lines there where they are broken here. -->
 
+## 1.0.5
+
+- **General MIDI sounds**: choose a SoundFont (`.sf2` or `.sf3`) with *Import Presets...*, and every instrument in it is in the list of sounds, by family, to search, split and layer like any other. EasyKeys comes with none; the manual names some free ones.
+- **Linux: an AppImage**, the whole program in one file, next to the `.tar.gz`. It uses the plugins on your system like the others do.
+- **Virus TI sounds come across closer**: nearly everything that their matrix moves, LFOs that only go up, the rectifier and the bit, rate and filter distortions, and the arpeggiator, with its rhythm where the sound has one of its own. Banks you imported before gain this by themselves, so TI sounds can sound different from before. Songs keep what was saved in them.
+- **Hyper Synth**: six more routes; each route can be brought in by a second source (the wheel brings in the vibrato, say); and routes to the envelopes' times and amounts, the LFOs' speeds, the sub, ring modulation, drive and effects. Its drive can also rectify, take away bits or lower the rate.
+- **Arpeggiator**: with *My rhythm*, going up, down and so on plays to the rhythm of your pattern.
+- Songs that use the new parts of the Hyper Synth or *My rhythm* need 1.0.5.
+- The SoundFont Player's own small instruments play again when you choose one after a SoundFont.
+- The manual starts with pictures of the program.
+
 ## 1.0.3
 
 - **Filter**, a new effect: one filter to rule them all. Over a hundred models, two at a time: all seventeen of FSM's Philthy for Jeskola Buzz, classic circuits, clean filters from 6 to 48 dB per octave, several peaks or notches at once, voices, combs, phasers, things that ring, and some that are broken on purpose. An LFO, an envelope that the notes start, how hard you play and the keys can move them. Songs that use it need 1.0.3.

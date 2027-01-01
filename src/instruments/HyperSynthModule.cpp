@@ -173,7 +173,7 @@ void HyperSynthModule::saveExtra (juce::XmlElement& xml) const
     xml.setAttribute ("hyperVersion", isNew ? 3 : 2);
     if (isNew) return;
     for (const auto& g : grownLists())
-        if (auto* e = xml.getChildByAttribute ("id", g.id)) e->setAttribute ("value", (float) param (g.id).choiceIndex() / (float) (g.second - 1));
+        if (auto* e = xml.getChildByAttribute ("id", g.id)) e->setAttribute ("value", juce::jmin (1.0, (double) param (g.id).get() * (param (g.id).spec.steps - 1) / (g.second - 1))); // not rounded: it may be between two
 }
 
 void HyperSynthModule::loadExtra (const juce::XmlElement& xml)
@@ -189,8 +189,7 @@ void HyperSynthModule::loadExtra (const juce::XmlElement& xml)
                 if (! std::isfinite (value)) break;
                 const auto before = saved >= 2 ? g.second : g.first;
                 auto& p = param (g.id);
-                const auto index = juce::jlimit (0, before - 1, juce::roundToInt (value * (before - 1)));
-                p.set ((float) index / (float) (p.spec.steps - 1));
+                p.set ((float) (juce::jlimit (0.0, 1.0, value) * (before - 1) / (p.spec.steps - 1)));
                 break;
             }
 }
