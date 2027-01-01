@@ -2,6 +2,7 @@
 
 #include "../plugins/PluginList.h"
 #include "PresetImport.h"
+#include "../instruments/SoundFont.h"
 
 namespace ek
 {
@@ -25,6 +26,8 @@ public:
         int fm = -1;         // factory, played by the FM synth
         int cartridge = -1;  // which voice of a DX7 file, as earlier versions kept them
         int imported = -1;   // which sound of an imported bank, which is the file
+        int soundFont = -1;  // an instrument in a SoundFont, which is the file: its bank times 128, and its program
+        juce::String called; // and its name there, which others can have too
         int organ = -1;      // factory, played by the organ
         int ladder = -1;     // factory, played by the 3-osc analog
         int clav = -1;       // factory, played by the clav
@@ -51,7 +54,7 @@ public:
         juce::String plugin; // which one, for an external instrument
         int vocoder = -1;    // factory, played by the vocoder
         bool isPreset = false; // the player's own, of one instrument only: file holds it
-        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && atomic < 0 && duo < 0 && binaural < 0 && computerChip < 0 && console8 < 0 && console16 < 0 && modelled < 0 && player < 0 && plugin.isEmpty(); }
+        bool isUser() const { return zipIndex < 0 && sampled < 0 && fm < 0 && cartridge < 0 && imported < 0 && soundFont < 0 && vocoder < 0 && organ < 0 && ladder < 0 && clav < 0 && wave < 0 && supersaw < 0 && bassLine < 0 && mono < 0 && poly < 0 && fmMatrix < 0 && grand < 0 && morph < 0 && hyper < 0 && patch < 0 && pipe < 0 && pin < 0 && atomic < 0 && duo < 0 && binaural < 0 && computerChip < 0 && console8 < 0 && console16 < 0 && modelled < 0 && player < 0 && plugin.isEmpty(); }
     };
 
     static constexpr const char* userCategory = "My sounds";
@@ -87,7 +90,11 @@ public:
     int importPresets (preset::Kind, const juce::Array<juce::File>&);
     /** The file an imported bank (or DX7 cartridge) came from, if the sounds under this heading are one; else none. */
     juce::File bankFile (const juce::String& category) const;
-    /** Takes an imported bank out of the list, its file going to the Trash. */
+    /** The sixteen families of General MIDI, by eights, and the drum kits. */
+    static juce::String familyOf (int bank, int program);
+    /** Puts a SoundFont's instruments in the list of sounds. Gives the index of the first, or -1 if it isn't one: why says so. */
+    int addSoundFont (const juce::File&, juce::String& why);
+    /** Takes an imported bank out of the list, its file going to the Trash. A SoundFont that was added from elsewhere stays where it is. */
     bool removeBank (const juce::String& category);
     static constexpr const char* synthName = "OB Analog";
     static constexpr const char* fmName = "FM Digital";
@@ -150,6 +157,8 @@ private:
     juce::File folder;
     std::unique_ptr<juce::ZipFile> factory;
     std::vector<Entry> list;
+    struct KnownFont { juce::Time changed; juce::int64 size = 0; std::vector<SoundFont::Listed> list; };
+    std::map<juce::String, KnownFont> knownFonts; // so that they are only read again when they have changed
     juce::StringArray instrumentNames, pluginNames;
     juce::SharedResourcePointer<PluginList> plugins; // stays for as long as this does
 };

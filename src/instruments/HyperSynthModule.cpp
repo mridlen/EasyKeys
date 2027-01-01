@@ -8,19 +8,30 @@ namespace ek
 
 // New choices go at the end of a list, and grownLists() says how long it was, so that saved sounds keep theirs
 static const juce::StringArray sourceNames { "Off", "LFO 1", "LFO 2", "LFO 3", "Filter envelope", "Loudness envelope", "Mod wheel", "Touch", "Pressure", "Key",
-                                             "Envelope 3", "Envelope 4", "Random per note", "Pitch wheel" };
+                                             "Envelope 3", "Envelope 4", "Random per note", "Pitch wheel", "LFO 1 upwards", "LFO 2 upwards", "LFO 3 upwards" };
 static const juce::StringArray targetNames { "Pitch", "Osc 1 pitch", "Osc 2 pitch", "Osc 1 shape", "Osc 2 shape", "Osc 2 level", "Both cutoffs", "Cutoff 1",
                                              "Cutoff 2", "Resonance", "Saturation", "Formant", "Pan", "Volume",
-                                             "Osc 1 level", "Osc 3 level", "Noise", "FM", "Osc 1 width", "Osc 2 width", "Osc 3 pitch" };
+                                             "Osc 1 level", "Osc 3 level", "Noise", "FM", "Osc 1 width", "Osc 2 width", "Osc 3 pitch",
+                                             "Sub oscillator", "Ring modulation", "All oscillators", "Filter envelope", "Filter 2 envelope",
+                                             "Filter attack", "Filter decay", "Filter release", "Loudness attack", "Loudness decay", "Loudness release",
+                                             "LFO 1 speed", "LFO 2 speed", "LFO 3 speed", "Unison detune", "Drive", "Chorus mix", "Echo mix", "Reverb mix" };
+/** What a route can be brought in by: the sources, and the first is none. */
+static juce::StringArray viaNames() { auto v = sourceNames; v.set (0, "Always"); return v; }
 static const juce::StringArray modelNames { "Classic", "HyperSaw", "Wavetable", "Grain", "Wave pulse", "Grain cloud", "Vowels" };
 static const juce::StringArray delayNames { "1/16", "1/8 triplet", "1/8", "1/8 dotted", "1/4 triplet", "1/4", "1/4 dotted", "1/2" };
 
-const std::vector<std::pair<const char*, int>>& HyperSynthModule::grownLists()
+const std::vector<HyperSynthModule::Grown>& HyperSynthModule::grownLists()
 {
-    static const std::vector<std::pair<const char*, int>> lists {
-        { "osc1Model", 4 }, { "osc2Model", 4 }, { "type1", 5 }, { "unison", 4 }, { "chorusMode", 3 },
-        { "route1From", 10 }, { "route2From", 10 }, { "route3From", 10 }, { "route4From", 10 }, { "route5From", 10 }, { "route6From", 10 },
-        { "route1To", 14 }, { "route2To", 14 }, { "route3To", 14 }, { "route4To", 14 }, { "route5To", 14 }, { "route6To", 14 } };
+    static const auto lists = []
+    {
+        std::vector<Grown> v { { "osc1Model", 4, 7 }, { "osc2Model", 4, 7 }, { "type1", 5, 8 }, { "unison", 4, 8 }, { "chorusMode", 3, 4 }, { "driveType", 3, 3 } };
+        for (int i = 1; i <= 12; ++i) // six of them in the first version
+        {
+            v.push_back ({ "route" + juce::String (i) + "From", 10, 14 });
+            v.push_back ({ "route" + juce::String (i) + "To", 14, 21 });
+        }
+        return v;
+    }();
     return lists;
 }
 
@@ -106,6 +117,7 @@ HyperSynthModule::HyperSynthModule()
     {
         const auto id = "route" + juce::String (i + 1), name = "Route " + juce::String (i + 1) + " ";
         routeFrom[(size_t) i] = &add (Param::choice (id + "From", name + "from", sourceNames, i == 0 ? modWheel : i == 1 ? lfo1 : none));
+        routeVia[(size_t) i] = &add (Param::choice (id + "Via", name + "is brought in by", viaNames(), 0));
         routeTo[(size_t) i] = &add (Param::choice (id + "To", name + "to", targetNames, i == 0 ? toCutoffs : toPitch));
         auto a = Param::linear (id + "Amount", name + "amount", -100.0f, 100.0f, i == 0 ? 25.0f : 0.0f, "%");
         a.bipolar = true;
@@ -133,7 +145,7 @@ HyperSynthModule::HyperSynthModule()
     reverbSize = &add (Param::percent ("reverbSize", "Reverb size", 0.6f));
     reverbMix = &add (Param::percent ("reverbMix", "Reverb mix", 0.0f));
     drive = &add (Param::percent ("drive", "Drive", 0.0f));
-    driveType = &add (Param::choice ("driveType", "Drive kind", { "Warm", "Hard", "Fold" }, 0));
+    driveType = &add (Param::choice ("driveType", "Drive kind", { "Warm", "Hard", "Fold", "Rectify", "Fewer bits", "Lower rate", "Low-pass", "High-pass" }, 0));
     const auto eqOf = [this] (const char* id, const char* name)
     {
         auto e = Param::linear (id, name, -12.0f, 12.0f, 0.0f, "dB", 1);
@@ -148,22 +160,36 @@ HyperSynthModule::HyperSynthModule()
 
 void HyperSynthModule::saveExtra (juce::XmlElement& xml) const
 {
-    xml.setAttribute ("hyperVersion", 2);
+    // As the second version saved it where that loses nothing, so that an EasyKeys from before the third can open it
+    const auto isNew = [this]
+    {
+        for (const auto& g : grownLists()) if (param (g.id).choiceIndex() >= g.second) return true;
+        for (int i = 0; i < numRoutes; ++i)
+            for (const auto* p : { routeVia[(size_t) i], i < 12 ? routeVia[(size_t) i] : routeFrom[(size_t) i], i < 12 ? routeVia[(size_t) i] : routeTo[(size_t) i],
+                                   i < 12 ? routeVia[(size_t) i] : routeAmount[(size_t) i] })
+                if (p->get() != p->spec.defaultValue || p->learned.code >= 0) return true;
+        return false;
+    }();
+    xml.setAttribute ("hyperVersion", isNew ? 3 : 2);
+    if (isNew) return;
+    for (const auto& g : grownLists())
+        if (auto* e = xml.getChildByAttribute ("id", g.id)) e->setAttribute ("value", juce::jmin (1.0, (double) param (g.id).get() * (param (g.id).spec.steps - 1) / (g.second - 1))); // not rounded: it may be between two
 }
 
 void HyperSynthModule::loadExtra (const juce::XmlElement& xml)
 {
     // Saved when these lists were shorter: the same choice is at another place on the longer one
-    if (xml.getIntAttribute ("hyperVersion", 1) >= 2) return;
-    for (const auto& [id, before] : grownLists())
+    const auto saved = xml.getIntAttribute ("hyperVersion", 1);
+    if (saved >= 3) return;
+    for (const auto& g : grownLists())
         for (auto* e : xml.getChildWithTagNameIterator ("Param"))
-            if (e->getStringAttribute ("id") == id)
+            if (e->getStringAttribute ("id") == g.id)
             {
                 const auto value = e->getDoubleAttribute ("value");
                 if (! std::isfinite (value)) break;
-                auto& p = param (id);
-                const auto index = juce::jlimit (0, before - 1, juce::roundToInt (value * (before - 1)));
-                p.set ((float) index / (float) (p.spec.steps - 1));
+                const auto before = saved >= 2 ? g.second : g.first;
+                auto& p = param (g.id);
+                p.set ((float) (juce::jlimit (0.0, 1.0, value) * (before - 1) / (p.spec.steps - 1)));
                 break;
             }
 }
@@ -241,16 +267,17 @@ std::vector<Page> HyperSynthModule::panel()
     };
     const auto routes = [] (int from, int to) -> Section
     {
-        // Each route a column: where from, where to, and how much
-        std::vector<std::vector<Control>> lines (3);
+        // Each route a column: where from, what brings it in, where to, and how much
+        std::vector<std::vector<Control>> lines (4);
         for (int i = from; i <= to; ++i)
         {
             const auto id = "route" + juce::String (i);
             lines[0].push_back ({ id + "From", "" });
-            lines[1].push_back ({ id + "To", "" });
-            lines[2].push_back ({ id + "Amount", "Route " + juce::String (i) });
+            lines[1].push_back ({ id + "Via", "" });
+            lines[2].push_back ({ id + "To", "" });
+            lines[3].push_back ({ id + "Amount", "Route " + juce::String (i) });
         }
-        return { "Routes " + juce::String (from) + " to " + juce::String (to) + ": from, to, how much", 1.0f, lines };
+        return { "Routes " + juce::String (from) + " to " + juce::String (to) + ": from, brought in by, to, how much", 1.0f, lines };
     };
     return {
         { "Oscillators", {
@@ -270,9 +297,9 @@ std::vector<Page> HyperSynthModule::panel()
             { lfo (1), lfo (2), lfo (3) },
             { { "Envelope 3, for the routes", 1.0f, { knobs ("env3") }, envelopeGraph ("env3") },
               { "Envelope 4, for the routes", 1.0f, { knobs ("env4") }, envelopeGraph ("env4") } } } },
-        { "Routes", {
-            { routes (1, 3), routes (4, 6) },
-            { routes (7, 9), routes (10, 12) } } },
+        { "Routes 1-6", { { routes (1, 3), routes (4, 6) } } },
+        { "7-12", { { routes (7, 9), routes (10, 12) } } },
+        { "13-18", { { routes (13, 15), routes (16, 18) } } },
         { "Effects", {
             { { "Drive", 0.6f, { { { "driveType", "" } }, { { "drive", "Drive" } } } },
               { "EQ", 1.0f, { {}, { { "eqLow", "Low" }, { "eqMid", "Middle" }, { "eqMidHz", "Frequency" }, { "eqHigh", "High" } } } } },
@@ -420,6 +447,10 @@ void HyperSynthModule::reset()
     reverb.reset();
     fxQuiet = 1 << 30;
     fxClear = true;
+    fxMoved = {};
+    driveLow.fill (0.0f);
+    driveHeld.fill (0.0f);
+    driveSince = 0.0f;
 }
 
 void HyperSynthModule::rest (Voice& v)
@@ -444,6 +475,70 @@ void HyperSynthModule::start (Voice& v, int key, int strength, bool again)
     v.chance = (float) (juce::int32) noteSeed * 4.6566129e-10f;
     v.gate = v.sounding = true;
     v.age = ++strikes;
+    if (numSlow > 0) setTimes (v); // its touch may be what they go by
+}
+
+//==============================================================================
+void HyperSynthModule::findRoutes()
+{
+    numQuick = numSlow = 0;
+    usesEnv3 = usesEnv4 = false;
+    for (size_t r = 0; r < (size_t) numRoutes; ++r)
+    {
+        const Route route { routeFrom[r]->choiceIndex(), routeVia[r]->choiceIndex(), routeTo[r]->choiceIndex(), routeAmount[r]->natural() * 0.01f };
+        if (route.from == none || route.amount == 0.0f) continue;
+        if (route.to >= firstSlow) slowRoutes[(size_t) numSlow++] = route; else quickRoutes[(size_t) numQuick++] = route;
+        for (const auto s : { route.from, route.via }) { usesEnv3 = usesEnv3 || s == env3Source; usesEnv4 = usesEnv4 || s == env4Source; }
+    }
+}
+
+/** What each source is at now, for a voice. */
+std::array<float, HyperSynthModule::numSources> HyperSynthModule::sourcesOf (const Voice& v) const
+{
+    return { 0.0f, lfoValue[0], lfoValue[1], lfoValue[2], v.filterEnv.level, v.loudEnv.level, wheel, v.velocity, juce::jmax (channelPressure, v.pressure), (v.note - 60.0f) / 24.0f,
+             v.env3.level, v.env4.level, v.chance, bend, 0.5f + 0.5f * lfoValue[0], 0.5f + 0.5f * lfoValue[1], 0.5f + 0.5f * lfoValue[2] };
+}
+
+float HyperSynthModule::moved (const Voice& v, int target) const
+{
+    if (! isMoved (target)) return 0.0f;
+    const auto sources = sourcesOf (v);
+    auto sum = 0.0f;
+    for (int r = 0; r < numSlow; ++r)
+        if (const auto& route = slowRoutes[(size_t) r]; route.to == target)
+            sum += route.amount * sources[(size_t) route.from] * (route.via == none ? 1.0f : sources[(size_t) route.via]);
+    return sum;
+}
+
+bool HyperSynthModule::isMoved (int target) const noexcept
+{
+    for (int r = 0; r < numSlow; ++r) if (slowRoutes[(size_t) r].to == target) return true;
+    return false;
+}
+
+/** How fast a voice's envelopes go: as the knobs say, and up to eight doublings longer or shorter by the routes. */
+void HyperSynthModule::setTimes (Voice& v)
+{
+    const auto stepOf = [this] (float ms) { return 1.0f - std::exp (-1.0f / (juce::jmax (0.05f, ms) * 0.001f * rate)); };
+    const auto slopeOf = [this] (Param* p) { const auto a = p->natural() * 0.01f; return a * std::abs (a) * 4.0f / rate; }; // all the way in a quarter second at most
+    const auto timeOf = [&] (Param* p, int target) { return isMoved (target) ? juce::jlimit (0.5f, 20000.0f, p->natural() * std::exp2 (juce::jlimit (-8.0f, 8.0f, 8.0f * moved (v, target)))) : p->natural(); };
+    v.filterEnv.attack = stepOf (timeOf (filterAdsr[0], toFilterAttack) / 1.466f); // it aims beyond the top, and gets there in the time shown
+    v.filterEnv.decay = stepOf (timeOf (filterAdsr[1], toFilterDecay) / 3.0f);
+    v.filterEnv.sustain = filterAdsr[2]->get();
+    v.filterEnv.release = stepOf (timeOf (filterAdsr[3], toFilterRelease) / 4.6f);
+    v.loudEnv.attack = stepOf (timeOf (loudAdsr[0], toLoudAttack) / 1.466f);
+    v.loudEnv.decay = stepOf (timeOf (loudAdsr[1], toLoudDecay) / 3.0f);
+    v.loudEnv.sustain = loudAdsr[2]->get();
+    v.loudEnv.release = stepOf (timeOf (loudAdsr[3], toLoudRelease) / 4.6f);
+    v.filterEnv.slope = slopeOf (filterSlope);
+    v.loudEnv.slope = slopeOf (loudSlope);
+    for (auto [c, adsr] : { std::pair<Contour*, Param**> { &v.env3, env3Adsr }, { &v.env4, env4Adsr } })
+    {
+        c->attack = stepOf (adsr[0]->natural() / 1.466f);
+        c->decay = stepOf (adsr[1]->natural() / 3.0f);
+        c->sustain = adsr[2]->get();
+        c->release = stepOf (adsr[3]->natural() / 4.6f);
+    }
 }
 
 void HyperSynthModule::playKey (int key, int strength)
@@ -549,40 +644,12 @@ void HyperSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     if (std::exchange (fresh, false)) now = set;
 
     const auto stepOf = [this] (float ms) { return 1.0f - std::exp (-1.0f / (juce::jmax (0.05f, ms) * 0.001f * rate)); };
-    const auto slopeOf = [this] (Param* p) { const auto a = p->natural() * 0.01f; return a * std::abs (a) * 4.0f / rate; }; // all the way in a quarter second at most
-    for (auto& v : voices)
-    {
-        v.filterEnv.attack = stepOf (filterAdsr[0]->natural() / 1.466f); // it aims beyond the top, and gets there in the time shown
-        v.filterEnv.decay = stepOf (filterAdsr[1]->natural() / 3.0f);
-        v.filterEnv.sustain = filterAdsr[2]->get();
-        v.filterEnv.release = stepOf (filterAdsr[3]->natural() / 4.6f);
-        v.loudEnv.attack = stepOf (loudAdsr[0]->natural() / 1.466f);
-        v.loudEnv.decay = stepOf (loudAdsr[1]->natural() / 3.0f);
-        v.loudEnv.sustain = loudAdsr[2]->get();
-        v.loudEnv.release = stepOf (loudAdsr[3]->natural() / 4.6f);
-        v.filterEnv.slope = slopeOf (filterSlope);
-        v.loudEnv.slope = slopeOf (loudSlope);
-        for (auto [c, adsr] : { std::pair<Contour*, Param**> { &v.env3, env3Adsr }, { &v.env4, env4Adsr } })
-        {
-            c->attack = stepOf (adsr[0]->natural() / 1.466f);
-            c->decay = stepOf (adsr[1]->natural() / 3.0f);
-            c->sustain = adsr[2]->get();
-            c->release = stepOf (adsr[3]->natural() / 4.6f);
-        }
-    }
+    findRoutes();
+    for (auto& v : voices) setTimes (v);
 
-    // The routes that are in use
-    struct Route { int from, to; float amount; };
-    std::array<Route, numRoutes> routes {};
-    int numActive = 0;
-    auto usesEnv3 = false, usesEnv4 = false;
-    for (int r = 0; r < numRoutes; ++r)
-        if (const auto f = routeFrom[(size_t) r]->choiceIndex(); f != none && routeAmount[(size_t) r]->natural() != 0.0f)
-        {
-            routes[(size_t) numActive++] = { f, routeTo[(size_t) r]->choiceIndex(), routeAmount[(size_t) r]->natural() * 0.01f };
-            usesEnv3 = usesEnv3 || f == env3Source;
-            usesEnv4 = usesEnv4 || f == env4Source;
-        }
+    // What moves the things that the voices share
+    const auto* newest = &voices[0];
+    for (const auto& v : voices) if (v.sounding && (! newest->sounding || v.age > newest->age)) newest = &v;
 
     struct Osc { int model, count; const Wavetable* table; float semis; };
     std::array<Osc, 2> oscs {};
@@ -602,7 +669,8 @@ void HyperSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     const auto envAmount = filterEnvAmount->natural() * 0.01f, env2Now = env2->get(), track = keyTrack->get(), touchFilter = filterTouch->get();
     const auto touchLoud = loudTouch->get(), subNow = subLevel->get(), noiseNow = noiseLevel->get(), ringNow = ringLevel->get();
     const auto subSquare = subWave->choiceIndex() == 0;
-    const auto spread = unisonDetune->get() * unisonDetune->get() * 0.6f, widthNow = unisonWidth->get();
+    const auto detuned = juce::jlimit (0.0f, 1.0f, unisonDetune->get() + moved (*newest, toDetune));
+    const auto spread = detuned * detuned * 0.6f, widthNow = unisonWidth->get();
     const auto semis = bendRange->natural();
     const auto fmNow = fm->get(), thirdNow = thirdLevel->get();
     const auto syncing = sync->isOn();
@@ -620,6 +688,8 @@ void HyperSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
     {
         beats[l] = lfoBeats[juce::jlimit (0, 8, lfoFollow[l]->choiceIndex())];
         lfoStep[l] = beats[l] > 0.0 ? tempo / 60.0 / beats[l] / sr : (double) lfoRate[l]->natural() / sr;
+        if (const auto target = toLfo1Speed + (int) l; beats[l] <= 0.0 && isMoved (target)) // one that follows the song stays with it
+            lfoStep[l] = juce::jmin (100.0 / sr, lfoStep[l] * std::exp2 (8.0 * (double) juce::jlimit (-1.0f, 1.0f, moved (*newest, target))));
         shapes[l] = lfoShape[l]->choiceIndex();
     }
     const auto beatStep = tempo / 60.0 / sr;
@@ -763,10 +833,18 @@ void HyperSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
                 // Where each route takes its target
                 const auto env3 = usesEnv3 ? v.env3.next (v.gate) : 0.0f, env4 = usesEnv4 ? v.env4.next (v.gate) : 0.0f;
-                const float sources[numSources] { 0.0f, lfoValue[0], lfoValue[1], lfoValue[2], fEnv, aEnv, wheel, v.velocity,
-                                                  juce::jmax (channelPressure, v.pressure), (v.note - 60.0f) / 24.0f, env3, env4, v.chance, bend };
-                std::array<float, numTargets> mod {};
-                for (int r = 0; r < numActive; ++r) mod[(size_t) routes[(size_t) r].to] += routes[(size_t) r].amount * sources[routes[(size_t) r].from];
+                std::array<float, firstSlow> mod {};
+                if (numQuick > 0)
+                {
+                    const float sources[numSources] { 0.0f, lfoValue[0], lfoValue[1], lfoValue[2], fEnv, aEnv, wheel, v.velocity,
+                                                      juce::jmax (channelPressure, v.pressure), (v.note - 60.0f) / 24.0f, env3, env4, v.chance, bend,
+                                                      0.5f + 0.5f * lfoValue[0], 0.5f + 0.5f * lfoValue[1], 0.5f + 0.5f * lfoValue[2] };
+                    for (int r = 0; r < numQuick; ++r)
+                    {
+                        const auto& route = quickRoutes[(size_t) r];
+                        mod[(size_t) route.to] += route.amount * sources[route.from] * (route.via == none ? 1.0f : sources[route.via]);
+                    }
+                }
 
                 const auto pitch = v.note + bend * semis + v.detune * spread + 24.0f * mod[toPitch];
                 const auto pitch1 = pitch + oscs[0].semis + 24.0f * mod[toPitch1];
@@ -797,14 +875,17 @@ void HyperSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
                 if (v.subPhase >= 1.0f) v.subPhase -= 1.0f;
                 const auto sub = subSquare ? pulse (v.subPhase, 0.5f, subStep) : 1.0f - 4.0f * std::abs (v.subPhase - 0.5f);
 
-                const auto a = o1 * juce::jlimit (0.0f, 1.0f, now[level1At] + mod[toLevel1]) + o3, b = o2 * juce::jlimit (0.0f, 1.0f, now[level2At] + mod[toLevel2]);
-                const auto extras = sub * subNow + random() * juce::jlimit (0.0f, 1.0f, noiseNow + mod[toNoise]) * 0.7f + o1 * o2 * ringNow;
+                const auto all = juce::jlimit (0.0f, 2.0f, 1.0f + mod[toOscillators]);
+                const auto a = all * (o1 * juce::jlimit (0.0f, 1.0f, now[level1At] + mod[toLevel1]) + o3), b = all * o2 * juce::jlimit (0.0f, 1.0f, now[level2At] + mod[toLevel2]);
+                const auto extras = all * sub * juce::jlimit (0.0f, 1.0f, subNow + mod[toSub]) + random() * juce::jlimit (0.0f, 1.0f, noiseNow + mod[toNoise]) * 0.7f
+                                  + o1 * o2 * juce::jlimit (0.0f, 1.0f, ringNow + mod[toRing]);
 
                 // Two filters, swept by the envelope, the keys and the routes
-                const auto swept = envAmount * fEnv * 7.0f * (1.0f - touchFilter * (1.0f - v.velocity));
+                const auto sweep = fEnv * 7.0f * (1.0f - touchFilter * (1.0f - v.velocity));
+                const auto swept = juce::jlimit (-1.0f, 1.0f, envAmount + mod[toFilterEnv]) * sweep, swept2 = juce::jlimit (-1.0f, 1.0f, envAmount * env2Now + mod[toFilterEnv2]) * sweep;
                 const auto shared = track * (pitch - 60.0f) / 12.0f + 6.0f * mod[toCutoffs];
                 const auto hz1 = std::exp2 (now[cutoff1At] + swept + shared + 6.0f * mod[toCutoff1]);
-                const auto hz2 = std::exp2 (now[cutoff2At] + swept * env2Now + shared + 6.0f * mod[toCutoff2]);
+                const auto hz2 = std::exp2 (now[cutoff2At] + swept2 + shared + 6.0f * mod[toCutoff2]);
                 const auto r1 = juce::jlimit (0.0f, 1.0f, now[res1At] + mod[toResonance]), r2 = juce::jlimit (0.0f, 1.0f, now[res2At] + mod[toResonance]);
                 const auto sat = juce::jlimit (0.0f, 1.0f, now[saturationAt] + mod[toSaturation]);
                 const auto first = [&] (float x) { return type1Now == 0 ? ladder (v.filter1, x, hz1, r1, rate)
@@ -854,10 +935,35 @@ void HyperSynthModule::processBlock (juce::AudioBuffer<float>& buffer, juce::Mid
 
 void HyperSynthModule::effects (juce::AudioBuffer<float>& buffer)
 {
+    const auto* newest = &voices[0];
+    for (const auto& v : voices) if (v.sounding && (! newest->sounding || v.age > newest->age)) newest = &v;
+    std::array<float, 4> to {};
+    auto any = false;
+    for (size_t k = 0; k < to.size(); ++k)
+        if (isMoved (toDrive + (int) k)) { any = true; to[k] = moved (*newest, toDrive + (int) k); }
+    if (! any) { fxMoved = {}; return applyEffects (buffer, {}); }
+
+    // In small steps, so that what moves them isn't heard as a rattle
+    const auto total = buffer.getNumSamples();
+    const auto ease = 1.0f - std::exp (-32.0f / (0.01f * (float) baseRate));
+    float* io[] { buffer.getWritePointer (0), buffer.getWritePointer (1) };
+    for (int from = 0; from < total; from += 32)
+    {
+        for (size_t k = 0; k < to.size(); ++k) fxMoved[k] += (to[k] - fxMoved[k]) * ease;
+        juce::AudioBuffer<float> some (io, 2, from, juce::jmin (32, total - from));
+        applyEffects (some, fxMoved);
+    }
+}
+
+void HyperSynthModule::applyEffects (juce::AudioBuffer<float>& buffer, const std::array<float, 4>& added)
+{
     const auto total = buffer.getNumSamples();
     float* io[] { buffer.getWritePointer (0), buffer.getWritePointer (1) };
     const auto chorusKind = chorusMode->choiceIndex();
-    const auto echoes = delayMix->get(), reverbed = reverbMix->get(), driven = drive->get();
+    const auto with = [&added] (const Param* p, size_t k) { return juce::jlimit (0.0f, 1.0f, p->get() + added[k]); };
+    const auto driven = with (drive, 0), echoes = with (delayMix, 2), reverbed = with (reverbMix, 3);
+    // One that a route can bring in goes on while it can't be heard
+    const auto hasEcho = delayMix->get() > 0.0f || isMoved (toEcho), hasReverb = reverbMix->get() > 0.0f || isMoved (toReverb);
     const std::array<float, 4> eqWanted { eqLow->natural(), eqMid->natural(), eqMidHz->natural(), eqHigh->natural() };
     const auto shaped = eqWanted[0] != 0.0f || eqWanted[1] != 0.0f || eqWanted[3] != 0.0f;
     const auto clear = [this]
@@ -868,9 +974,11 @@ void HyperSynthModule::effects (juce::AudioBuffer<float>& buffer)
         reverb.reset();
         for (auto& side : eq) for (auto& f : side) f.reset();
         flangerLast.fill (0.0f);
+        driveLow.fill (0.0f);
+        driveHeld.fill (0.0f);
         fxClear = true;
     };
-    if (chorusKind == chorusOff && echoes <= 0.0f && reverbed <= 0.0f && driven <= 0.0f && ! shaped) { clear(); return; }
+    if (chorusKind == chorusOff && ! hasEcho && ! hasReverb && driven <= 0.0f && ! shaped) { clear(); return; }
 
     // Asleep when nothing has come in or gone out for a while
     const auto coming = buffer.getMagnitude (0, total);
@@ -882,6 +990,33 @@ void HyperSynthModule::effects (juce::AudioBuffer<float>& buffer)
     {
         const auto gain = 1.0f + 24.0f * driven * driven, makeUp = 1.0f / std::sqrt (gain);
         const auto kind = driveType->choiceIndex();
+        if (kind >= rectifyDrive)
+        {
+            // Those that do something else than bend the wave: nothing of it at 0
+            const auto steps = std::exp2 (10.0f - 6.0f * driven), every = 1.0f + 50.0f * driven * driven;
+            const auto hz = kind == lowDrive ? 18000.0f * std::exp2 (-7.5f * driven) : kind == highDrive ? 20.0f * std::exp2 (7.5f * driven) : 10.0f;
+            const auto follow = 1.0f - std::exp (-juce::MathConstants<float>::twoPi * juce::jmin (hz, 0.45f * (float) baseRate) / (float) baseRate);
+            for (int i = 0; i < total; ++i)
+            {
+                const auto takes = (driveSince += 1.0f) >= every;
+                if (takes) driveSince = driveSince - every < every ? driveSince - every : 0.0f;
+                for (size_t ch = 0; ch < 2; ++ch)
+                {
+                    auto& x = io[ch][i];
+                    auto& low = driveLow[ch];
+                    switch (kind)
+                    {
+                        case rectifyDrive: { const auto folded = (1.0f - driven) * x + 1.5f * driven * std::abs (x); low += (folded - low) * follow; x = folded - low; break; } // without its offset
+                        case bitsDrive:    x = std::round (x * steps) / steps; break;
+                        case rateDrive:    if (takes) driveHeld[ch] = x; x = driveHeld[ch]; break;
+                        case lowDrive:     low += (x - low) * follow; x = low; break;
+                        default:           low += (x - low) * follow; x -= low; break;
+                    }
+                    if (const auto size = std::abs (x); size > 0.7f) x = std::copysign (0.7f + 0.5f * std::tanh ((size - 0.7f) * 2.0f), x); // as the other kinds, they hold back what is too loud
+                }
+            }
+        }
+        else
         for (auto* ch : io)
             for (int i = 0; i < total; ++i)
             {
@@ -908,7 +1043,7 @@ void HyperSynthModule::effects (juce::AudioBuffer<float>& buffer)
     if (chorusKind > 0)
     {
         const auto depth = chorusDepth->get();
-        const tools::MixGains gains (chorusMix->get());
+        const tools::MixGains gains (with (chorusMix, 1));
         const auto step = (double) chorusRate->natural() / baseRate;
         for (int i = 0; i < total; ++i)
         {
@@ -954,7 +1089,7 @@ void HyperSynthModule::effects (juce::AudioBuffer<float>& buffer)
             }
         }
     }
-    if (auto* e = liveEcho.load (std::memory_order_acquire); echoes > 0.0f && e != nullptr)
+    if (auto* e = liveEcho.load (std::memory_order_acquire); hasEcho && e != nullptr)
     {
         auto& delayLines = e->lines;
         const auto tempo = juce::jmax (20.0, clock.tempo.load (std::memory_order_relaxed));
@@ -974,7 +1109,7 @@ void HyperSynthModule::effects (juce::AudioBuffer<float>& buffer)
             for (size_t ch = 0; ch < 2; ++ch) io[ch][i] += echoes * back[ch];
         }
     }
-    if (reverbed > 0.0f)
+    if (hasReverb)
     {
         juce::Reverb::Parameters p;
         p.roomSize = 0.3f + 0.65f * reverbSize->get();

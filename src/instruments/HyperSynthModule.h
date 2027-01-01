@@ -13,18 +13,25 @@ namespace ek
     sing with a resonance of their own, or vowels; the second can follow the first in sync or be bent by it (FM);
     a third oscillator, a sub oscillator, noise and ring modulation; two filters in a row, side by side, or one
     for each oscillator, with six kinds of saturation; envelopes whose sustain can slope, two more envelopes,
-    three LFOs and twelve free modulation routes; unison of up to eight voices to a key; and its own drive,
+    three LFOs and eighteen free modulation routes, each of which a second source can bring in; unison of up to eight voices to a key; and its own drive,
     EQ, chorus, phaser or flanger, echo and reverb. Made at twice the sound card's rate, with the effects at its own. */
 class HyperSynthModule final : public Module
 {
 public:
-    static constexpr int numVoices = 16, numRoutes = 12, numLfos = 3, mostSaws = 9, mostUnison = 8;
+    static constexpr int numVoices = 16, numRoutes = 18, numLfos = 3, mostSaws = 9, mostUnison = 8;
     enum Model { classic, hyperSaw, wavetable, grain, wavePulse, grains, vowels };
     enum Mode { chords, oneNote, legato };
     enum Routing { serial, parallel, split };
-    enum Source { none, lfo1, lfo2, lfo3, filterEnvelope, loudEnvelope, modWheel, touchSource, pressureSource, keySource, env3Source, env4Source, randomSource, bendSource, numSources };
+    enum Source { none, lfo1, lfo2, lfo3, filterEnvelope, loudEnvelope, modWheel, touchSource, pressureSource, keySource, env3Source, env4Source, randomSource, bendSource, lfo1Up, lfo2Up, lfo3Up, numSources };
     enum Target { toPitch, toPitch1, toPitch2, toShape1, toShape2, toLevel2, toCutoffs, toCutoff1, toCutoff2, toResonance, toSaturation, toFormant, toPan, toVolume,
-                  toLevel1, toLevel3, toNoise, toFm, toWidth1, toWidth2, toPitch3, numTargets };
+                  toLevel1, toLevel3, toNoise, toFm, toWidth1, toWidth2, toPitch3,
+                  toSub, toRing, toOscillators, toFilterEnv, toFilterEnv2,
+                  // From here on they are looked at once for each block of sound, and as a note starts
+                  toFilterAttack, toFilterDecay, toFilterRelease, toLoudAttack, toLoudDecay, toLoudRelease,
+                  // And those from here on are not of one voice: the newest note's touch, key and envelopes count
+                  toLfo1Speed, toLfo2Speed, toLfo3Speed, toDetune, toDrive, toChorus, toEcho, toReverb, numTargets };
+    static constexpr int firstSlow = toFilterAttack, firstShared = toLfo1Speed;
+    enum DriveKind { warmDrive, hardDrive, foldDrive, rectifyDrive, bitsDrive, rateDrive, lowDrive, highDrive };
     enum Third { thirdOff, thirdSaw, thirdPulse, thirdSine, thirdTriangle };
     enum Shaper { softShaper, hardShaper, foldShaper, rectifier, fewerBits, lowerRate };
     enum Lateness { chorusOff, chorusOn, phaserOn, flangerOn };
@@ -44,8 +51,9 @@ public:
     /** How long each of the delay's choices is, in beats. */
     static double delayBeats (int choice);
 
-    /** Lists that have grown since the first version, and how long they were then: a state saved before keeps its choices. */
-    static const std::vector<std::pair<const char*, int>>& grownLists();
+    /** Lists that have grown, and how long they were in the first and the second version of what is saved: a state saved then keeps its choices. */
+    struct Grown { juce::String id; int first, second; };
+    static const std::vector<Grown>& grownLists();
 
 private:
     struct Contour
@@ -87,13 +95,19 @@ private:
     static float offsetOf (int voice, int count) noexcept;
     float random();
     void effects (juce::AudioBuffer<float>&);
+    void applyEffects (juce::AudioBuffer<float>&, const std::array<float, 4>& moved);
+    void findRoutes();
+    std::array<float, numSources> sourcesOf (const Voice&) const;
+    float moved (const Voice&, int slowTarget) const;
+    void setTimes (Voice&);
+    bool isMoved (int slowTarget) const noexcept;
 
     std::array<OscParams, 2> osc;
     Param *subLevel, *subWave, *noiseLevel, *ringLevel, *sync, *fm, *thirdWave, *thirdSemi, *thirdFine, *thirdLevel;
     Param *type1, *cutoff1, *res1, *type2, *cutoff2, *res2, *routing, *filterEnvAmount, *env2, *keyTrack, *saturation, *filterTouch;
     Param *filterAdsr[4], *loudAdsr[4], *loudTouch, *shaper, *filterSlope, *loudSlope, *env3Adsr[4], *env4Adsr[4];
     std::array<Param*, numLfos> lfoShape, lfoRate, lfoFollow;
-    std::array<Param*, numRoutes> routeFrom, routeTo, routeAmount;
+    std::array<Param*, numRoutes> routeFrom, routeVia, routeTo, routeAmount;
     Param *mode, *unisonVoices, *unisonDetune, *unisonWidth, *glide, *bendRange, *volume;
     Param *chorusMode, *chorusRate, *chorusDepth, *chorusMix, *delayTime, *delayFeedback, *delayMix, *pingPong, *reverbSize, *reverbMix;
     Param *drive, *driveType, *eqLow, *eqMid, *eqMidHz, *eqHigh;
@@ -103,6 +117,10 @@ private:
     float rate = 96000.0f; // twice the sound card's
     double baseRate = 48000.0;
     std::array<Voice, numVoices> voices;
+    struct Route { int from, via, to; float amount; };
+    std::array<Route, numRoutes> quickRoutes {}, slowRoutes {}; // those in use
+    int numQuick = 0, numSlow = 0;
+    bool usesEnv3 = false, usesEnv4 = false;
     juce::uint32 strikes = 0, seed = 5, noteSeed = 7;
     std::array<Held, 32> held; // oldest first
     int numHeld = 0, playing = chords;
@@ -137,6 +155,9 @@ private:
     juce::Reverb reverb;
     Silence fxQuiet;
     bool fxClear = true;
+    std::array<float, 4> fxMoved {}; // what the routes add to the drive, the chorus, the echo and the reverb
+    std::array<float, 2> driveLow {}, driveHeld {};
+    float driveSince = 0.0f;
 };
 
 /** A sound for it, in the units on the panel. Percentages go from 0 to 1 and choices count

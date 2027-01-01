@@ -288,17 +288,24 @@ void PatchBrowser::headingMenu (int i)
 {
     if (! juce::isPositiveAndBelow (i, (int) rows.size()) || rows[(size_t) i].entry >= 0) return;
     const auto category = rows[(size_t) i].category;
-    if (library.bankFile (category) == juce::File()) return; // only imported banks can go
+    const auto file = library.bankFile (category);
+    if (file == juce::File()) return; // only imported banks can go
+    const auto inFont = (int) std::count_if (library.entries().begin(), library.entries().end(), [&] (const auto& e) { return e.soundFont >= 0 && e.file == file; });
+    const auto stays = inFont > 0 && file.getParentDirectory() != TakesSoundFont::folder();
     juce::PopupMenu m;
     m.addSectionHeader (category);
-    m.addItem (1, "Delete this bank (" + juce::String (rows[(size_t) i].count) + " sounds)...");
+    if (inFont > 0) m.addItem (1, "Take " + file.getFileName() + " out of the list (" + juce::String (inFont) + " sounds)...");
+    else            m.addItem (1, "Delete this bank (" + juce::String (rows[(size_t) i].count) + " sounds)...");
     juce::Component::SafePointer<PatchBrowser> self (this);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (list.getComponentForRowNumber (i)), [self, category] (int r)
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (list.getComponentForRowNumber (i)), [self, category, title = inFont > 0 ? "Take " + file.getFileName() + " out of the list?" : "Delete the bank \"" + category + "\"?",
+                                                                                                                                       message = "All of its sounds leave the list, and its file " + juce::String (stays ? "stays where it is" : "goes to the Trash")
+                                                                                                                                                 + ". Parts playing one of them keep their sound" + (inFont > 0 && ! stays ? " until they are opened again." : "."),
+                                                                                                                                       yes = juce::String (inFont > 0 ? "Take it out" : "Delete")] (int r)
     {
         if (self == nullptr || r != 1) return;
-        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle ("Delete the bank \"" + category + "\"?")
-                                          .withMessage ("All of its sounds leave the list, and its file goes to the Trash. Parts playing one of them keep their sound.")
-                                          .withButton ("Delete", 1).withButton ("Keep it", 0).withAssociatedComponent (self),
+        juce::AlertWindow::showAsync (juce::MessageBoxOptions().withTitle (title)
+                                          .withMessage (message)
+                                          .withButton (yes, 1).withButton ("Keep it", 0).withAssociatedComponent (self),
                                       [self, category] (int choice)
         {
             if (self == nullptr || choice != 1) return;

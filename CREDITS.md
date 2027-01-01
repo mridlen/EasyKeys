@@ -208,6 +208,8 @@ their code is our own.
 
 **Barlow** typeface, copyright 2017 The Barlow Project Authors. Licence: SIL Open Font License 1.1. https://github.com/jpt/barlow
 
+**AppImage**'s type 2 runtime, by the AppImage project (probonopd and others), opens the Linux AppImage, and has squashfuse, libfuse, musl, Zstandard and zlib in it. It is in no other download. Licences: MIT, and LGPL-2.1 for libfuse. https://github.com/AppImage/type2-runtime
+
 ## Names
 
 Yamaha, DX7, Nintendo, Game Boy, Atari, Konami, Namco, NEC, AdLib, Sound Blaster, Commodore, Amiga, Sega, Casio, Rhodes, Oberheim, Minimoog, Clavia, Nord Lead, Access, Virus, Sequential, Prophet-5, Prophet-10 and Synth1 are names or trademarks of their owners, who have no connection with EasyKeys. They are used only to say which presets can be imported, and which old machines an instrument was made after. SoundFont is a registered trademark of E-mu Systems. VST is a trademark of Steinberg Media Technologies GmbH.

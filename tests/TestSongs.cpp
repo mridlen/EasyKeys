@@ -1,6 +1,7 @@
 // Keysplits, songs and layouts, time, recording, and the threads that play them.
 
 #include "Tests.h"
+#include "../src/core/SavedFormat.h"
 
 EK_TEST ("several processor cores")
 {
@@ -1246,6 +1247,29 @@ EK_TEST ("arpeggiator, tempo and click")
     play ({ 60, 64 }, 6);
     check (onNotes() == std::vector<int> { 60, 64, 72, 76, 60, 64 }, "Octaves plays it again higher up:" + told());
     a.param ("octaves").set (0.0f);
+
+    {
+        // The other orders go to the pattern's rhythm
+        a.param ("mode").set (0.0f);
+        a.param ("rhythm").set (1.0f);
+        a.usePattern ({ "test", 4, { Step { 1, 50 }, Step { 0 }, Step { 0b111 }, Step { 1, 100, false, 1 } } });
+        check (a.param ("mode").choiceIndex() == 0 && a.usesPattern(), "choosing a rhythm keeps the order");
+        const auto began = play ({ 64, 60, 67 }, 8);
+        check (ons() == std::vector<Heard> { { began, 60, true }, { began + 12000, 64, true }, { began + 18000, 79, true }, { began + 24000, 60, true }, { began + 36000, 64, true }, { began + 42000, 79, true } },
+               "going up, to a rhythm:" + told());
+        check (loudnesses.size() == 6 && loudnesses[0] == 50 && loudnesses[1] == 100, "as loud as its steps say");
+        a.param ("mode").set (a.param ("mode").spec.steps > 1 ? 5.0f / (float) (a.param ("mode").spec.steps - 1) : 0.0f);
+        play ({ 60, 64, 67 }, 3);
+        check (onNotes().size() == 6, "all at once, to a rhythm:" + told());
+        const auto withRhythm = a.saveState();
+        check (saved::neededFor (*withRhythm) == 4, "it needs an EasyKeys that has it");
+        a.param ("rhythm").set (0.0f);
+        check (saved::neededFor (*a.saveState()) < 4, "and without it doesn't");
+        a.param ("mode").set (0.0f);
+        play ({ 64, 60, 67 }, 4);
+        check (onNotes() == std::vector<int> { 60, 64, 67, 60 }, "switched off, it is even again:" + told());
+        a.param ("mode").set (1.0f);
+    }
 
     {
         a.usePattern ({ "test", 40, { Step { 0b11, 70, true, -2, 30 } } });

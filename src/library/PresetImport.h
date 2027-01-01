@@ -55,6 +55,9 @@ namespace preset
 
     /** The settings of our arpeggiator, for a sound that was made to play in one. */
     std::optional<Module::Settings> arpeggioOf (Kind, const juce::MemoryBlock&);
+    /** The rhythm that it plays to, if the sound has one of its own. */
+    struct Beat { bool plays = false; int loudness = 100; bool holdsOn = false; };
+    std::vector<Beat> rhythmOf (Kind, const juce::MemoryBlock&);
 
     /** Some are several sounds at once, layered or side by side on the keyboard: a keysplit of ours. */
     bool isKeysplit (Kind);

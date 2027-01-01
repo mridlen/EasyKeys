@@ -49,6 +49,29 @@ public:
         choose (0);
         return juce::Result::ok();
     }
+    juce::Result play (const juce::File& f, const SoundFont::Listed& which) override
+    {
+        if (opened == nullptr || opened->file != f || opened->changed != f.getLastModificationTime())
+        {
+            std::shared_ptr<SoundFont> next;
+            if (const auto r = SoundFont::open (f, next); r.failed()) return r;
+            opened = std::move (next);
+        }
+        path = f.getFullPathName();
+        bank = which.bank; program = which.program; instrumentName = which.name;
+        if (! find()) return juce::Result::fail ("\"" + which.name + "\" is no longer in " + f.getFileName());
+        choose (index);
+        return juce::Result::ok();
+    }
+    void closeFont() override
+    {
+        if (path.isEmpty()) return;
+        path = instrumentName = juce::String();
+        opened = nullptr;
+        bank = program = index = 0;
+        changed = true;
+        build();
+    }
     juce::File font() const override { return opened != nullptr ? opened->file : juce::File(); }
     Remedy remedy() const override { return Remedy::chooseSoundFont; }
     juce::String status() const override
@@ -107,18 +130,22 @@ protected:
         program = e != nullptr ? e->getIntAttribute ("program") : 0;
         instrumentName = e != nullptr ? e->getStringAttribute ("name") : juce::String();
         index = 0;
-        if (opened != nullptr)
-        {
-            // By its number and name, or by its number alone if the file has changed
-            const auto find = [&] (bool byName) { for (size_t i = 0; i < opened->list.size(); ++i) { const auto& p = opened->list[i]; if (p.bank == bank && p.program == program && (! byName || p.name == instrumentName)) { index = (int) i; return true; } } return false; };
-            if (! find (true)) find (false);
-        }
+        if (opened != nullptr) find();
         changed = true;
     }
 
 private:
     static constexpr int numOwn = 10, numVoices = 64;
     static juce::String nameOf (const juce::String& p) { return p.fromLastOccurrenceOf ("/", false, false).fromLastOccurrenceOf ("\\", false, false); } // from any system
+
+    /** By its numbers and its name, or by its numbers alone if the file has changed. */
+    bool find()
+    {
+        for (const auto byName : { true, false })
+            for (size_t i = 0; i < opened->list.size(); ++i)
+                if (const auto& p = opened->list[i]; p.bank == bank && p.program == program && (! byName || p.name == instrumentName)) { index = (int) i; return true; }
+        return false;
+    }
 
     void choose (int i)
     {

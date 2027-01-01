@@ -41,6 +41,7 @@ public:
     static juce::Result open (const juce::File&, std::shared_ptr<SoundFont>&);
 
     juce::File file;
+    juce::Time changed; // when the file last was, as it was opened
     std::vector<Listed> list; // by bank and program
     /** Reads one of them, or gives null if there isn't enough of it. Message thread. */
     std::shared_ptr<const Instrument> load (int index) const;
@@ -68,9 +69,19 @@ struct TakesSoundFont
     virtual ~TakesSoundFont() = default;
     virtual juce::Result setFont (const juce::File&) = 0; // message thread
     virtual juce::File font() const = 0;
+    /** Plays one of a file's instruments, by its numbers and its name. Message thread. */
+    virtual juce::Result play (const juce::File&, const SoundFont::Listed&) = 0;
+    /** Back to the few that it has without a file. */
+    virtual void closeFont() = 0;
 
     /** Where EasyKeys looks for those that aren't where a song says they are. */
     static juce::File folder();
+
+    /** The SoundFonts whose instruments are in the list of sounds: those in the folder, and those elsewhere that the player added. */
+    static juce::Array<juce::File> listed();
+    static void addToList (const juce::File&);
+    /** One elsewhere stays where it is; one in the folder goes to the Trash. */
+    static bool takeOffList (const juce::File&);
 };
 
 } // namespace ek

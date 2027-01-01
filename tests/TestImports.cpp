@@ -621,12 +621,17 @@ EK_TEST ("presets for other synths")
         x[1] = 1; x[2] = 80; x[4] = 90;                               // reverb
         x[90] = 25; x[91] = 127;                                      // the wheel's slot also moves cutoff 2
         write (t, 240, "TI Lead", 10);
-        Data dump { 0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x10, 0x01, 0x05 };
-        dump.insert (dump.end(), t.begin(), t.begin() + 256);
-        dump.push_back (0x11);
-        dump.insert (dump.end(), t.begin() + 256, t.end());
-        dump.push_back (0x22);
-        dump.push_back (0xf7);
+        const auto dumpOf = [] (const Data& sound)
+        {
+            Data d { 0xf0, 0x00, 0x20, 0x33, 0x01, 0x10, 0x10, 0x01, 0x05 };
+            d.insert (d.end(), sound.begin(), sound.begin() + 256);
+            d.push_back (0x11);
+            d.insert (d.end(), sound.begin() + 256, sound.end());
+            d.push_back (0x22);
+            d.push_back (0xf7);
+            return d;
+        };
+        const auto dump = dumpOf (t);
         const auto first = lib.importPresets (K::virus, { save ("TI.syx", block (dump)) });
         check (first >= 0 && lib.entries()[(size_t) first].name == "TI Lead" && lib.load (first, c) && &c.instrument() == &m, "imports Virus TI sounds");
         check (m.param ("osc1Model").choiceIndex() == 1 && m.param ("osc1Saws").choiceIndex() == 3 && m.param ("osc2Model").choiceIndex() == 2 && m.param ("osc2Table").choiceIndex() == 1
@@ -639,6 +644,39 @@ EK_TEST ("presets for other synths")
         check (cutoff2, "and its matrix's further targets");
         const auto r = render (c, 0.5, 1.0);
         check (r.finite && r.rms > 0.02f && r.peak < 1.3f, "and it plays");
+
+        // What moves how much something else moves, an LFO that only goes up, an arpeggiator with the player's own rhythm, and fewer bits
+        Data u = t;
+        u[128 + 79] = 73; u[128 + 80] = 100;                          // LFO 1 to the place in oscillator 1's wavetable
+        u[128 + 64] = 3; u[128 + 65] = 100; u[128 + 66] = 90;         // the wheel brings LFO 1's target in
+        x = u.data() + 256;
+        x[90] = 0; x[91] = 64;
+        u[128 + 67] = 30; u[128 + 68] = 33; u[128 + 69] = 100;        // LFO 2, upwards, to the filter envelope's attack
+        u[128 + 100] = 8; u[128 + 101] = 127;
+        u[128 + 15] = 2; u[128 + 2] = 0; u[128 + 3] = 1; u[128 + 17] = 4; u[128 + 5] = 64; u[128 + 6] = 0;
+        x[127] = 2;                                                   // three steps: one held on, a rest, a soft one
+        auto* steps = x + 128;
+        steps[0] = 127; steps[1] = 100; steps[2] = 1; steps[3] = 60; steps[4] = 100; steps[5] = 0; steps[6] = 60; steps[7] = 40; steps[8] = 1;
+        write (u, 240, "TI Runs", 10);
+        const auto next = lib.importPresets (K::virus, { save ("TI2.syx", block (dumpOf (u))) });
+        check (next >= 0 && lib.load (next, c), "imports another");
+        const auto hasRoute = [&] (int from, int via, int to)
+        {
+            for (int i = 1; i <= 18; ++i)
+                if (const auto id = "route" + juce::String (i); m.param (id + "From").choiceIndex() == from && m.param (id + "Via").choiceIndex() == via && m.param (id + "To").choiceIndex() == to
+                                                                 && std::abs (m.param (id + "Amount").natural()) > 20.0f) return true;
+            return false;
+        };
+        check (hasRoute (1, 0, 3) && hasRoute (1, 6, 3) && hasRoute (15, 0, 26), "LFO 1's own target, the wheel bringing it in, and an LFO that only goes up");
+        check (m.param ("driveType").choiceIndex() == 4 && m.param ("drive").get() == 1.0f, "fewer bits stay fewer bits");
+        auto& arp = *c.arpeggiator();
+        check (arp.enabled && arp.param ("mode").text() == "Down" && arp.param ("octaves").choiceIndex() == 1 && arp.param ("rhythm").isOn() && arp.patternLength() == 3, "its arpeggiator comes with it");
+        check (arp.getStep (0).notes != 0 && arp.getStep (0).tie && arp.getStep (1).notes == 0 && arp.getStep (2).notes != 0 && ! arp.getStep (2).tie && arp.getStep (2).loudness == 40, "and the rhythm made for it");
+        u[128 + 2] = 5;                                               // one of its ready-made patterns, which isn't in the sound
+        write (u, 240, "TI Even", 10);
+        const auto even = lib.importPresets (K::virus, { save ("TI3.syx", block (dumpOf (u))) });
+        check (even >= 0 && lib.load (even, c) && arp.enabled && ! arp.param ("rhythm").isOn(), "one of its own patterns is played evenly");
+        check (lib.load (first, c) && ! arp.enabled && arp.isUntouched(), "and a sound without one leaves nothing of it");
     }
 
     // Synth1: a folder of small text files, in a zip
@@ -855,8 +893,32 @@ EK_TEST ("DX7 cartridges")
 int importFrom (const juce::ArgumentList& args)
 {
     const auto id = args.getValueForOption ("--import");
+    if (id == "soundfont") // every instrument in a SoundFont, as the list of sounds has it
+    {
+        Chain c;
+        effectsOff (c);
+        auto& m = *c.instrumentWithId ("soundfont");
+        for (int i = 1; i < args.size(); ++i)
+        {
+            std::shared_ptr<SoundFont> font;
+            if (args[i].isOption()) continue;
+            const auto f = args[i].resolveAsFile();
+            if (const auto r = SoundFont::open (f, font); r.failed()) { std::cout << r.getErrorMessage() << std::endl; continue; }
+            int silent = 0;
+            for (const auto& p : font->list)
+            {
+                if (dynamic_cast<TakesSoundFont&> (m).play (f, p).failed()) { std::cout << "can't find " << p.name << std::endl; continue; }
+                c.use (m);
+                auto q = render (c, 0.25, 0.3, 48000, 256, { 36, 48, 60, 72 });
+                if (! q.finite || q.rms < 0.001f) { ++silent; std::cout << p.bank << "/" << p.program << " " << p.name << ": rms " << q.rms << (q.finite ? "" : " NOT FINITE") << std::endl; }
+                else if (args.containsOption ("--all")) std::cout << PatchLibrary::familyOf (p.bank, p.program) << ": " << p.name << ": rms " << q.rms << " peak " << q.peak << std::endl;
+            }
+            std::cout << f.getFileName() << ": " << font->list.size() << " instruments, " << silent << " silent" << std::endl;
+        }
+        return 0;
+    }
     const auto format = std::find_if (preset::formats().begin(), preset::formats().end(), [&] (const auto& f) { return id == f.id; });
-    if (format == preset::formats().end()) { std::cout << "nordlead, nordlead3, nordlead4, nordlead4set, synth1, virus, micron, voyager, prophet5, fm8, dx7, cz or obxf?" << std::endl; return 1; }
+    if (format == preset::formats().end()) { std::cout << "soundfont, nordlead, nordlead3, nordlead4, nordlead4set, synth1, virus, micron, voyager, prophet5, fm8, dx7, cz or obxf?" << std::endl; return 1; }
     juce::Array<juce::File> files;
     for (int i = 1; i < args.size(); ++i)
         if (! args[i].isOption())

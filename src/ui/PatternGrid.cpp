@@ -35,7 +35,7 @@ PatternGrid::PatternGrid (Arpeggiator& a, juce::Colour c) : arp (a), accent (c)
 
 PatternGrid::~PatternGrid() = default;
 
-bool PatternGrid::isDrawing() const { return arp.param ("mode").choiceIndex() == Arpeggiator::patternMode; }
+bool PatternGrid::isDrawing() const { return arp.usesPattern(); }
 
 void PatternGrid::showPage (int p)
 {

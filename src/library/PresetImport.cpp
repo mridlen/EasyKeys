@@ -1037,31 +1037,41 @@ Module::Settings nord4Settings (Bytes data)
 struct Routes
 {
     // The numbers of our sources and targets, in the order of their menus
-    enum From { lfo1 = 1, lfo2, lfo3, filterEnv, loudEnv, modWheel, touch, pressure, key, env3, env4, chance, bend };
+    enum From { lfo1 = 1, lfo2, lfo3, filterEnv, loudEnv, modWheel, touch, pressure, key, env3, env4, chance, bend, lfo1Up, lfo2Up, lfo3Up };
     enum To { toPitch, toPitch1, toPitch2, toShape1, toShape2, toLevel2, toCutoffs, toCutoff1, toCutoff2, toResonance, toSaturation, toFormant, toPan, toVolume,
-              toLevel1, toLevel3, toNoise, toFm, toWidth1, toWidth2, toPitch3 };
-    struct Route { int from, to; float amount; };
+              toLevel1, toLevel3, toNoise, toFm, toWidth1, toWidth2, toPitch3, toSub, toRing, toOscillators, toFilterEnv, toFilterEnv2,
+              toFilterAttack, toFilterDecay, toFilterRelease, toLoudAttack, toLoudDecay, toLoudRelease, toLfo1Speed, toLfo2Speed, toLfo3Speed, toDetune,
+              toDrive, toChorus, toEcho, toReverb };
+    struct Route { int from, to; float amount; int via = 0; };
     std::vector<Route> all;
 
-    void add (int from, int to, float amount)
+    /** via: another source that brings it in. */
+    void add (int from, int to, float amount, int via = 0)
     {
         if (std::abs (amount) < 0.004f) return;
-        for (auto& r : all) if (r.from == from && r.to == to) { r.amount = juce::jlimit (-1.0f, 1.0f, r.amount + amount); return; }
-        all.push_back ({ from, to, juce::jlimit (-1.0f, 1.0f, amount) });
+        for (auto& r : all) if (r.from == from && r.to == to && r.via == via) { r.amount = juce::jlimit (-1.0f, 1.0f, r.amount + amount); return; }
+        all.push_back ({ from, to, juce::jlimit (-1.0f, 1.0f, amount), via });
     }
+    bool reaches (int to) const { return std::any_of (all.begin(), all.end(), [to] (const Route& r) { return r.to == to; }); }
     void write (Module::Settings& s, size_t room = 6)
     {
-        static constexpr const char* names[12][3] {
-            { "route1From", "route1To", "route1Amount" }, { "route2From", "route2To", "route2Amount" }, { "route3From", "route3To", "route3Amount" },
-            { "route4From", "route4To", "route4Amount" }, { "route5From", "route5To", "route5Amount" }, { "route6From", "route6To", "route6Amount" },
-            { "route7From", "route7To", "route7Amount" }, { "route8From", "route8To", "route8Amount" }, { "route9From", "route9To", "route9Amount" },
-            { "route10From", "route10To", "route10Amount" }, { "route11From", "route11To", "route11Amount" }, { "route12From", "route12To", "route12Amount" } };
+        static const auto names = []
+        {
+            std::array<std::array<std::string, 4>, 18> n; // settings keep pointers to them
+            for (size_t i = 0; i < n.size(); ++i)
+            {
+                size_t k = 0;
+                for (auto* end : { "From", "To", "Amount", "Via" }) n[i][k++] = "route" + std::to_string (i + 1) + end;
+            }
+            return n;
+        }();
         const auto weight = [] (const Route& r) { return std::abs (r.amount) * (r.to <= toPitch2 ? 4.0f : r.to == toPan ? 0.5f : 1.0f); }; // a little is a lot at a pitch
         std::stable_sort (all.begin(), all.end(), [&] (const Route& a, const Route& b) { return weight (a) > weight (b); });
-        for (size_t i = 0; i < juce::jmin (room, (size_t) 12); ++i)
+        for (size_t i = 0; i < juce::jmin (room, names.size()); ++i)
         {
             const auto r = i < all.size() ? all[i] : Route { 0, 0, 0.0f };
-            s.insert (s.end(), { { names[i][0], (float) r.from }, { names[i][1], (float) r.to }, { names[i][2], percent (r.amount) } });
+            s.insert (s.end(), { { names[i][0].c_str(), (float) r.from }, { names[i][1].c_str(), (float) r.to }, { names[i][2].c_str(), percent (r.amount) } });
+            if (r.via != 0) s.push_back ({ names[i][3].c_str(), (float) r.via });
         }
     }
 };
@@ -1191,10 +1201,14 @@ void tiSettings (Module::Settings& s, Bytes a, Bytes ti, float transpose)
     // Distortion, EQ and reverb
     if (const auto kind = juce::jlimit (0, 25, (int) b[100]); kind > 0)
     {
-        const auto isHard = kind == 5 || kind == 13 || kind == 14, isFold = kind == 6 || (kind >= 15 && kind <= 17);
-        const auto isOther = (kind >= 7 && kind <= 12) || kind == 18 || kind == 19; // reducers and filters: only a little
-        put (s, "drive", (isOther ? 0.3f : 1.0f) * (0.15f + 0.6f * part (b[101])));
-        put (s, "driveType", isFold ? 2.0f : isHard ? 1.0f : 0.0f);
+        enum { warm, hard, fold, rectify, bits, lowRate, lowPass, highPass };
+        static constexpr int kinds[] { warm, warm, warm, warm, warm, hard, fold, rectify, bits, lowRate, lowPass, highPass, warm, hard, hard, fold, fold, fold, lowRate, bits,
+                                       warm, warm, warm, warm, warm, hard }; // the last six are pedals
+        const auto ours = kinds[kind];
+        const auto much = part (b[101]);
+        // Those that bend the wave do so from the start, and the others not at all. "Wide" (12) isn't known: only a little
+        put (s, "drive", ours >= rectify ? much : (kind == 12 ? 0.3f : 1.0f) * (0.15f + 0.6f * much));
+        put (s, "driveType", (float) ours);
     }
     const auto gain = [] (int knob) { return within (0.25f * (float) (knob - 64), -12.0f, 12.0f); };
     put (s, "eqLow", gain (b[95]));
@@ -1202,6 +1216,22 @@ void tiSettings (Module::Settings& s, Bytes a, Bytes ti, float transpose)
     put (s, "eqMidHz", within (20.0f * std::exp2 ((float) b[93] / 12.7f), 200.0f, 8000.0f));
     put (s, "eqHigh", gain (b[96]));
     if (ti[1] > 0 && ti[2] > 0) { put (s, "reverbMix", 0.6f * part (ti[2])); put (s, "reverbSize", 0.25f + 0.7f * part (ti[4])); }
+}
+
+/** A Virus TI's arpeggiator. One of its 63 ready-made patterns is only a number in a sound, and is played evenly; the player's own is
+    in it: see rhythmOf(). Hold is left off: it is on in every second sound, also where the arpeggiator is off. */
+std::optional<Module::Settings> tiArpeggio (Bytes a)
+{
+    const auto* b = a + 128;
+    const auto order = (int) b[15]; // up, down, both, as played, random, all at once, as ours; the seventh only feeds the matrix
+    if (order < 1 || order > 6) return std::nullopt;
+    static constexpr double clocks[] { 0.25, 1.0 / 32, 1.0 / 16, 0.125, 0.25, 0.5, 1, 3.0 / 32, 3.0 / 16, 0.375, 0.75, 1.0 / 12, 1.0 / 6, 1.0 / 3, 2.0 / 3, 4.0 / 3, 1.5, 2 };
+    static constexpr double ours[] { 1.0, 0.5, 1.0 / 3, 0.25, 1.0 / 6, 0.125 };
+    const auto beats = clocks[juce::jlimit (0, 17, (int) b[17])];
+    int best = 0;
+    for (int i = 1; i < 6; ++i) if (std::abs (std::log2 (ours[i] / beats)) < std::abs (std::log2 (ours[best] / beats))) best = i;
+    return Module::Settings { { "mode", (float) (order - 1) }, { "octaves", (float) juce::jlimit (0, 3, (int) b[3]) }, { "rate", (float) best },
+                              { "length", juce::jmax (0.05f, part (b[5])) }, { "swing", part (b[6]) } };
 }
 
 /** A Virus A, B or C sound; with ti, a Virus TI's pages 6E and 6F that follow its A and B, one of the TI's. */
@@ -1323,44 +1353,112 @@ Module::Settings virusSettings (Bytes a, Bytes ti = nullptr)
         {
             case 1:  return (int) R::bend;
             case 27: return (int) R::chance;
-            case 29: return (int) R::lfo1;
-            case 30: return (int) R::lfo2;
-            case 31: return (int) R::lfo3;
+            case 29: return (int) R::lfo1Up;
+            case 30: return (int) R::lfo2Up;
+            case 31: return (int) R::lfo3Up;
             case 38: return (int) R::env3;
             case 39: return (int) R::env4;
             default: return 0;
         }
     };
+    // via: what brings it in, for a source that moves how much another does
+    const auto simple = [&] (int source, int to, float amount, int via)
+    {
+        if (ti != nullptr)
+            switch (to)
+            {
+                case 7:  routes.add (source, R::toWidth1, amount, via); return;
+                case 12: routes.add (source, R::toWidth2, amount, via); return;
+                case 16: routes.add (source, fmOn ? R::toFm : R::toShape2, amount, via); return;
+                case 23: routes.add (source, R::toNoise, amount, via); return;
+                case 97: routes.add (source, R::toLevel3, amount, via); return;
+                case 98: routes.add (source, R::toPitch3, atPitch (amount), via); return;
+                // The place in a wavetable is our shape, and a formant is both oscillators'
+                case 73: routes.add (source, R::toShape1, amount, via); return;
+                case 74: routes.add (source, R::toShape2, amount, via); return;
+                case 123: case 124: routes.add (source, R::toFormant, amount, via); return;
+                case 15: routes.add (source, R::toPitch2, amount * 0.5f / 24.0f, via); return;
+                case 20: routes.add (source, R::toLevel1, -0.8f * amount, via); routes.add (source, R::toLevel2, 0.8f * amount, via); return;
+                case 21: routes.add (source, R::toSub, 0.8f * amount, via); return;
+                case 22: routes.add (source, R::toOscillators, amount, via); return;
+                case 90: routes.add (source, R::toRing, 0.8f * amount, via); return;
+                case 28: routes.add (source, R::toFilterEnv, amount * (b[30] != 0 ? 1.0f : -1.0f), via); return;
+                case 29: routes.add (source, R::toFilterEnv2, amount * (b[30] != 0 ? 1.0f : -1.0f), via); return;
+                case 33: routes.add (source, R::toFilterAttack, amount, via); return;
+                case 34: routes.add (source, R::toFilterDecay, amount, via); return;
+                case 37: routes.add (source, R::toFilterRelease, amount, via); return;
+                case 38: routes.add (source, R::toLoudAttack, amount, via); return;
+                case 39: routes.add (source, R::toLoudDecay, amount, via); return;
+                case 42: routes.add (source, R::toLoudRelease, amount, via); return;
+                case 43: routes.add (source, R::toLfo1Speed, amount, via); return;
+                case 50: routes.add (source, R::toLfo2Speed, amount, via); return;
+                case 57: routes.add (source, R::toLfo3Speed, amount, via); return;
+                case 59: routes.add (source, R::toDetune, 0.8f * amount, via); return;
+                case 62: case 102: routes.add (source, R::toChorus, 0.8f * amount, via); return;
+                case 67: routes.add (source, R::toEcho, 0.6f * amount, via); return;
+                case 72: routes.add (source, R::toReverb, 0.6f * amount, via); return;
+                case 95: routes.add (source, R::toDrive, 0.6f * amount, via); return;
+                default: break;
+            }
+        switch (to)
+        {
+            case 1:  routes.add (source, R::toVolume, amount, via); break;
+            case 3:  routes.add (source, R::toPan, amount, via); break;
+            case 4:  routes.add (source, R::toPitch, atPitch (amount), via); break;
+            case 6:  routes.add (source, R::toShape1, amount, via); break;
+            case 9:  routes.add (source, R::toPitch1, atPitch (amount), via); break;
+            case 11: routes.add (source, R::toShape2, amount, via); break;
+            case 14: routes.add (source, a[28] >= 64 ? R::toShape2 : R::toPitch2, a[28] >= 64 ? amount : atPitch (amount), via); break;
+            case 16: routes.add (source, R::toShape2, amount, via); break;
+            case 20: routes.add (source, R::toLevel2, amount, via); break;
+            case 24: routes.add (source, b[32] != 0 ? R::toCutoffs : R::toCutoff1, 0.8f * amount, via); break; // the second follows the first
+            case 25: routes.add (source, R::toCutoff2, 0.8f * amount, via); break;
+            case 26: case 27: routes.add (source, R::toResonance, amount, via); break;
+            default: break;
+        }
+    };
+    // How much an LFO or another slot of the matrix does can be a target too: then that goes where it goes, brought in by this
+    static constexpr juce::uint8 slots[][4] { { 82, 64, 0, 65 }, { 93, 64, 1, 90 }, { 94, 64, 1, 92 }, { 83, 67, 0, 68 }, { 84, 67, 0, 70 }, { 80, 67, 1, 94 },
+                                              { 85, 72, 0, 73 }, { 86, 72, 0, 75 }, { 87, 72, 0, 77 }, { 120, 103, 0, 104 }, { 76, 103, 1, 96 }, { 77, 103, 1, 98 },
+                                              { 121, 106, 0, 107 }, { 30, 106, 1, 100 }, { 31, 106, 1, 102 }, { 122, 109, 0, 110 }, { 75, 109, 1, 104 }, { 10, 109, 1, 106 } };
     const auto route = [&] (int source, int to, float amount)
     {
         if (ti != nullptr)
             switch (to)
             {
-                case 7:  routes.add (source, R::toWidth1, amount); return;
-                case 12: routes.add (source, R::toWidth2, amount); return;
-                case 16: routes.add (source, fmOn ? R::toFm : R::toShape2, amount); return;
-                case 23: routes.add (source, R::toNoise, amount); return;
-                case 97: routes.add (source, R::toLevel3, amount); return;
-                case 98: routes.add (source, R::toPitch3, atPitch (amount)); return;
-                default: break;
+                case 45:  simple (R::lfo1, 9, amount, source); return;
+                case 46:  simple (R::lfo1, 14, amount, source); return;
+                case 47:  simple (R::lfo1, 6, 0.5f * amount, source); simple (R::lfo1, 11, 0.5f * amount, source); return;
+                case 48:  simple (R::lfo1, 26, amount, source); return;
+                case 52:  simple (R::lfo2, 6, amount, source); simple (R::lfo2, 11, amount, source); return;
+                case 53:  simple (R::lfo2, 16, amount, source); return;
+                case 54:  routes.add (R::lfo2, R::toCutoff1, 0.8f * amount, source); return;
+                case 55:  routes.add (R::lfo2, R::toCutoff2, 0.8f * amount, source); return;
+                case 56:  simple (R::lfo2, 3, amount, source); return;
+                case 58:
+                {
+                    static constexpr int towards[] { 9, 4, 14, 6, 6, 11 }; // as its own target is, above
+                    simple (R::lfo3, towards[juce::jlimit (0, 5, (int) b[11])], amount, source);
+                    return;
+                }
+                case 100: simple (R::lfo1, b[79], amount, source); return;
+                case 101: simple (R::lfo2, b[81], amount, source); return;
+                default:
+                    for (const auto& slot : slots)
+                        if (slot[0] == to)
+                        {
+                            if (const auto other = sourceOf (b[slot[1]]); other != 0) simple (other, slot[2] == 0 ? b[slot[3]] : ti[slot[3]], amount, source);
+                            return;
+                        }
             }
-        switch (to)
-        {
-            case 1:  routes.add (source, R::toVolume, amount); break;
-            case 3:  routes.add (source, R::toPan, amount); break;
-            case 4:  routes.add (source, R::toPitch, atPitch (amount)); break;
-            case 6:  routes.add (source, R::toShape1, amount); break;
-            case 9:  routes.add (source, R::toPitch1, atPitch (amount)); break;
-            case 11: routes.add (source, R::toShape2, amount); break;
-            case 14: routes.add (source, a[28] >= 64 ? R::toShape2 : R::toPitch2, a[28] >= 64 ? amount : atPitch (amount)); break;
-            case 16: routes.add (source, R::toShape2, amount); break;
-            case 20: routes.add (source, R::toLevel2, amount); break;
-            case 24: routes.add (source, b[32] != 0 ? R::toCutoffs : R::toCutoff1, 0.8f * amount); break; // the second follows the first
-            case 25: routes.add (source, R::toCutoff2, 0.8f * amount); break;
-            case 26: case 27: routes.add (source, R::toResonance, amount); break;
-            default: break;
-        }
+        simple (source, to, amount, 0);
     };
+    if (ti != nullptr)
+    {
+        // Each of the first two LFOs has a target of the player's choice
+        if (b[79] != 0) route (R::lfo1, b[79], about64 (b[80]));
+        if (b[81] != 0) route (R::lfo2, b[81], about64 (b[82]));
+    }
     static constexpr juce::uint8 matrix[][3] { { 64, 65, 66 }, { 67, 68, 69 }, { 67, 70, 71 }, { 72, 73, 74 }, { 72, 75, 76 }, { 72, 77, 78 }, { 103, 104, 105 }, { 106, 107, 108 }, { 109, 110, 111 } };
     for (const auto& m : matrix)
         if (const auto source = sourceOf (b[m[0]]); source != 0) route (source, b[m[1]], about64 (b[m[2]]));
@@ -1372,11 +1470,11 @@ Module::Settings virusSettings (Bytes a, Bytes ti = nullptr)
         for (const auto& m : more)
             if (const auto source = sourceOf (b[m[0]]); source != 0) route (source, ti[m[1]], about64 (ti[m[2]]));
     }
-    routes.write (s, ti != nullptr ? 12 : 6);
+    routes.write (s, ti != nullptr ? 18 : 6);
 
     // Effects
     const auto chorus = ti != nullptr && a[103] == 0 ? 0.0f : part (a[105]), phaser = part (b[85]);
-    if (chorus > 0.0f || phaser > 0.0f)
+    if (chorus > 0.0f || phaser > 0.0f || routes.reaches (R::toChorus)) // or something brings it in
     {
         const auto isPhaser = phaser > chorus;
         s.insert (s.end(), { { "chorusMode", isPhaser ? 2.0f : 1.0f }, { "chorusMix", 0.8f * juce::jmax (chorus, phaser) }, { "chorusDepth", part (isPhaser ? b[87] : a[107]) },
@@ -2283,8 +2381,26 @@ std::vector<Module::Settings> impulsesOf (Kind kind, const juce::MemoryBlock& da
 
 std::optional<Module::Settings> arpeggioOf (Kind kind, const juce::MemoryBlock& data)
 {
+    if (kind == Kind::virus && data.getSize() == virusTiSize) return tiArpeggio (static_cast<Bytes> (data.getData()));
     if (kind != Kind::nordLead4 || data.getSize() != nord4Size) return std::nullopt;
     return nord4Arpeggio (static_cast<Bytes> (data.getData()));
+}
+
+std::vector<Beat> rhythmOf (Kind kind, const juce::MemoryBlock& data)
+{
+    std::vector<Beat> beats;
+    const auto* a = static_cast<Bytes> (data.getData());
+    if (kind != Kind::virus || data.getSize() != virusTiSize || a[128 + 15] == 0 || a[128 + 2] != 0) return beats; // the player's own pattern is number 0
+    // On page 6F, three bytes for each step: how long, how loud, and whether it plays. The length is at the end of page 6E
+    const auto* steps = a + 256 + 128;
+    const auto count = juce::jlimit (1, 32, a[256 + 127] + 1);
+    for (int i = 0; i < count; ++i)
+    {
+        const auto* s = steps + 3 * i;
+        beats.push_back ({ (s[2] & 1) != 0, juce::jlimit (10, 127, (int) s[1]), s[0] >= 120 });
+    }
+    if (std::none_of (beats.begin(), beats.end(), [] (const Beat& b) { return b.plays; })) beats.clear();
+    return beats;
 }
 
 bool isKeysplit (Kind kind) { return kind == Kind::nordLead4Set; }

@@ -392,6 +392,11 @@ void MainView::chooseSoundFont (Module& m)
     {
         if (self == nullptr || c.getResult() == juce::File() || ! self->isShown (m)) return; // by now it may have been taken out
         const auto done = dynamic_cast<TakesSoundFont&> (m).setFont (c.getResult());
+        if (juce::String why; done.wasOk() && self->library.addSoundFont (c.getResult(), why) >= 0) // its instruments are in the list from now on
+        {
+            self->browser.refresh();
+            self->refreshNames();
+        }
         self->topBar.setProblem (done.failed() ? done.getErrorMessage() : juce::String());
         self->keyboard.takeFocus();
     });
@@ -1768,13 +1773,35 @@ void MainView::chooseWhatToImport()
     for (const auto& f : preset::formats()) byName.emplace_back (juce::String (f.madeFor) + "  (for " + f.instrument + ")", 1 + (int) f.kind);
     std::sort (byName.begin(), byName.end(), [] (const auto& a, const auto& b) { return a.first.compareNatural (b.first) < 0; });
     for (const auto& [name, id] : byName) menu.addItem (id, name);
+    constexpr int soundFont = 1000;
+    menu.addSectionHeader ("Or General MIDI and other sets of instruments");
+    menu.addItem (soundFont, "A SoundFont (.sf2 or .sf3)");
     juce::Component::SafePointer<MainView> self (this);
     const auto where = browser.localAreaToGlobal (browser.getLocalBounds().removeFromTop (44));
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (browser).withTargetScreenArea (where), [self] (int r)
     {
         if (self == nullptr) return;
-        if (r > 0) self->importPresets ((preset::Kind) (r - 1));
+        if (r == soundFont) self->importSoundFont();
+        else if (r > 0) self->importPresets ((preset::Kind) (r - 1));
         else       self->keyboard.takeFocus();
+    });
+}
+
+void MainView::importSoundFont()
+{
+    chooser = std::make_unique<juce::FileChooser> ("Choose a SoundFont (.sf2 or .sf3)", juce::File::getSpecialLocation (juce::File::userHomeDirectory), "*.sf2;*.sf3;*.SF2;*.SF3");
+    juce::Component::SafePointer<MainView> self (this);
+    using B = juce::FileBrowserComponent;
+    chooser->launchAsync (B::openMode | B::canSelectFiles, [self] (const juce::FileChooser& c)
+    {
+        if (self == nullptr || c.getResult() == juce::File()) return;
+        juce::String why;
+        const auto first = self->library.addSoundFont (c.getResult(), why);
+        self->browser.refresh();
+        self->refreshNames();
+        if (first >= 0) self->loadSound (first);
+        else            self->topBar.setProblem (why);
+        self->keyboard.takeFocus();
     });
 }
 

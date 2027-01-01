@@ -56,6 +56,8 @@ Arpeggiator::Arpeggiator() : Module ({ "arpeggiator", "Arpeggiator", "Plays the 
     juce::StringArray counts;
     for (int i = 1; i <= maxSteps; ++i) counts.add (juce::String (i));
     steps = &add (Param::choice ("steps", "Steps", counts, readyMade()[0].length - 1));
+    // The other orders can go to the pattern's rhythm: a step with any note in it plays the next of them
+    rhythm = &add (Param::toggle ("rhythm", "The order plays to my rhythm", false));
     for (size_t i = 0; i < cells.size(); ++i)
         cells[i] = pack (i < readyMade()[0].steps.size() ? readyMade()[0].steps[i] : Step { 0 });
     enabled = false; // until it is asked for
@@ -95,7 +97,7 @@ void Arpeggiator::usePattern (const ReadyMade& r)
 {
     for (int i = 0; i < maxSteps; ++i) setStep (i, i < (int) r.steps.size() ? r.steps[(size_t) i] : Step { 0 });
     setPatternLength (r.length);
-    mode->set (1.0f);
+    if (! usesPattern()) mode->set (1.0f);
 }
 
 bool Arpeggiator::isFirstPattern() const
@@ -220,7 +222,7 @@ std::vector<Page> Arpeggiator::panel()
 {
     Graph g;
     g.type = Graph::Type::arpeggio; // the picture, or the grid for the player's own
-    return { { "Arpeggiator", { { { "Pattern", 2.4f, { { { "mode", "" }, { "octaves", "Octaves" } } }, g },
+    return { { "Arpeggiator", { { { "Pattern", 2.4f, { { { "mode", "" }, { "octaves", "Octaves" }, { "rhythm", "My rhythm" } } }, g },
                                   { "Timing", 1.0f, { { { "rate", "" } }, { { "length", "Length" }, { "swing", "Swing" } }, { { "hold", "Hold" } } } } } } } };
 }
 
@@ -232,7 +234,7 @@ void Arpeggiator::prepareToPlay (double, int)
     offIn = -1;
     pedalDown = false;
     wasOn = enabled;
-    step = lastStep = 0;
+    step = lastStep = orderStep = 0;
 }
 
 bool Arpeggiator::isUntouched() const
@@ -321,7 +323,7 @@ void Arpeggiator::sound (const std::array<bool, 128>& next, const std::array<juc
 void Arpeggiator::playStep (int at, juce::MidiBuffer& to, bool joining)
 {
     if (joining) --step;
-    if (mode->choiceIndex() == patternMode) return playPatternStep (at, to, joining);
+    if (usesPattern()) return playPatternStep (at, to, joining);
 
     std::array<int, maxKeys * 4> notes {};
     std::array<juce::uint8, maxKeys * 4> velocities {};
@@ -363,6 +365,26 @@ void Arpeggiator::playPatternStep (int at, juce::MidiBuffer& to, bool joining)
     std::array<bool, 128> next {};
     std::array<juce::uint8, 128> loudness {};
     auto any = false;
+    const auto loudnessOf = [&s] (int velocity) { return (juce::uint8) juce::jlimit (1, 127, s.accent ? 127 : juce::roundToInt (velocity * s.loudness / 100.0)); };
+    if (const auto order = mode->choiceIndex(); order != patternMode && s.notes != 0)
+    {
+        // The rhythm is the pattern's, and the notes are the order's
+        if (joining && order == randomly) return; // it has chosen already
+        std::array<int, maxKeys * 4> notes {};
+        std::array<juce::uint8, maxKeys * 4> struck {};
+        for (int i = 0; i < numKeys; ++i) { notes[(size_t) i] = keys[(size_t) i].note; struck[(size_t) i] = keys[(size_t) i].velocity; }
+        const auto total = arrange (notes.data(), struck.data(), numKeys, order, octaves->choiceIndex() + 1);
+        if (joining && orderStep > 0) --orderStep;
+        const auto chosen = pick (total, order, orderStep++, random, lastPick);
+        lastPick = chosen;
+        for (int i = 0; i < total; ++i)
+            if (const auto n = notes[(size_t) i] + 12 * s.octave; (chosen < 0 || i == chosen) && n >= 0 && n < 128)
+            {
+                next[(size_t) n] = any = true;
+                loudness[(size_t) n] = loudnessOf (struck[(size_t) i]);
+            }
+        s.notes = 0;
+    }
     for (int r = 0; r < rows; ++r)
         if ((s.notes >> r & 1) != 0)
         {
@@ -370,7 +392,7 @@ void Arpeggiator::playPatternStep (int at, juce::MidiBuffer& to, bool joining)
             if (const auto n = held[(size_t) k] + 12 * (r / numKeys + s.octave + pass); n >= 0 && n < 128)
             {
                 next[(size_t) n] = any = true;
-                loudness[(size_t) n] = (juce::uint8) juce::jlimit (1, 127, s.accent ? 127 : juce::roundToInt (velocities[(size_t) k] * s.loudness / 100.0));
+                loudness[(size_t) n] = loudnessOf (velocities[(size_t) k]);
             }
         }
 
@@ -398,7 +420,7 @@ void Arpeggiator::start (int at, juce::MidiBuffer& to)
     // It starts at once, and the next step that is too near for a note of its own is left out
     startAt = -1;
     if (numKeys == 0) return;
-    step = 0;
+    step = orderStep = 0;
     firstAt = clock + at;
     playStep (at, to);
     const auto len = stepLength(), target = beatNow + at * beatsPerSample + 0.5 * len;
