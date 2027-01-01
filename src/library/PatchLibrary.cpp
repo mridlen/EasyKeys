@@ -626,7 +626,8 @@ bool PatchLibrary::open (int index, Chain& chain) const
     {
         const auto i = (size_t) e.modelled;
         Module* m = nullptr;
-        if (const auto* later = laterInstrument (e.instrument)) { 
+        if (const auto* later = laterInstrument (e.instrument))
+        {
             m = chain.instrumentWithId (later->id);
             if (auto* takes = dynamic_cast<TakesSoundFont*> (m)) takes->closeFont(); // these are its own
             m->apply (later->sounds()[i].settings);

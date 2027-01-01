@@ -1012,6 +1012,7 @@ void HyperSynthModule::applyEffects (juce::AudioBuffer<float>& buffer, const std
                         case lowDrive:     low += (x - low) * follow; x = low; break;
                         default:           low += (x - low) * follow; x -= low; break;
                     }
+                    if (const auto size = std::abs (x); size > 0.7f) x = std::copysign (0.7f + 0.5f * std::tanh ((size - 0.7f) * 2.0f), x); // as the other kinds, they hold back what is too loud
                 }
             }
         }
