@@ -188,6 +188,7 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override; // the list of plugins
     void chooseWhatToImport();
     void importPresets (preset::Kind);
+    void importSoundFont();
     void chooseTrack();
     void trackChanged();
     void restoreSession();

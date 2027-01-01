@@ -40,7 +40,8 @@ public:
     void setStep (int index, Step); // message thread, as are the two below
     int patternLength() const { return steps->choiceIndex() + 1; }
     void setPatternLength (int);
-    void usePattern (const ReadyMade&); // and switches to it
+    void usePattern (const ReadyMade&); // and switches to it, unless the order already goes to its rhythm
+    bool usesPattern() const { return mode->choiceIndex() == patternMode || rhythm->isOn(); }
     static const std::vector<ReadyMade>& readyMade(); // the first is what it starts with
     int playingStep() const noexcept { return shown.load (std::memory_order_relaxed); } // -1 when it is not playing one
 
@@ -83,7 +84,7 @@ private:
     double stepLength() const; // in beats
     double stepTime (juce::int64 k) const; // where step k falls, in beats, with swing
 
-    Param *mode, *rate, *octaves, *length, *swing, *hold, *steps;
+    Param *mode, *rate, *octaves, *length, *swing, *hold, *steps, *rhythm;
     std::array<std::atomic<juce::uint32>, maxSteps> cells {}; // packed steps, so that the audio thread reads each whole
     std::atomic<int> shown { -1 };
 
@@ -95,7 +96,7 @@ private:
     std::array<bool, 128> sounding {};
     int numSounding = 0;
     int offIn = -1; // samples from the start of the block until the notes end; -1 for no end set
-    juce::int64 lastStep = 0, step = 0;
+    juce::int64 lastStep = 0, step = 0, orderStep = 0; // the last: how many notes of the order a rhythm has played
     double ownBeat = 0.0; // without a song
     StepsDue due;
     double tempoNow = 120.0, beatsPerSample = 0.0, beatNow = 0.0; // in this block, at its start

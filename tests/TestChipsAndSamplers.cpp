@@ -326,6 +326,37 @@ EK_TEST ("soundfont player")
         put.deleteFile();
     }
 
+    // Its instruments are sounds in the list, from wherever it is
+    {
+        PatchLibrary lib (temp.getChildFile ("font sounds"));
+        const auto before = lib.entries().size();
+        juce::String why;
+        check (lib.addSoundFont (temp.getChildFile ("none.sf2"), why) == -1 && why.isNotEmpty() && lib.entries().size() == before, "one that isn't there adds nothing, and says so: " + why);
+        const auto at = lib.addSoundFont (moved, why);
+        check (at >= 0 && lib.entries().size() == before + 2, "both of its instruments are sounds: " + why);
+        const auto sound = at >= 0 ? lib.entries()[(size_t) at] : PatchLibrary::Entry {};
+        check (sound.name == "Low And High" && sound.category == "elsewhere" && ! sound.isUser() && sound.instrument == "SoundFont Player", "a small one under its own name: " + sound.category);
+        Chain other;
+        auto& m = *other.instrumentWithId ("soundfont");
+        effectsOff (other);
+        check (lib.load (lib.indexOf ("Short One", "elsewhere"), other) && &other.instrument() == &m && m.saveState()->getChildByName ("SoundFont")->getIntAttribute ("program") == 3, "the second plays");
+        check (lib.load (at, other), "and the first");
+        const auto heard = play (other, { { 0.0, on (57) } }, 0.6)[0];
+        check (rmsOf (heard, 0.1, 0.5) > 0.01, "which is heard");
+        check (lib.load (lib.indexOf ("Little Choir", lib.entries()[(size_t) lib.defaultSound ("SoundFont Player")].category), other) || lib.load (lib.defaultSound ("SoundFont Player"), other), "its own few again");
+        check (dynamic_cast<TakesSoundFont&> (m).font() == juce::File() && m.saveState()->getChildByName ("SoundFont") == nullptr, "are played without the file");
+        check (PatchLibrary (temp.getChildFile ("font sounds")).indexOf ("Short One", "elsewhere") >= 0, "it is still there the next time");
+        check (lib.addSoundFont (moved, why) >= 0 && lib.entries().size() == before + 2, "adding it again changes nothing");
+        check (lib.removeBank ("elsewhere") && lib.entries().size() == before && moved.existsAsFile(), "taken out of the list, the file stays where it is");
+        // One in the folder is there by itself, and goes with its sounds
+        const auto put = TakesSoundFont::folder().getChildFile ("Pads.sf2"); // also the name of another heading
+        check (moved.copyFileTo (put), "a file in the folder");
+        lib.rescan();
+        check (lib.indexOf ("Short One", "Pads 2") >= 0 && lib.removeBank ("Pads 2") && ! put.exists() && lib.entries().size() == before, "is in the list until it is deleted");
+        check (PatchLibrary::familyOf (0, 0) == "Pianos" && PatchLibrary::familyOf (0, 33) == "Basses" && PatchLibrary::familyOf (128, 0) == "Drum kits" && PatchLibrary::familyOf (8, 127) == "Sound effects", "families");
+        TakesSoundFont::folder().getChildFile ("elsewhere.txt").deleteFile();
+    }
+
     // Broken ones: cut short anywhere, or with any bytes in it wrong, it says so or plays something, and never reads what isn't there
     const auto broken = temp.getChildFile ("broken.sf2");
     juce::Random dice (3);

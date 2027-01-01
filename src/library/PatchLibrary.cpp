@@ -102,11 +102,18 @@ juce::String instrumentIn (const juce::XmlElement& chain)
 
 /** Switches the arpeggiator on for a sound that was made for one, unless the player has it going already. It goes off again
     with the next sound. */
-static void arpeggiate (Chain& chain, const std::optional<Module::Settings>& settings)
+static void arpeggiate (Chain& chain, const std::optional<Module::Settings>& settings, const std::vector<preset::Beat>& beats = {})
 {
     auto* a = chain.arpeggiator();
     if (a == nullptr || ! settings || ! a->isUntouched()) return;
     a->apply (*settings);
+    if (! beats.empty())
+    {
+        Arpeggiator::ReadyMade own { {}, (int) beats.size(), {} };
+        for (const auto& b : beats) own.steps.push_back ({ b.plays ? 1 : 0, b.loudness, b.holdsOn });
+        a->param ("rhythm").set (1.0f);
+        a->usePattern (own);
+    }
     a->enabled = true;
     a->cameWithSound = true;
 }
@@ -422,6 +429,38 @@ void PatchLibrary::rescan()
             }
         }
 
+    // Every instrument in the player's SoundFonts is a sound like any other
+    std::map<juce::String, KnownFont> fonts;
+    std::set<juce::String> headings;
+    for (const auto& e : list) headings.insert (e.category.toLowerCase()); // a file can have any name
+    for (const auto& f : TakesSoundFont::listed())
+    {
+        const auto path = f.getFullPathName();
+        auto& known = fonts[path];
+        if (const auto before = knownFonts.find (path); before != knownFonts.end()) known = before->second;
+        if (known.changed != f.getLastModificationTime() || known.size != f.getSize())
+        {
+            std::shared_ptr<SoundFont> font;
+            known = { f.getLastModificationTime(), f.getSize(), {} };
+            if (SoundFont::open (f, font).wasOk()) known.list = font->list;
+        }
+        auto heading = f.getFileNameWithoutExtension();
+        for (int n = 2; ! headings.insert (heading.toLowerCase()).second; ++n) heading = f.getFileNameWithoutExtension() + " " + juce::String (n);
+        const auto isShort = known.list.size() <= 16; // it needs no families
+        std::set<juce::String> taken;
+        for (const auto& p : known.list)
+        {
+            Entry e { p.name, isShort ? heading : heading + ": " + familyOf (p.bank, p.program) };
+            for (int n = 2; ! taken.insert (e.category + "\n" + e.name).second; ++n) e.name = p.name + " (" + juce::String (n) + ")";
+            e.file = f;
+            e.instrument = laterInstrument ("soundfont")->name;
+            e.soundFont = p.bank * 128 + p.program;
+            e.called = p.name;
+            list.push_back (std::move (e));
+        }
+    }
+    knownFonts = std::move (fonts);
+
     instrumentNames.clear();
     pluginNames.clear();
     instrumentNames.add (synthName);
@@ -537,7 +576,7 @@ int PatchLibrary::indexOfPlugin (const juce::PluginDescription& d) const
 bool PatchLibrary::load (int index, Chain& chain) const
 {
     if (! open (index, chain)) return false;
-    if (const auto& e = list[(size_t) index]; ! e.isUser() && ! e.isPreset && e.imported < 0)
+    if (const auto& e = list[(size_t) index]; ! e.isUser() && ! e.isPreset && e.imported < 0 && e.soundFont < 0)
         if (const auto dB = levelOf (chain.instrument().info.id, e.name); dB != 0.0f)
             if (auto* v = chain.instrument().findParam ("volume")) v->set (Module::positionOf (*v, v->natural() + dB));
     return true;
@@ -569,14 +608,29 @@ bool PatchLibrary::open (int index, Chain& chain) const
 
     // What a ready-made sound brought with it goes with that sound
     for (int i = chain.numEffects(); --i >= 0;) if (chain.effectAt (i).cameWithSound) chain.removeEffect (i);
-    if (auto* a = chain.arpeggiator(); a != nullptr && a->cameWithSound) { a->apply ({}); a->enabled = false; a->cameWithSound = false; }
+    if (auto* a = chain.arpeggiator(); a != nullptr && a->cameWithSound) { a->usePattern (Arpeggiator::readyMade()[0]); a->apply ({}); a->enabled = false; a->cameWithSound = false; }
     bringBeat (chain, e.name, laterInstrument (e.instrument) != nullptr && beatFor (e.name).isNotEmpty());
+
+    if (e.soundFont >= 0)
+    {
+        auto* m = chain.instrumentWithId ("soundfont");
+        auto* takes = dynamic_cast<TakesSoundFont*> (m);
+        if (takes == nullptr || takes->play (e.file, { e.called, e.soundFont / 128, e.soundFont % 128 }).failed()) return false;
+        m->apply ({});
+        m->enabled = true;
+        chain.use (*m);
+        return true;
+    }
 
     if (e.modelled >= 0)
     {
         const auto i = (size_t) e.modelled;
         Module* m = nullptr;
-        if (const auto* later = laterInstrument (e.instrument)) { m = chain.instrumentWithId (later->id); m->apply (later->sounds()[i].settings); }
+        if (const auto* later = laterInstrument (e.instrument)) { 
+            m = chain.instrumentWithId (later->id);
+            if (auto* takes = dynamic_cast<TakesSoundFont*> (m)) takes->closeFont(); // these are its own
+            m->apply (later->sounds()[i].settings);
+        }
         else if (e.instrument == pianoName) { m = &chain.piano(); m->apply (pianoSounds()[i].settings); }
         else if (e.instrument == voiceName) { m = &chain.voice(); m->apply (voiceSounds()[i].settings); chain.voice().setWords (voiceSounds()[i].words); }
         else
@@ -638,7 +692,7 @@ bool PatchLibrary::open (int index, Chain& chain) const
         }
         m->enabled = true;
         chain.use (*m);
-        arpeggiate (chain, preset::arpeggioOf (format->kind, sound.data));
+        arpeggiate (chain, preset::arpeggioOf (format->kind, sound.data), preset::rhythmOf (format->kind, sound.data));
         if (const auto own = preset::effectsOf (format->kind, sound.data))
         {
             // They take the place of those there were, as with a sound of the player's own; a limiter at the end stays
@@ -948,10 +1002,30 @@ int PatchLibrary::importPresets (preset::Kind kind, const juce::Array<juce::File
     return -1;
 }
 
+juce::String PatchLibrary::familyOf (int bank, int program)
+{
+    static constexpr const char* families[] { "Pianos", "Mallets and bells", "Organs", "Guitars", "Basses", "Strings", "Ensembles", "Brass",
+                                              "Reeds", "Pipes", "Synth leads", "Synth pads", "Synth effects", "From around the world", "Percussion", "Sound effects" };
+    return bank == 128 ? "Drum kits" : families[juce::jlimit (0, 127, program) / 8];
+}
+
+int PatchLibrary::addSoundFont (const juce::File& f, juce::String& why)
+{
+    std::shared_ptr<SoundFont> font;
+    if (const auto r = SoundFont::open (f, font); r.failed()) { why = r.getErrorMessage(); return -1; }
+    TakesSoundFont::addToList (f);
+    rescan();
+    for (const auto& first : font->list) // by bank and program
+        for (size_t i = 0; i < list.size(); ++i)
+            if (const auto& e = list[i]; e.soundFont == first.bank * 128 + first.program && e.called == first.name && e.file == f) return (int) i;
+    why = "\"" + f.getFileName() + "\" couldn't be put in the list of sounds";
+    return -1;
+}
+
 juce::File PatchLibrary::bankFile (const juce::String& category) const
 {
     for (const auto& e : list)
-        if (e.category == category && (e.imported >= 0 || e.cartridge >= 0)) return e.file;
+        if (e.category == category && (e.imported >= 0 || e.cartridge >= 0 || e.soundFont >= 0)) return e.file;
     return {};
 }
 
@@ -959,7 +1033,8 @@ bool PatchLibrary::removeBank (const juce::String& category)
 {
     const auto file = bankFile (category);
     if (file == juce::File()) return false;
-    const auto gone = removeFile (file);
+    const auto isFont = std::any_of (list.begin(), list.end(), [&] (const Entry& e) { return e.soundFont >= 0 && e.file == file; });
+    const auto gone = isFont ? TakesSoundFont::takeOffList (file) : removeFile (file);
     rescan();
     return gone;
 }

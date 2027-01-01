@@ -1,6 +1,7 @@
 // The instruments: in tune, stopping when let go, and doing what makes each of them what it is.
 
 #include "Tests.h"
+#include "../src/core/SavedFormat.h"
 
 EK_TEST ("synth plays in tune and stops")
 {
@@ -1670,6 +1671,89 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
         hs.apply ({});
         hs.loadState (*now);
         check (hs.param ("osc1Model").choiceIndex() == 6 && hs.param ("chorusMode").choiceIndex() == 3 && hs.param ("unison").choiceIndex() == 7, "and one saved now keeps the new ones");
+
+        // The second version had shorter lists of sources and targets. What needs nothing newer is still saved that way.
+        hs.apply ({ { "route2From", 13 }, { "route2To", 20 }, { "route9To", 18 }, { "driveType", 2 }, { "osc1Model", 5 } });
+        const auto second = hs.saveState();
+        const auto valueOf = [] (const juce::XmlElement& xml, const char* id) { return xml.getChildByAttribute ("id", id)->getDoubleAttribute ("value"); };
+        check (second->getIntAttribute ("hyperVersion") == 2 && saved::neededFor (*second) < 4 && std::abs (valueOf (*second, "route2From") - 1.0) < 1e-6 && std::abs (valueOf (*second, "route2To") - 1.0) < 1e-6
+                   && std::abs (valueOf (*second, "driveType") - 1.0) < 1e-6, "one that uses nothing new opens in an EasyKeys from before");
+        hs.apply ({});
+        hs.loadState (*second);
+        check (hs.param ("route2From").choiceIndex() == 13 && hs.param ("route2To").choiceIndex() == 20 && hs.param ("route9To").choiceIndex() == 18 && hs.param ("driveType").choiceIndex() == 2
+                   && hs.param ("osc1Model").choiceIndex() == 5, "and here as it was");
+        for (const auto& [id, value] : std::initializer_list<std::pair<const char*, float>> { { "route2From", 15 }, { "route2To", 40 }, { "route3Via", 6 }, { "route14Amount", 30 }, { "driveType", 7 } })
+        {
+            hs.apply ({ { id, value } });
+            const auto third = hs.saveState();
+            const auto was = hs.param (id).get();
+            hs.apply ({});
+            hs.loadState (*third);
+            check (third->getIntAttribute ("hyperVersion") == 3 && saved::neededFor (*third) == 4 && hs.param (id).get() == was, juce::String (id) + " needs this version, and is kept");
+        }
+    }
+    {
+        // A route that another source brings in does nothing without it, and all with it
+        const auto level = [&] (Module::Settings more, int wheel, int velocity = 100)
+        {
+            more.push_back ({ "osc1Model", 0 });
+            hyper (more);
+            const auto x = play ({ { 0.0, M::controllerEvent (1, 1, wheel) }, { 0.0, M::noteOn (1, 57, (juce::uint8) velocity) } }, 0.9);
+            return rmsOf (x, 0.4, 0.8);
+        };
+        const Module::Settings dips { { "route1From", 7 }, { "route1Via", 6 }, { "route1To", 23 }, { "route1Amount", -100 } }; // touch to all oscillators, by the wheel
+        const auto down = level (dips, 0, 127), up = level (dips, 127, 127);
+        check (down > 0.02 && up < 0.05 * down, "the wheel brings a route in: " + juce::String (down) + ", " + juce::String (up));
+        level ({}, 0);
+
+        // The targets that are looked at once a block: how long the attack is, and how fast an LFO
+        const auto start = [&] (int velocity)
+        {
+            hyper ({ { "osc1Model", 0 }, { "loudTouch", 0 }, { "loudAttack", 20 }, { "route13From", 7 }, { "route13To", 29 }, { "route13Amount", 60 } });
+            const auto x = play ({ { 0.0, M::noteOn (1, 57, (juce::uint8) velocity) } }, 1.5);
+            return rmsOf (x, 0.02, 0.06) / rmsOf (x, 1.2, 1.4);
+        };
+        const auto soft = start (5), hard = start (127);
+        check (soft > 3 * hard, "touch makes the attack longer: " + juce::String (soft) + ", " + juce::String (hard));
+        const auto turns = [&] (float amount)
+        {
+            // An LFO on the level, counted by how often it is quiet
+            hyper ({ { "osc1Model", 0 }, { "lfo1Rate", 2 }, { "route1From", 1 }, { "route1To", 23 }, { "route1Amount", 100 }, { "route2From", 7 }, { "route2To", 32 }, { "route2Amount", amount } });
+            const auto x = play ({ { 0.0, M::noteOn (1, 69, (juce::uint8) 127) } }, 2.1);
+            std::vector<double> levels;
+            for (double t = 0.1; t < 2.0; t += 0.01) levels.push_back (rmsOf (x, t, t + 0.01));
+            const auto middle = 0.5 * *std::max_element (levels.begin(), levels.end());
+            int n = 0;
+            for (size_t i = 1; i < levels.size(); ++i) n += levels[i - 1] < middle && levels[i] >= middle;
+            return n;
+        };
+        const auto slow = turns (0), fast = turns (25); // two doublings
+        check (slow >= 2 && slow <= 5 && fast > 2.5 * slow, "and an LFO faster: " + juce::String (slow) + ", " + juce::String (fast));
+
+        // The effects, brought in from nothing and back without a jump
+        for (int target : { 36, 37, 38, 39 })
+        {
+            const Module::Settings by { { "route1From", 6 }, { "route1To", (float) target }, { "route1Amount", 80 }, { "chorusMode", 1 }, { "osc1Model", 0 } };
+            hyper (by);
+            const auto x = play ({ { 0.0, M::controllerEvent (1, 1, 0) }, { 0.0, M::noteOn (1, 57, (juce::uint8) 100) } }, 0.8);
+            hyper (by);
+            const auto y = play ({ { 0.0, M::controllerEvent (1, 1, 127) }, { 0.0, M::noteOn (1, 57, (juce::uint8) 100) } }, 0.8);
+            double apart = 0.0;
+            for (size_t i = 24000; i < juce::jmin (x.size(), y.size()); ++i) apart = juce::jmax (apart, (double) std::abs (x[i] - y[i]));
+            check (apart > 0.01 && rmsOf (y, 0.4, 0.8) > 0.02, "the wheel brings in " + hs.param ("route1To").text() + ": " + juce::String (apart));
+        }
+        play ({ { 0.0, M::controllerEvent (1, 1, 0) } }, 0.1);
+        hyper ({ { "osc1Model", 0 } });
+        const auto plain = render (c, 1.0, 1.0, 48000, 256, { 57 });
+        for (int kind = 3; kind < 8; ++kind)
+            for (const auto much : { 0.02f, 0.5f, 1.0f })
+            {
+                hyper ({ { "osc1Model", 0 }, { "drive", much }, { "driveType", (float) kind } });
+                const auto q = render (c, 1.0, 1.0, 48000, 256, { 57 });
+                const auto by = q.rms / plain.rms;
+                check (q.finite && q.peak < 1.6f && by < 2.5f && by > (kind < 6 && much < 0.9f ? 0.4f : much < 0.1f ? 0.7f : 0.001f), hs.param ("driveType").text() + " at " + juce::String (much) + ": " + juce::String (by));
+            }
+        hyper ({});
     }
     for (int playing : { 0, 1, 2 })
         for (int perKey : { 0, 3, 7 })

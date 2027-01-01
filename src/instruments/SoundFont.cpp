@@ -1,3 +1,4 @@
+#include "../library/SongLibrary.h"
 #include "SoundFont.h"
 #include "Samples.h"
 
@@ -5,6 +6,44 @@ namespace ek
 {
 
 juce::File TakesSoundFont::folder() { return SampleStore::ownFolder().getSiblingFile ("SoundFonts"); }
+
+static juce::File elsewhere() { return TakesSoundFont::folder().getChildFile ("elsewhere.txt"); } // a path on each line
+static juce::StringArray pathsElsewhere()
+{
+    juce::StringArray paths;
+    elsewhere().readLines (paths);
+    paths.trim();
+    paths.removeEmptyStrings();
+    paths.removeDuplicates (false);
+    return paths;
+}
+
+juce::Array<juce::File> TakesSoundFont::listed()
+{
+    auto files = folder().findChildFiles (juce::File::findFiles, false, "*.sf2;*.sf3;*.SF2;*.SF3");
+    for (const auto& path : pathsElsewhere())
+        if (juce::File::isAbsolutePath (path) && juce::File (path).existsAsFile()) files.addIfNotAlreadyThere (juce::File (path)); // it may be on a disk that isn't there now
+    files.sort();
+    return files;
+}
+
+void TakesSoundFont::addToList (const juce::File& f)
+{
+    if (f.getParentDirectory() == folder()) return;
+    auto paths = pathsElsewhere();
+    if (! paths.addIfNotAlreadyThere (f.getFullPathName())) return;
+    if (folder().createDirectory().wasOk()) elsewhere().replaceWithText (paths.joinIntoString ("\n") + "\n");
+}
+
+bool TakesSoundFont::takeOffList (const juce::File& f)
+{
+    if (f.getParentDirectory() == folder()) return removeFile (f);
+    auto paths = pathsElsewhere();
+    const auto at = paths.indexOf (f.getFullPathName());
+    if (at < 0) return false;
+    paths.remove (at);
+    return elsewhere().replaceWithText (paths.isEmpty() ? juce::String() : paths.joinIntoString ("\n") + "\n");
+}
 
 size_t SoundFont::Instrument::bytes() const
 {
@@ -27,6 +66,7 @@ juce::Result SoundFont::open (const juce::File& f, std::shared_ptr<SoundFont>& r
 
     auto s = std::make_shared<SoundFont>();
     s->file = f;
+    s->changed = f.getLastModificationTime();
     std::map<juce::String, juce::MemoryBlock> tables;
     const auto total = in.getTotalLength();
     while (in.getPosition() + 8 <= total)
