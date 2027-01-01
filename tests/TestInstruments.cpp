@@ -1761,7 +1761,9 @@ EK_GROUP ("bass line", "mono synth", "duophonic synth", "atomic galaxy", "vintag
             hs.apply ({ { "mode", (float) playing }, { "unison", (float) perKey } });
             letsGo (c);
         }
-    stable (c, hs, { 60, 7.0f, { "loudRelease", "loudAttack" } });
+    // Without drive nothing holds back two resonant filters and 12 dB of EQ: of 500 throws the loudest was 13.5, and with only what 1.0.4 had.
+    // The limiter at the end of the chain is for that. This is to find what runs away.
+    stable (c, hs, { 60, 16.0f, { "loudRelease", "loudAttack" } });
     soundsOf (library, c, PatchLibrary::hyperName);
     {
         library.load (library.indexOf ("Trance Pad", "Hyper Synth pads"), c);
