@@ -169,7 +169,7 @@ DelayAdvanced::DelayAdvanced() : Module ({ "delayadv", "Delay (Advanced)", "Thre
     rows.take();
 }
 
-DelayAdvanced::~DelayAdvanced() { longest->removeListener (this); }
+DelayAdvanced::~DelayAdvanced() { stopTimer(); longest->removeListener (this); }
 
 //==============================================================================
 std::vector<ModuleInfo> DelayAdvanced::canBeInside()
@@ -229,6 +229,11 @@ void DelayAdvanced::makeTape()
 }
 
 void DelayAdvanced::parameterValueChanged (int, float)
+{
+    if (juce::MessageManager::existsAndIsCurrentThread()) timerCallback();
+}
+
+void DelayAdvanced::timerCallback()
 {
     const std::scoped_lock l (making);
     makeTape();
@@ -349,6 +354,7 @@ void DelayAdvanced::prepareToPlay (double sr, int)
     hold.jump (freeze->isOn() ? 1.0f : 0.0f);
     round = heardDoor = {};
     reset();
+    if (! isTimerRunning()) startTimerHz (10);
 }
 
 void DelayAdvanced::reset()

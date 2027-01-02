@@ -1,4 +1,5 @@
 #include "Tests.h"
+#include "effects/DelayAdvanced.h"
 #include "core/SavedFormat.h"
 #include "core/Version.h"
 #include "library/SongPack.h"
@@ -46,6 +47,7 @@ static juce::String lost (const juce::XmlElement& was, const juce::XmlElement& i
 static void turnAll (Module& m, juce::Random& r)
 {
     for (auto* p : m.params()) p->set (0.05f + 0.9f * r.nextFloat());
+    if (auto* d = dynamic_cast<DelayAdvanced*> (&m)) for (auto* id : { "harmonizer", "chorus" }) turnAll (*d->putInside (id[0] == 'h' ? 0 : 2, id), r);
 }
 
 int makeSaved (const juce::File& folder, PatchLibrary& library)

@@ -1,4 +1,6 @@
 #include "Tests.h"
+#include "effects/DelayAdvanced.h"
+#include "effects/Equalizers.h"
 #include "effects/Pedalboard.h"
 #include "effects/Sequencer.h"
 #if JUCE_LINUX
@@ -265,6 +267,36 @@ EK_TEST ("no instrument asks for memory while it plays")
             isCounting = false;
         }
         check (timesAsked == 0, id + " asked " + juce::String (timesAsked) + " times");
+    }
+   #else
+    notHere();
+   #endif
+}
+
+EK_TEST ("the EQs and the advanced delay ask for no memory while they play")
+{
+   #if EASYKEYS_COUNTS_MEMORY
+    for (auto* id : { "eq31", "parameq", "delayadv" })
+    {
+        const auto fx = Chain::makeEffect (id);
+        fx->prepare (48000.0, 256);
+        auto* eq = dynamic_cast<ParametricEq*> (fx.get());
+        auto* delay = dynamic_cast<DelayAdvanced*> (fx.get());
+        juce::AudioBuffer<float> b (2, 256);
+        juce::MidiBuffer midi;
+        juce::Random r (1);
+        timesAsked = 0;
+        for (int i = 0; i < 600; ++i)
+        {
+            if (i % 10 == 3) fx->params()[(size_t) r.nextInt ((int) fx->params().size())]->set (r.nextFloat());
+            if (i % 20 == 5 && eq != nullptr) { if (i % 40 == 5) eq->addBand (tools::Shape::band, 500, 6); else eq->removeBand (eq->bands().back()->number); }
+            if (i % 50 == 7 && delay != nullptr) delay->putInside (i % 3, i % 100 == 7 ? "chorus" : "");
+            for (int ch = 0; ch < 2; ++ch) for (int k = 0; k < 256; ++k) b.setSample (ch, k, 0.2f * r.nextFloat() - 0.1f);
+            isCounting = true;
+            fx->process (b, midi);
+            isCounting = false;
+        }
+        check (timesAsked == 0, juce::String (id) + " asked " + juce::String (timesAsked) + " times");
     }
    #else
     notHere();

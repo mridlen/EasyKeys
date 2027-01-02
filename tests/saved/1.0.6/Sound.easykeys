@@ -1,0 +1,162 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<Chain format="1" name="Sound">
+  <Module id="ladder" enabled="1">
+    <Param id="range1" value="0.05080623179674149"/>
+    <Param id="wave1" value="0.3295969069004059"/>
+    <Param id="level1" value="0.3615683317184448"/>
+    <Param id="range2" value="0.1991271376609802"/>
+    <Param id="wave2" value="0.6454651951789856"/>
+    <Param id="tune2" value="0.7875341773033142"/>
+    <Param id="level2" value="0.2925475537776947"/>
+    <Param id="range3" value="0.1117498204112053"/>
+    <Param id="wave3" value="0.7921796441078186"/>
+    <Param id="tune3" value="0.196145087480545"/>
+    <Param id="level3" value="0.5037714838981628"/>
+    <Param id="follow3" value="0.7985223531723022"/>
+    <Param id="noise" value="0.1819177120923996"/>
+    <Param id="noiseColour" value="0.1423729658126831"/>
+    <Param id="feedback" value="0.05527019500732422"/>
+    <Param id="cutoff" value="0.3544735610485077"/>
+    <Param id="resonance" value="0.128234475851059"/>
+    <Param id="contour" value="0.1762055605649948"/>
+    <Param id="track" value="0.3146271109580994"/>
+    <Param id="filterAttack" value="0.2183822840452194"/>
+    <Param id="filterDecay" value="0.6383995413780212"/>
+    <Param id="filterSustain" value="0.5191590785980225"/>
+    <Param id="filterRelease" value="0.7106468677520752"/>
+    <Param id="loudAttack" value="0.5916138887405396"/>
+    <Param id="loudDecay" value="0.3522880673408508"/>
+    <Param id="loudSustain" value="0.5451279878616333"/>
+    <Param id="loudRelease" value="0.09847356379032135"/>
+    <Param id="voices" value="0.895865797996521"/>
+    <Param id="spread" value="0.3960511088371277"/>
+    <Param id="glide" value="0.5134332180023193"/>
+    <Param id="priority" value="0.8819606900215149"/>
+    <Param id="retrigger" value="0.8728790283203125"/>
+    <Param id="modSource" value="0.3558971285820007"/>
+    <Param id="lfoRate" value="0.8512983322143555"/>
+    <Param id="lfoShape" value="0.7564200162887573"/>
+    <Param id="modPitch" value="0.4960504174232483"/>
+    <Param id="modFilter" value="0.361204981803894"/>
+    <Param id="modBase" value="0.3091305792331696"/>
+    <Param id="touch" value="0.08993609249591827"/>
+    <Param id="drift" value="0.6397445797920227"/>
+    <Param id="volume" value="0.6894091963768005"/>
+    <Param id="sync" value="0.3977515399456024"/>
+    <Param id="fm" value="0.4500116407871246"/>
+    <Param id="sweep1" value="0.7292512655258179"/>
+    <Param id="sweep2" value="0.07674083113670349"/>
+    <Param id="sweep3" value="0.1020598039031029"/>
+    <Param id="filterMode" value="0.3080343306064606"/>
+    <Param id="spacing" value="0.9165956974029541"/>
+    <Param id="slope" value="0.268363744020462"/>
+    <Param id="bus2Source" value="0.4045152962207794"/>
+    <Param id="bus2To" value="0.6533410549163818"/>
+    <Param id="bus2Amount" value="0.7152121067047119"/>
+    <Param id="rings" value="0.3434211909770966"/>
+  </Module>
+  <Module id="arpeggiator" enabled="1">
+    <Param id="mode" value="0.8373787999153137"/>
+    <Param id="rate" value="0.1157489269971848"/>
+    <Param id="octaves" value="0.2017945200204849"/>
+    <Param id="length" value="0.1500250995159149"/>
+    <Param id="swing" value="0.5719506144523621"/>
+    <Param id="hold" value="0.9073672294616699"/>
+    <Param id="steps" value="0.9049863815307617"/>
+    <Param id="rhythm" value="0.4226095676422119"/>
+    <Pattern>
+      <Step at="0" notes="1"/>
+      <Step at="1" notes="2"/>
+      <Step at="2" notes="3"/>
+      <Step at="3" notes="4"/>
+    </Pattern>
+  </Module>
+  <Module id="sequencer" enabled="1">
+    <Param id="pattern" value="0.8923194408416748"/>
+    <Param id="rate" value="0.4361716508865356"/>
+    <Param id="gate" value="0.6480556130409241"/>
+    <Param id="swing" value="0.3899749517440796"/>
+    <Param id="change" value="0.8506107926368713"/>
+    <Param id="transpose" value="0.1328767687082291"/>
+    <Pattern name="A" length="16"/>
+    <Pattern name="B" length="16"/>
+    <Pattern name="C" length="16"/>
+    <Pattern name="D" length="16"/>
+  </Module>
+  <Module id="drive" enabled="0">
+    <Param id="amount" value="0.3333333432674408"/>
+    <Param id="bias" value="0.2000000029802322"/>
+    <Param id="tone" value="0.6966574788093567"/>
+    <Param id="level" value="0.6000000238418579"/>
+    <Param id="mix" value="1.0"/>
+    <Param id="model" value="0.0"/>
+  </Module>
+  <Module id="eq" enabled="0">
+    <Param id="low" value="0.5"/>
+    <Param id="mid" value="0.5"/>
+    <Param id="midFreq" value="0.5142808556556702"/>
+    <Param id="high" value="0.5"/>
+    <Param id="level" value="0.5"/>
+  </Module>
+  <Module id="chorus" enabled="0">
+    <Param id="rate" value="0.4896200001239777"/>
+    <Param id="depth" value="0.449999988079071"/>
+    <Param id="width" value="1.0"/>
+    <Param id="ensemble" value="0.0"/>
+    <Param id="mix" value="0.5"/>
+  </Module>
+  <Module id="delay" enabled="0">
+    <Param id="time" value="0.6456323862075806"/>
+    <Param id="feedback" value="0.3499999940395355"/>
+    <Param id="tone" value="0.6136609315872192"/>
+    <Param id="wobble" value="0.1500000059604645"/>
+    <Param id="pingpong" value="1.0"/>
+    <Param id="mix" value="0.25"/>
+    <Param id="follow" value="0.0"/>
+  </Module>
+  <Module id="reverb" enabled="1">
+    <Param id="size" value="0.6000000238418579"/>
+    <Param id="decay" value="0.4744214415550232"/>
+    <Param id="damp" value="0.6462406516075134"/>
+    <Param id="predelay" value="0.07999999821186066"/>
+    <Param id="lowcut" value="0.5721250176429749"/>
+    <Param id="mix" value="0.2199999988079071"/>
+    <Param id="type" value="0.0"/>
+    <Param id="highcut" value="1.0"/>
+    <Param id="color" value="0.5"/>
+    <Param id="bellFreq" value="0.5"/>
+    <Param id="bellWidth" value="0.210526317358017"/>
+    <Param id="bellGain" value="0.5"/>
+    <Param id="width" value="0.6666666865348816"/>
+    <Param id="modulation" value="0.2000000029802322"/>
+    <Param id="early" value="0.0"/>
+    <Param id="ducking" value="0.0"/>
+    <Param id="follow" value="0.0"/>
+  </Module>
+  <Module id="compressor" enabled="1">
+    <Param id="threshold" value="0.772987961769104"/>
+    <Param id="ratio" value="0.5227299928665161"/>
+    <Param id="attack" value="0.6597312092781067"/>
+    <Param id="release" value="0.1445868611335754"/>
+    <Param id="makeup" value="0.9247357845306396"/>
+    <Param id="mix" value="0.4899614453315735"/>
+    <Param id="character" value="0.2115169167518616"/>
+    <Param id="color" value="0.7418256402015686"/>
+    <Param id="lowcut" value="0.9214750528335571"/>
+  </Module>
+  <Module id="wah" enabled="1">
+    <Param id="mode" value="0.06840935349464417"/>
+    <Param id="position" value="0.5654542446136475"/>
+    <Param id="amount" value="0.7259661555290222"/>
+    <Param id="peak" value="0.6359903812408447"/>
+    <Param id="sensitivity" value="0.5650960206985474"/>
+    <Param id="rate" value="0.1022554188966751"/>
+    <Param id="mix" value="0.2107235640287399"/>
+  </Module>
+  <Module id="limiter" enabled="1">
+    <Param id="ceiling" value="0.9166666865348816"/>
+    <Param id="release" value="0.53959059715271"/>
+    <Param id="lookahead" value="0.0"/>
+  </Module>
+</Chain>

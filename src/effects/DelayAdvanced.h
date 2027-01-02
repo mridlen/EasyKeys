@@ -12,7 +12,7 @@ std::unique_ptr<Module> createDelayAdvanced();
 
 /** Three lines that feed themselves and each other, each with a filter and a limit, heard and fed back forwards, backwards or both in turn,
     with effects inside the repeats. In the style of Fuzzpilz's UnwieldyDelay 3 and 4 for Jeskola Buzz, going by what is written about them. */
-class DelayAdvanced final : public Module, private juce::AudioProcessorParameter::Listener
+class DelayAdvanced final : public Module, private juce::AudioProcessorParameter::Listener, private juce::Timer
 {
 public:
     enum { left, middle, right, numLines };
@@ -104,6 +104,7 @@ private:
     void publish();
     void parameterValueChanged (int, float) override;
     void parameterGestureChanged (int, bool) override {}
+    void timerCallback() override; // for a length that a controller changed, as that comes on the audio thread, which can't make lines
 
     std::array<LineParams, numLines> lines {};
     Param *pre, *joins, *leftToRight, *rightToLeft, *turnLR, *turnLM, *turnMR, *heard, *back, *order, *dry, *wet, *inertia, *wobble, *wobbleRate, *duck, *freeze, *longest;

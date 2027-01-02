@@ -295,6 +295,17 @@ EK_TEST ("playing with the advanced delay")
     feed (d, clickAt (0, 48000 * 5, 0, 0), start);
     check (echoesIn (start[0]).size() >= 2 && std::abs (echoesIn (start[0])[1].first - 432000) < 400, "and it comes: " + told (echoesIn (start[0])));
 
+    // A controller moves settings on the audio thread, which can't make longer lines itself
+    d.apply (with ({ { "lUnit", 0 }, { "lLength", 3000 }, { "lFeedback", 0 } }));
+    d.prepare (48000, 128);
+    std::thread ([&] { d.param ("longest").set (Module::positionOf (d.param ("longest"), 1)); }).join();
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    Sound longer;
+    feed (d, clickAt (0, 128 * 20, 0, 0), longer); // they are changed over
+    longer = {};
+    feed (d, clickAt (0, 48000 * 4, 0.5f, 0), longer);
+    check (echoesIn (longer[0]).size() == 1 && std::abs (echoesIn (longer[0])[0].first - 144000) < 100, "a controller can make the lines longer: " + told (echoesIn (longer[0])));
+
     // Ducking and giving way
     for (auto* id : { "duck", "joins" })
     {
