@@ -198,7 +198,7 @@ juce::String ParametricEq::noteAt (double hz)
 
 ParametricEq::ParametricEq() : Module ({ "parameq", "EQ (Parametric)", "Up to 64 bands, each of any kind", 0xff8fd18a, false, "EQ Par" })
 {
-    level = &add (Param::linear ("level", "Level", -24.0f, 24.0f, 0.0f, "dB", 1));
+    level = &add (Param::linear ("level", "Level", -12.0f, 12.0f, 0.0f, "dB", 1));
     phase = &add (Param::toggle ("phase", "Show phase", false));
     usual();
 }
