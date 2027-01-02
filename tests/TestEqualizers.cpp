@@ -272,7 +272,6 @@ EK_TEST ("the EQs on screen")
     ParametricEq eq;
     BandsView view (eq, juce::Colours::white);
     view.setSize (900, 420);
-    const auto turn = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (120); };
     for (auto* b : eq.bands()) if (b->number > 0) eq.removeBand (b->number);
     auto* b = eq.band (0);
     b->kind->set (Module::positionOf (*b->kind, Shape::band));
@@ -301,9 +300,9 @@ EK_TEST ("the EQs on screen")
     const auto large = view.placeOf (*eq.band (1)).y;
     view.showFull (false);
     check (large > view.placeOf (*eq.band (1)).y, "the full view has more room");
-    eq.removeBand (1); turn();
-    check (view.chosen() == 0, "one that is gone is no longer chosen");
-    eq.removeBand (0); turn();
-    check (view.chosen() == -1, "and none is fine");
+    eq.removeBand (1);
+    check (waitFor ([&] { return view.chosen() == 0; }), "one that is gone is no longer chosen");
+    eq.removeBand (0);
+    check (waitFor ([&] { return view.chosen() == -1; }), "and none is fine");
     view.createComponentSnapshot (view.getLocalBounds());
 }
