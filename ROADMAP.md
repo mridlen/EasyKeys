@@ -13,6 +13,40 @@ How work goes in:
 
 ## Next
 
+### Two more equalizers: 31 sliders, and one with as many bands as you like (asked 2027-01-02)
+The EQ effect has three bands, and only the middle one can be moved. Two new effects join it; the EQ itself and the seven-band pedals stay as they are,
+so saved songs sound the same. Neither is built yet.
+
+**31-Band EQ**: fixed frequencies, with sliders and not knobs.
+- A third of an octave apart, at the usual places: 20, 25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630 and 800 Hz, then 1, 1.25, 1.6, 2, 2.5, 3.15, 4, 5, 6.3, 8,
+  10, 12.5, 16 and 20 kHz.
+- 31 upright sliders side by side, all on one page, with 0 dB in the middle. Draw across them to set a curve in one go, as on the wave drawings; double-click puts one back to 0.
+  The one that is touched shows its frequency and dB, as there is no room for 31 numbers. Each can be connected to a controller.
+- A range of 6 or 12 dB, a level, and *Flat*, which puts all of them back.
+- The sound follows the sliders: neighbours overlap, so that several pushed up together would come out much louder than they show. The gains are worked out to make up for that.
+
+**Parametric EQ**: in the style of ReaEQ, up to 64 bands, and more by adding a second one to the chain.
+- Each band has a kind, a frequency, a gain, a bandwidth in octaves and a switch of its own, and there is a level for the whole. Bands are added and removed freely; a new one has four, as in ReaEQ.
+- Kinds: low shelf, high shelf, band, low pass, high pass, band pass, notch and all-pass.
+- Frequencies show the nearest note and octave as well, such as `440 Hz (A4)`, with middle C as the same octave as elsewhere in EasyKeys.
+- The graph shows the response of all the bands together, the chosen band's own, and the phase, which can be switched off.
+- On the graph: drag a point for frequency and gain; the mouse wheel, or dragging with a modifier key, for bandwidth; double-click an empty place to add a band; right-click a point for its kind, switch and
+  *Remove*. Without a mouse, on a touchscreen, all of it can be done with the chosen band's controls below.
+- *Full view* makes the graph as large as the panel, for precise editing.
+
+What the code needs for it:
+- `GraphView` drags one point (`dragX`, `dragY`), so this takes a new kind of graph with many. The 31 sliders can start from `Graph::Type::drawing` or `Fader`.
+- Every parameter of an effect is saved and kept in memory. Five for each of 64 bands would be 320 in every copy, so the bands come and go instead (see `Module::extraParams`), and only those that are there are saved.
+  Adding or removing one while playing must neither click nor allocate on the audio thread, and a controller stays with its band when another is removed.
+- `tools::Biquad` reckons in single precision, too coarse for a narrow band at 20 Hz, and stops at 0.45 of the sample rate, below 20 kHz at 44.1 kHz. The new ones need double precision or another form of filter,
+  and a check of how the top bands come out at 44.1 kHz. What is there already keeps its filter, and its sound.
+- Bands at 0 dB or switched off cost no processor time.
+- Songs that use either are saved as the next format (`SavedFormat.h`); others still open in older versions.
+- Both get presets, a place in the control API, and work on a sound, on an input and on the whole song.
+
+Tests: the measured response against the one that is drawn, for every kind and at 44.1, 48 and 96 kHz; flat leaves the sound untouched, bit for bit; all 31 up by 6 dB is 6 dB; 64 bands at once stay steady and
+within a limit of processor time; sweeping, adding and removing don't click; bands, controllers and switches survive saving.
+
 ### Flatpak (asked 2026-12-31)
 The AppImage came first (in review), as it uses the plugins on the system. A Flatpak's sandbox hides those in `/usr/lib`, and lets only plugins through
 that are packed as Flatpak extensions, so either EasyKeys hosts few plugins there or it gets a hole that Flathub may not accept. Flathub also builds
