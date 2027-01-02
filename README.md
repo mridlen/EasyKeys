@@ -303,13 +303,23 @@ are effects go in the same row.
 - **Compressor**, clean or with some color of its own. *Character* chooses how it moves: clean, glue (lets go by itself, for
   holding a sound together), smooth, tube (firmer the louder you play) or punch. *Color* is how much warmth it adds, more
   the harder it works, and *Ignore lows* keeps deep notes from pulling everything else down. Ten presets
-- **Convolution Reverb**: it plays spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a
-  spring), recordings that come with it, of a stone church, York Minster and the Hamilton Mausoleum (from OpenAIR, CC BY 4.0)
-  and three of a desert canyon (from Canyon Soundings, CC0), or a recording of a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among your recordings and
-  goes with a song exported to another computer
 - **Delay**, which can follow the tempo in note values from its *Tempo* menu
+- **Delay (Advanced)**: three lines, left, middle and right, that can each feed themselves and each other, in the style of Fuzzpilz's
+  UnwieldyDelay for Jeskola Buzz. It starts as a plain stereo delay, and a picture shows its echoes. Each line has a length in milliseconds,
+  samples or notes at the song's tempo, a phase (where in the line it is heard), repeats, level, pan and input, a filter that each echo
+  goes through once more, up to eight in a row, and a limit, so that it can't run away. Repeats cross from left to right and back, or turn into
+  each other by an angle. What is heard and what is fed back go forwards, backwards or back and forth. Up to three of
+  the other effects go *inside* the repeats: a harmonizer makes echoes that climb, a reverb ones that melt away. And there are inertia (a new length bends the
+  pitch, as on tape), wobble, ducking and a freeze. *Longest length*, on the *Movement* page, goes up to 20 s and is 2 s to begin with, to save memory. Twenty presets
+- **Delay (Granular)**: echoes broken into grains, scattered, turned around and moved to other octaves
 - **Distortion**, with six models: tube, overdrive, fuzz, soft and hard clipping and foldback
-- **EQ**
+- **EQ**: low, middle and high, for a quick change
+- **EQ (31-Band)**: a slider for each third of an octave, from 20 Hz to 20 kHz. Draw across them to set many in one go; double-click one to put it
+  back, or press *Flat* for all. What is shown is what you get: sliders next to each other don't add up to more than they say
+- **EQ (Parametric)**: up to 64 bands (add a second one for more), each a shelf, a band, a low, high or band pass, a notch or an all-pass, with a switch of its own. Drag
+  the points on the graph, with Shift for fine steps; the wheel, or dragging with Alt or Ctrl, sets the bandwidth; double-click an empty place to add
+  a band, and right-click one for its kind. Frequencies show the nearest note, such as *440 Hz (A4)*. *Phase* draws the phase as well, and *Full view* gives
+  the graph the whole panel
 - **Filter**: one for everything, with more than a hundred models in eight families: the seventeen of FSM's Philthy for Jeskola Buzz, classic
   circuits in the style of well-known synths, fifteen ways to use one ladder, clean and exact ones from 6 to 48 dB per octave, several
   peaks or notches at once, voices, combs, phasers and things that ring, and some that are broken on purpose. The *Model* menu says
@@ -320,7 +330,6 @@ are effects go in the same row.
   no notes, such as on a guitar or on the whole song, with the sound itself. It is one envelope for all the notes together. What rings by itself stops soon after you do. Over a hundred and thirty presets
 - **Flanger**: a comb that sweeps, like two tape machines, by itself or in time
 - **Frequency Shifter**: moves every overtone by the same amount, or rings the sound with a tone
-- **Granular Delay**: echoes broken into grains, scattered, turned around and moved to other octaves
 - **Harmonizer**: two more voices at other pitches
 - **Limiter**: every new part ends with one, switched on, that catches sudden loud peaks (a ceiling of -1 dB; under it
   nothing changes); effects you add go in before it. It adds no delay unless you switch on *Look ahead*, which turns peaks
@@ -332,8 +341,12 @@ are effects go in the same row.
 - **Phaser**
 - **Reverb**: a hall, room, plate or spring, with high- and low-pass, a color knob, a bell EQ, width, modulation, early
   reflections, ducking and a pre-delay that can follow the tempo
+- **Reverb (Convolution)**: it plays spaces that EasyKeys makes itself (rooms, a chamber, a hall, a cathedral, a plate and a
+  spring), recordings that come with it, of a stone church, York Minster and the Hamilton Mausoleum (from OpenAIR, CC BY 4.0)
+  and three of a desert canyon (from Canyon Soundings, CC0), or a recording of a space of your own: choose *Your own file* and then a WAV, AIFF or FLAC impulse response, which is copied among your recordings and
+  goes with a song exported to another computer
+- **Reverb (Shimmer)**: a great space whose echoes climb by an octave, or a fifth, with a freeze
 - **Rotary speaker**
-- **Shimmer Reverb**: a great space whose echoes climb by an octave, or a fifth, with a freeze
 - **Tape**: what recording to tape does to a sound. It remembers what came before, as magnetism does, so that loud
   passages round off and thicken; with bias, five speeds from cassette to 30 ips with their own low bump and highs, wow,
   flutter, wear, and hiss (off until you want it). Nine presets, from gentle glue to a worn-out cassette
@@ -667,6 +680,10 @@ a file only you can read. Switching it off deletes the file.
     tools/easykeys-control add-effect type=delay
     tools/easykeys-control add-effect type=pedalboard position=1
     tools/easykeys-control add-effect part=mix type=compressor
+    tools/easykeys-control add-effect type=parameq
+    tools/easykeys-control add-band hz=250 gain=-3 width=1
+    tools/easykeys-control add-effect type=delayadv
+    tools/easykeys-control put-inside place=1 type=harmonizer
     tools/easykeys-control pedal-types
     tools/easykeys-control add-pedal type=green
     tools/easykeys-control set module=pedalboard.1 param=drive normalised=0.7

@@ -100,6 +100,7 @@ public:
     static const std::vector<ModuleInfo>& effectTypes(); // all there are, in the order they are usually used
     /** A new one of the built-in synths, by its id, on its own (for trying a sound out of sight); null for any other. */
     static std::unique_ptr<Module> makeSynth (const juce::String& id);
+    static std::unique_ptr<Module> makeEffect (const juce::String& id); // the same for an effect
     int numEffects() const noexcept                     { return count (order); }
     Module& effectAt (int position) const;
     int positionOf (const Module& effect) const;        // -1 if it isn't in use

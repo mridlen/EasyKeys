@@ -8,6 +8,8 @@
 #endif
 #include "effects/Sequencer.h"
 #include "effects/Pedalboard.h"
+#include "effects/DelayAdvanced.h"
+#include "effects/Equalizers.h"
 #include "ui/PedalboardPanel.h"
 
 #if JUCE_WINDOWS
@@ -423,6 +425,7 @@ int main (int argc, char** argv)
         cost ("PluginModule", [] { return std::make_unique<PluginModule>(); });
         cost ("drive", [] { return std::unique_ptr<juce::AudioProcessor> (createDrive().release()); });
         cost ("filter", [] { return std::unique_ptr<juce::AudioProcessor> (createFilter().release()); });
+        for (auto* id : { "eq31", "parameq", "delayadv" }) cost (id, [id] { return std::unique_ptr<juce::AudioProcessor> (Chain::makeEffect (id).release()); });
         cost ("eq", [] { return std::unique_ptr<juce::AudioProcessor> (createEq().release()); });
         cost ("chorus", [] { return std::unique_ptr<juce::AudioProcessor> (createChorus().release()); });
         cost ("delay", [] { return std::unique_ptr<juce::AudioProcessor> (createDelay().release()); });
@@ -785,6 +788,19 @@ int main (int argc, char** argv)
                 for (int i = 0; i < c.numEffects(); ++i)
                 {
                     view.show (c.effectAt (i)); save (c.effectAt (i).info.id);
+                    if (c.effectAt (i).info.id == "delayadv")
+                    {
+                        auto& d = dynamic_cast<DelayAdvanced&> (c.effectAt (i));
+                        for (const auto& p : d.factoryPresets()) if (p.name == "Climbing") d.applyPreset (p);
+                        for (int p = 0; p < 4; ++p) { view.show (d, p); save ("delayadv" + juce::String (p)); }
+                    }
+                    if (auto* eq = dynamic_cast<ParametricEq*> (&c.effectAt (i)))
+                    {
+                        eq->applyPreset (eq->factoryPresets()[1]); eq->param ("phase").set (1.0f);
+                        view.show (*eq); save ("parameq-vocal");
+                        c.effectAt (i).param ("phase").set (0.0f);
+                    }
+                    if (c.effectAt (i).info.id == "eq31") { c.effectAt (i).applyPreset (c.effectAt (i).factoryPresets()[0]); view.show (c.effectAt (i)); save ("eq31-smile"); }
                     if (c.effectAt (i).info.id == "filter") { view.show (c.effectAt (i), 1); save ("filter-movement"); }
                 }
             }

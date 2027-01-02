@@ -2,6 +2,8 @@
 #include "SavedFormat.h"
 #include "../effects/Effects.h"
 #include "../effects/Convolution.h"
+#include "../effects/DelayAdvanced.h"
+#include "../effects/Equalizers.h"
 #include "../effects/InputModule.h"
 #include "../effects/Rotary.h"
 #include "../instruments/ClavModule.h"
@@ -166,7 +168,8 @@ Chain::Chain (Source source) : kind (source)
 static constexpr std::unique_ptr<Module> (*makers[])() { createCompressor, createWah, createDrive, createAmplifier, createEq, createVocoder, createPhaser,
                                                          createChorus, createRotary, createTremolo, createDelay, createReverb,
                                                          createConvolution, createTape, createLimiter,
-                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper, createAnalogColor, createPedalboard, createFilter };
+                                                         createFlanger, createCrusher, createShifter, createHarmonizer, createShimmer, createGrainDelay, createLooper, createAnalogColor, createPedalboard, createFilter,
+                                                         createSliderEq, createParametricEq, createDelayAdvanced };
 
 Chain::~Chain() = default;
 
@@ -200,6 +203,13 @@ const std::vector<ModuleInfo>& Chain::effectTypes()
 {
     static const auto all = [] { std::vector<ModuleInfo> v; for (auto* make : makers) v.push_back (make()->info); return v; }();
     return all;
+}
+
+std::unique_ptr<Module> Chain::makeEffect (const juce::String& id)
+{
+    const auto& types = effectTypes();
+    for (size_t i = 0; i < types.size(); ++i) if (types[i].id == id) return makers[i]();
+    return {};
 }
 
 int Chain::provide (const juce::String& type, const std::vector<int>& alsoInUse)

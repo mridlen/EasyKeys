@@ -108,7 +108,7 @@ programs. No code of it is used. Where each setting is in a Nord Lead 4 program 
 MBStudio91's NorthPiedmont5 notes; checked against more than a thousand real programs. It is published with no licence; only the
 places, which are facts about the file, are used, and no code.
 
-**Convolution Reverb** and its spaces were made for EasyKeys: the rooms, chamber, hall, cathedral, plate and spring
+**Reverb (Convolution)** and its spaces were made for EasyKeys: the rooms, chamber, hall, cathedral, plate and spring
 are made by the program itself, not recorded, so none is downloaded. It plays them with JUCE's convolution.
 Its **Desert Canyon** spaces are recordings from **Canyon Soundings** by Nathan Snider (Cthonophonic), made in a small
 rocky canyon near Joshua Tree, California, and given away under CC0 (no rights reserved):
@@ -160,7 +160,13 @@ No code of it is used.
 **Granular Synth**, **Spectral Synth**, **Hybrid Poly** and **Block Synth**, their sounds, and the recordings that the first one comes with,
 were made for EasyKeys. The recordings are made by the program itself.
 
-**Flanger**, **Bit Crusher**, **Frequency Shifter**, **Harmonizer**, **Shimmer**, **Granular Delay** and **Looper** were made for EasyKeys.
+**Flanger**, **Bit Crusher**, **Frequency Shifter**, **Harmonizer**, **Reverb (Shimmer)**, **Delay (Granular)** and **Looper** were made for EasyKeys.
+
+**Delay (Advanced)** was made for EasyKeys, in the style of UnwieldyDelay 3 and 4 for Jeskola Buzz by Fuzzpilz: the idea, and what its settings do,
+are from the document that comes with version 3 and the names of version 4's parameters. None of its code is used.
+
+**EQ (31-Band)** and **EQ (Parametric)** were made for EasyKeys, the second with what Cockos's ReaEQ can do in mind; none of its code is used. The way their
+filters are computed, and those of Delay (Advanced), is Andrew Simper's (*Solving the continuous SVF equations using trapezoidal integration*, 2013).
 
 **Filter** was made for EasyKeys, with other people's knowledge in it. Its first seventeen models are the filters of the Infector synth and the
 Philthy effect for Jeskola Buzz by Krzysztof Foltman (FSM), under his own names, from his source: copyright 2007 Krzysztof Foltman. Licence: GNU Library

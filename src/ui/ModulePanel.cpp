@@ -1,6 +1,7 @@
 #include "ModulePanel.h"
 #include "PatternGrid.h"
 #include "SequencerGrid.h"
+#include "EffectViews.h"
 #include "../instruments/VoiceModule.h"
 #include <numeric>
 
@@ -84,7 +85,7 @@ private:
 class ModulePanel::SectionView final : public juce::Component
 {
 public:
-    SectionView (Module& m, const Section& s, juce::Colour colour) : title (s.title), weight (s.width), isDrawing (s.graph.type == Graph::Type::drawing), isMatrix (s.graph.type == Graph::Type::matrix || s.graph.type == Graph::Type::sequence), accent (colour),
+    SectionView (Module& m, const Section& s, juce::Colour colour) : title (s.title), weight (s.width), isDrawing (s.graph.type == Graph::Type::drawing), isMatrix (s.graph.type == Graph::Type::matrix || s.graph.type == Graph::Type::sequence || isView (s.graph.type)), accent (colour),
                                                   columns (s.columns), ruled (s.ruled)
     {
         for (const auto& line : s.grid)
@@ -112,6 +113,12 @@ public:
                 graph = std::make_unique<PatternGrid> (*arp, accent);
             else if (auto* seq = dynamic_cast<Sequencer*> (&m); seq != nullptr && s.graph.type == Graph::Type::sequence)
                 graph = std::make_unique<SequencerGrid> (*seq, accent);
+            else if (s.graph.type == Graph::Type::faders)
+                graph = std::make_unique<FadersView> (m, s.graph, accent);
+            else if (auto* eq = dynamic_cast<ParametricEq*> (&m); eq != nullptr && s.graph.type == Graph::Type::bands)
+                graph = std::make_unique<BandsView> (*eq, accent);
+            else if (auto* delay = dynamic_cast<DelayAdvanced*> (&m); delay != nullptr && s.graph.type == Graph::Type::inside)
+                graph = std::make_unique<InsideView> (*delay, accent);
             else if (s.graph.type == Graph::Type::words)
                 graph = std::make_unique<WordsBox> (s.graph);
             else if (s.graph.type == Graph::Type::list)
@@ -138,7 +145,7 @@ public:
     }
 
     /** The least it can do with: a picture of the sound may go when there is no room for it, but not what is written or played in. */
-    int leastHeight() const { return fixedHeight() + (graph != nullptr && ! isPicture() ? leastGraph + lineGap : 0); }
+    int leastHeight() const { return fixedHeight() + (graph != nullptr && ! isPicture() ? leastOfGraph() + lineGap : 0); }
 
     int linesOfKnobs() const { return grid.empty() ? (int) std::count_if (lines.begin(), lines.end(), hasKnob) : (int) grid.size(); }
 
@@ -218,12 +225,19 @@ public:
     const float weight;
     std::unique_ptr<juce::Component> graph;
     const bool isDrawing; // done by the player, so that it stays
-    const bool isMatrix; // or the sequencer's grid: may take the whole page, when it has it to itself
+    const bool isMatrix; // or the sequencer's grid, or an effect's own view: may take the whole page, when it has it to itself
+    static bool isView (Graph::Type t) { return t == Graph::Type::faders || t == Graph::Type::bands || t == Graph::Type::inside; }
 
 private:
     using Line = std::vector<std::unique_ptr<juce::Component>>;
     static bool hasKnob (const Line& l) { return std::any_of (l.begin(), l.end(), [] (auto& c) { return dynamic_cast<Knob*> (c.get()) != nullptr; }); }
     int lineHeight (const Line& l) const { return hasKnob (l) ? knobHeight : 30; }
+    int leastOfGraph() const
+    {
+        if (dynamic_cast<BandsView*> (graph.get()) != nullptr)  return BandsView::leastHeight;
+        if (dynamic_cast<InsideView*> (graph.get()) != nullptr) return InsideView::leastHeight;
+        return leastGraph;
+    }
     bool isPicture() const { return ! isDrawing && dynamic_cast<GraphView*> (graph.get()) != nullptr; }
     static int ideal (juce::Component& c)
     {

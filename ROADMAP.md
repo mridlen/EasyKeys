@@ -119,9 +119,12 @@ They will say if they catch it while it happens.
 
 ## In review
 
-- **Screenshots in the README** (asked 2026-12-31), made by `easykeys_tests --screenshots=docs/screenshots`, so that they can be made anew when the screen changes.
-- **The same pull request** (#45), for 1.0.5: a SoundFont's instruments as sounds in the list (General MIDI; the user wants the sounds, no player of `.mid` files);
-  an AppImage for Linux; and the Virus TI import closer, with second sources for the Hyper Synth's routes, new targets, new kinds of drive, and the arpeggiator's *My rhythm*.
+- **Two equalizers and an advanced delay** (asked 2027-01-02, PR #46), for 1.0.6. Songs that use one are saved as format 5.
+  **EQ (31-Band)**: a slider for each third of an octave, whose gains are worked out so that neighbours don't add up to more than they show; flat leaves the sound untouched, bit for bit.
+  **EQ (Parametric)**, after ReaEQ: up to 64 bands of eight kinds that come and go (`Module::extraParams`), points to drag, the wheel for bandwidth, notes beside frequencies, the phase and a full view.
+  **Delay (Advanced)**, after Fuzzpilz's UnwieldyDelay 3 and 4, of which no source was found, so it goes by their documents: three lines with filters and limits, angles, directions, inertia, and up to three effects inside the repeats.
+  Left open: an effect inside the repeats that has a delay of its own (the Harmonizer, the Limiter's *Look ahead*) makes the echoes late by as much, as no effect says yet how long its delay is.
+- **Names** (asked 2027-01-02, the same pull request): where there are several of a kind, the kind comes first, as the list is alphabetical: Delay (Granular), Reverb (Convolution), Reverb (Shimmer). New ones are named the same way.
 
 ## Ideas mentioned, not scheduled
 - **Virus TI import, what is still missing** after the matrix, distortions and arpeggios (in review): its hundred wavetables other than as the
@@ -133,6 +136,9 @@ They will say if they catch it while it happens.
 
 ## Done
 
+- **Screenshots in the README** (asked 2026-12-31), made by `easykeys_tests --screenshots=docs/screenshots`, so that they can be made anew when the screen changes.
+- **The same pull request** (#45), for 1.0.5: a SoundFont's instruments as sounds in the list (General MIDI; the user wants the sounds, no player of `.mid` files);
+  an AppImage for Linux; and the Virus TI import closer, with second sources for the Hyper Synth's routes, new targets, new kinds of drive, and the arpeggiator's *My rhythm*.
 - **A Filter effect: one filter to rule them all** (asked 2026-12-30, PR #43): over a hundred models in eight families, FSM's seventeen first, two at a time and in five ways,
   with an LFO, an envelope that the notes start, touch and the keys to move them, a menu in parts that says what each does, curves measured on the filter itself, and a ready-made setting for every model.
   Songs that use it are saved as format 3, with the models by name, so that the list can grow in any order.
