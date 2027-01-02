@@ -47,6 +47,42 @@ What the code needs for it:
 Tests: the measured response against the one that is drawn, for every kind and at 44.1, 48 and 96 kHz; flat leaves the sound untouched, bit for bit; all 31 up by 6 dB is 6 dB; 64 bands at once stay steady and
 within a limit of processor time; sweeping, adding and removing don't click; bands, controllers and switches survive saving.
 
+### Delay (Advanced), in the style of UnwieldyDelay (asked 2027-01-02)
+Fuzzpilz's UnwieldyDelay 3 for Jeskola Buzz (2002) is the model. Looked for on 2027-01-02: no source of it was found. His downloads hold only the compiled machines, without a licence, and the public collection
+of Buzz sources (Buzztrax/buzzmachines) has only his UnwieldyTracker. So this is an effect of our own, made from what its document says it does, and not from its machine code. `CREDITS.md` names him for the idea.
+Not built yet. The Delay stays as it is, so saved songs sound the same.
+
+From UnwieldyDelay 3:
+- Left and right each have a length, a phase (where in the line it is heard, so 50% of 6 gives the echoes of 3 first) and repeats of their own, and repeats from left to right and from right to left.
+- The length is in milliseconds, samples or notes at the song's tempo.
+- A filter inside the repeats, so that each echo is filtered once more: low, high and band pass and notch, with cutoff and resonance, and applied several times over for a steeper one.
+- A direction for what is heard and another for what is fed back: forwards or backwards.
+- Gain before it, how the input is mixed into the line, and levels for the dry and the delayed sound.
+- The order in which filter, effects and feedback take place.
+- It sent its repeats out through Buzz's aux bus, to any other effect and back, such as a pitch shifter that climbs with every echo. EasyKeys has no such bus: here up to three of its own effects go *inside* the
+  repeats, as pedals go on the pedalboard (`Module::inner`).
+
+From UnwieldyDelay 4 (2004), going by the names of its parameters:
+- A third line in the middle. Each has an input gain and balance, a length, a filter, a saturation limit, feedback, a level and a pan.
+- Back and forth as a third direction.
+- Angles between each two of the lines. What they do isn't written down: here they turn the lines into each other, which crosses the repeats over without making them any louder.
+- Inertia: how slowly a changed length gets there, from a jump to a long bend like tape.
+
+Our own, to go with the other effects: wobble, ducking under the dry sound, a freeze, and a picture of the echoes of all the lines, left and right, with their levels.
+
+To take care of:
+- **It must never run away**: two or three lines that feed each other, a resonant filter applied several times and effects in between can grow without end. The saturation limit is always there at the top, and something that isn't a
+  number in the line clears it (as `Chain` does).
+- **No clicks** when a length, direction or unit changes, or the tempo does: crossfaded, or bent where there is inertia.
+- **Memory**: three lines of 10 seconds are 11 MB at 48 kHz in stereo, in every copy. So the longest length is a setting, as it was in UnwieldyDelay, and the lines are made when the effect is chosen or that changes, and never on
+  the audio thread.
+- **The panel**: a page for the lines side by side, with full-size knobs, and a second one for what is inside the repeats, the order and the movement. It starts as a plain stereo delay, so that it is useful before any of it is touched.
+- An effect inside the repeats that has a delay of its own makes the echoes late: the line is shortened by as much.
+- Songs that use it are saved as the next format (`SavedFormat.h`), together with what is inside it. Presets, from a plain echo to reversed, climbing and rhythmic ones, and a place in the control API.
+
+Tests: echoes come at the right sample, for every unit, phase and direction; the levels of the repeats, straight and crossed; everything at its most stays within the limit for a minute; changing anything while playing doesn't
+click; the order matters as it says; what is inside the repeats is saved, and follows controllers.
+
 ### Flatpak (asked 2026-12-31)
 The AppImage came first (in review), as it uses the plugins on the system. A Flatpak's sandbox hides those in `/usr/lib`, and lets only plugins through
 that are packed as Flatpak extensions, so either EasyKeys hosts few plugins there or it gets a hole that Flathub may not accept. Flathub also builds
