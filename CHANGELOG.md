@@ -4,6 +4,14 @@ What each release of EasyKeys brings, newest first. The [releases page](https://
 
 <!-- A release whose number has a heading here shows what is under it on its page. Keep every paragraph and point on one line: GitHub breaks the lines there where they are broken here. -->
 
+## 1.0.6
+
+- **EQ (31-Band)**, a new effect: a slider for each third of an octave. Draw across them to set many at once. What they show is what you hear, also when neighbours are pushed up together.
+- **EQ (Parametric)**, a new effect: up to 64 bands of eight kinds, set by dragging points on the graph, with the mouse wheel for the bandwidth. It shows notes beside frequencies, the phase, and a full view for fine work.
+- **Delay (Advanced)**, a new effect in the style of Fuzzpilz's UnwieldyDelay for Jeskola Buzz: three lines that feed each other, forwards, backwards or back and forth, with filters, a limit, inertia, and up to three other effects inside the repeats.
+- Effects of a kind are now next to each other in the menu: the Granular Delay is **Delay (Granular)**, and the Convolution and Shimmer Reverb are **Reverb (Convolution)** and **Reverb (Shimmer)**. They sound the same, and songs with them open as before.
+- Songs that use one of the three new effects need 1.0.6.
+
 ## 1.0.5
 
 - **General MIDI sounds**: choose a SoundFont (`.sf2` or `.sf3`) with *Import Presets...*, and every instrument in it is in the list of sounds, by family, to search, split and layer like any other. EasyKeys comes with none; the manual names some free ones.

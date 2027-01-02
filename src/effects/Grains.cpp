@@ -131,7 +131,7 @@ private:
 class Shimmer final : public Module
 {
 public:
-    Shimmer() : Module ({ "shimmer", "Shimmer Reverb", "A great space whose echoes climb by an octave", 0xffa8d8ff, false, "Shimmer" })
+    Shimmer() : Module ({ "shimmer", "Reverb (Shimmer)", "A great space whose echoes climb by an octave", 0xffa8d8ff, false, "Shimmer" })
     {
         interval = &add (Param::choice ("interval", "It climbs by", { "An octave", "A fifth", "A fourth", "Two octaves", "An octave down" }, 0));
         amount = &add (Param::percent ("amount", "Shimmer", 0.5f));
@@ -168,7 +168,7 @@ public:
                 to.fillEllipse (juce::Rectangle<float> (d, d).withCentre ({ r.getX() + 8.0f + (r.getWidth() - 16.0f) * t, r.getBottom() - r.getHeight() * high }));
             }
         };
-        return { { "Shimmer Reverb", { { { "Shimmer Reverb", 1.0f,
+        return { { "Reverb (Shimmer)", { { { "Shimmer", 1.0f,
             { { { "amount", "Shimmer" }, { "size", "Size" }, { "decay", "Decay" }, { "tone", "Tone" }, { "lowCut", "Low cut" }, { "sway", "Movement" }, { "mix", "Mix" } },
               { { "interval", "It climbs by" }, { "freeze", "Freeze" } } }, g } } } } };
     }
@@ -284,7 +284,7 @@ private:
 class GrainDelay final : public Module
 {
 public:
-    GrainDelay() : Module ({ "graindelay", "Granular Delay", "Echoes broken into grains, scattered and turned around", 0xff9be08f, false, "Grains" })
+    GrainDelay() : Module ({ "graindelay", "Delay (Granular)", "Echoes broken into grains, scattered and turned around", 0xff9be08f, false, "Grains" })
     {
         time = &add (Param::logarithmic ("time", "Time", 20.0f, 2000.0f, 350.0f, "ms"));
         follow = &add (Param::choice ("follow", "Follow tempo", noteNames(), 0));
@@ -327,7 +327,7 @@ public:
                                                                           r.getCentreY() - r.getHeight() * 0.45f * juce::jlimit (-1.0f, 1.0f, seen[k + 1].load (std::memory_order_relaxed) / 36.0f) }));
             }
         };
-        return { { "Granular Delay", { { { "The grains that sound: how old, and how high", 1.0f,
+        return { { "Delay (Granular)", { { { "The grains that sound: how old, and how high", 1.0f,
             { { { "time", "Time" }, { "length", "Grain size" }, { "density", "Density" }, { "scatter", "Scatter" }, { "pitch", "Pitch" }, { "backwards", "Backwards" } },
               { { "spread", "Spread" }, { "feedback", "Repeats" }, { "tone", "Tone" }, { "mix", "Mix" }, { "follow", "Tempo" }, { "chance", "Pitches" }, { "freeze", "Freeze" } } }, g } } } } };
     }

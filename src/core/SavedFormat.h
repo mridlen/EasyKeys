@@ -12,12 +12,13 @@ namespace ek::saved
     Then let saveState() write the higher number only where that is used: a song without it still opens in older ones, and
     songs that are saved already still compare equal to what is open. It never goes down, and older numbers stay readable
     for ever (see tests/saved). */
-inline constexpr int newest = 4;
+inline constexpr int newest = 5;
 
 /** What this module, as it was saved, needs at the least. */
 inline int neededFor (const juce::XmlElement& module)
 {
     const auto id = module.getStringAttribute ("id");
+    if (juce::StringArray { "eq31", "parameq", "delayadv" }.contains (id)) return 5; // 5, with the two EQs and the advanced delay
     // 4, with 1.0.5: what the Hyper Synth says it needs, and an arpeggiator whose order goes to a rhythm
     if (id == "hyper" && module.getIntAttribute ("hyperVersion", 1) >= 3) return 4;
     if (id == "arpeggiator")

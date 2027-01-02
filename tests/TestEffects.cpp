@@ -67,7 +67,7 @@ EK_TEST ("adding, swapping and removing effects")
 {
     const auto names = [] (const Chain& c) { juce::StringArray n; for (int i = 0; i < c.numEffects(); ++i) n.add (c.effectAt (i).info.id); return n.joinIntoString (" "); };
     Chain c, d;
-    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 25, "starts with the usual ones, and a limiter last");
+    check (names (c) == "drive eq chorus delay reverb limiter" && Chain::effectTypes().size() == 28, "starts with the usual ones, and a limiter last");
     check (c.effectAt (5).enabled && ! c.effectAt (0).enabled && Chain (Chain::Source::audioInput).effectAt (5).enabled, "the limiter is on, for an input too");
     check (c.copyEffect (0) != nullptr && names (c) == "drive drive eq chorus delay reverb limiter", "two drives");
     c.effectAt (0).param ("amount").set (0.2f); c.effectAt (1).param ("amount").set (0.9f);
@@ -450,7 +450,7 @@ EK_TEST ("vocoder in a song")
 
 EK_TEST ("effects")
 {
-for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotary", "tremolo", "delay", "reverb", "flanger", "crusher", "shifter", "harmonizer", "shimmer", "graindelay", "color", "filter" })
+for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotary", "tremolo", "delay", "reverb", "flanger", "crusher", "shifter", "harmonizer", "shimmer", "graindelay", "color", "filter", "eq31", "parameq", "delayadv" })
 {
     Chain c; effectsOff (c);
     // The FM synth plays the same every time, so any difference is the effect's doing
@@ -468,6 +468,8 @@ for (auto* id : { "compressor", "wah", "drive", "eq", "phaser", "chorus", "rotar
     check (difference (dry, render (c, 0.5, 1.0)) < 1.0e-4f, "plays the same twice");
     fx.enabled = true;
     if (juce::String (id) == "eq") fx.param ("low").set (1.0f);
+    if (juce::String (id) == "eq31") fx.param ("hz200").set (1.0f);
+    if (juce::String (id) == "parameq") fx.extraParams()[3]->set (1.0f); // the low shelf's gain
     const auto wet = render (c, 0.5, 1.0);
     check (wet.finite && difference (dry, wet) > 0.005f, juce::String (id) + " changes the sound");
     c.use (c.synth());
@@ -1061,7 +1063,7 @@ EK_TEST ("convolution reverb")
 {
     using CR = ConvolutionReverb;
     const auto& types = Chain::effectTypes();
-    check (std::any_of (types.begin(), types.end(), [] (const ModuleInfo& t) { return t.id == "convolution" && t.name == "Convolution Reverb"; }), "it is among the effects");
+    check (std::any_of (types.begin(), types.end(), [] (const ModuleInfo& t) { return t.id == "convolution" && t.name == "Reverb (Convolution)"; }), "it is among the effects");
 
     // Its own spaces
     const auto lengthOf = [] (int space, float length = 1.0f) { return CR::makeSpace (space, 48000.0, length).getNumSamples(); };

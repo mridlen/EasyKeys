@@ -22,7 +22,7 @@ struct Control
 
 struct Graph
 {
-    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, sequence, matrix, words, drawing, list }; // arpeggio, sequence: the arpeggiator's and the sequencer's own grids
+    enum class Type { none, curve, envelope, picture, drawbars, arpeggio, sequence, matrix, words, drawing, list, faders, bands, inside }; // arpeggio, sequence: the arpeggiator's and the sequencer's own grids. bands: the parametric EQ's. inside: the advanced delay's effects
 
     Type type = Type::none;
 
@@ -48,6 +48,7 @@ struct Graph
     std::function<int()> chosen;
     std::function<void (int)> choose;
     // drawing: the bars again, upright and side by side, that are drawn across, as a wave is
+    // faders: the same as sliders, each with its name from columnNames
 
     // matrix: a percentage in each cell, row by row; dragging one sets it, tapping switches it on or off
     juce::StringArray cells, rowNames, columnNames; // the last column is set apart, unless heardColumn is off

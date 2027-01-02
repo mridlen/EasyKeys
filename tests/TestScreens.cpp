@@ -537,11 +537,11 @@ EK_TEST ("every panel control names a real parameter")
     Chain c;
     Chain forInput (Chain::Source::audioInput);
     std::vector<Module*> all { &c.synth(), &c.sampler(), &c.fm(), &c.vocoder(), &c.organ(), &c.ladder(), &c.clav(), &c.wave(), &forInput.input() };
-    Chain more, evenMore; // a sound holds only so many
-    for (auto* x : { &c, &more, &evenMore }) while (x->numEffects() > 0) x->removeEffect (0);
+    Chain more, evenMore, last; // a sound holds only so many
+    for (auto* x : { &c, &more, &evenMore, &last }) while (x->numEffects() > 0) x->removeEffect (0);
     for (auto& t : Chain::effectTypes())
     {
-        auto* into = c.numEffects() < 8 ? &c : more.numEffects() < 8 ? &more : &evenMore;
+        auto* into = c.numEffects() < 8 ? &c : more.numEffects() < 8 ? &more : evenMore.numEffects() < 8 ? &evenMore : &last;
         all.push_back (into->addEffect (t.id, into->numEffects()));
         check (all.back() != nullptr, "there is room for " + t.id);
     }

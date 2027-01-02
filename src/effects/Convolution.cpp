@@ -150,7 +150,7 @@ namespace
 class Space final : public ConvolutionReverb, private juce::Timer
 {
 public:
-    Space() : ConvolutionReverb ({ "convolution", "Convolution Reverb", "Rooms, halls and spaces of your own", 0xffc3a7f2, false, "Convolution" }),
+    Space() : ConvolutionReverb ({ "convolution", "Reverb (Convolution)", "Rooms, halls and spaces of your own", 0xffc3a7f2, false, "Convolution" }),
               convolution (juce::dsp::Convolution::NonUniform { 512 }, queue->queue)
     {
         space = &add (Param::choice ("space", "Space", spaces(), 3));

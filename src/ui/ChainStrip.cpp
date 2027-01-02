@@ -62,7 +62,8 @@ public:
         else
         {
             g.setFont (theme::body (15.0f, true));
-            const auto isTight = getWidth() < 96 && module.info.brief.isNotEmpty();
+            const auto room = (float) getWidth() - (number > 0 ? 24.0f : 8.0f);
+            const auto isTight = module.info.brief.isNotEmpty() && juce::GlyphArrangement::getStringWidth (theme::body (15.0f, true), module.displayName()) > room;
             g.drawText ((isTight ? module.info.brief : module.displayName()) + (number > 0 ? " " + juce::String (number) : juce::String()),
                         getLocalBounds().withTrimmedTop (lamp().getBottom() - 2).withTrimmedBottom (4), juce::Justification::centred);
         }

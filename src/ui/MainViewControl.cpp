@@ -4,6 +4,8 @@
 
 #include "MainView.h"
 #include "../effects/Arpeggiator.h"
+#include "../effects/DelayAdvanced.h"
+#include "../effects/Equalizers.h"
 #include "../effects/Sequencer.h"
 
 namespace ek
@@ -111,6 +113,9 @@ namespace
         "pedal-types: the pedals there are; pedals {part?, board?}: those on a board, and its scenes. \"board\" is the effect's position, needed only if there are several. "
             "A pedal is a module too, as \"2.3\" or \"pedalboard.3\": the third on the board that is the second effect",
         "add-pedal {part?, board?, type, position?}, remove-pedal {part?, board?, position}, move-pedal {part?, board?, from, to}, scene {part?, board?, scene, name?}",
+        "bands {part?, effect?}: those of a parametric EQ, whose settings are b1hz, b1gain, b1width, b1kind and b1on for the first, and so on. \"effect\" is its position, needed only if there are several",
+        "add-band {part?, effect?, hz, gain?, width?, kind?}, remove-band {part?, effect?, band}",
+        "put-inside {part?, effect?, place, type}: an effect in the repeats of an advanced delay, from 1 to 3; without a type it is taken out. It is a module too, as \"2.3\" or \"delayadv.3\"",
         "presets {part?, module?}, load-preset {part?, module?, name}, save-preset {part?, module?, name, replace?}",
         "save-sound {part?, name, replace?}, save-keysplit {name, replace?}",
         "select-part {part}, add-part {where: layer | left | right | linked}, remove-part {part}, unlink-part {part}, move-part {part?, to}",
@@ -175,6 +180,17 @@ juce::var MainView::control (const juce::var& r)
         {
             const auto board = name.upToFirstOccurrenceOf (".", false, false);
             const auto i = board.getIntValue() - 1, k = name.fromFirstOccurrenceOf (".", false, false).getIntValue() - 1;
+            // Or an effect inside an advanced delay's repeats, by its place
+            auto* d = juce::isPositiveAndBelow (i, chain.numEffects()) ? dynamic_cast<DelayAdvanced*> (&chain.effectAt (i)) : nullptr;
+            for (int e = 0; e < chain.numEffects() && d == nullptr && board == "delayadv"; ++e) d = dynamic_cast<DelayAdvanced*> (&chain.effectAt (e));
+            if (d != nullptr)
+            {
+                t.module = juce::isPositiveAndBelow (k, DelayAdvanced::numInside) ? d->inside (k).get() : nullptr;
+                if (t.module == nullptr) { t.error = "There is no effect " + name; return t; }
+                t.params = t.module->params();
+                t.name = t.module->info.name;
+                return t;
+            }
             auto* b = juce::isPositiveAndBelow (i, chain.numEffects()) ? dynamic_cast<Pedalboard*> (&chain.effectAt (i)) : nullptr;
             for (int e = 0; e < chain.numEffects() && b == nullptr && board == "pedalboard"; ++e) b = dynamic_cast<Pedalboard*> (&chain.effectAt (e));
             if (b == nullptr || ! juce::isPositiveAndBelow (k, (int) b->pedals().size())) { t.error = "There is no pedal " + name; return t; }
@@ -506,6 +522,64 @@ juce::var MainView::control (const juce::var& r)
         o->setProperty ("pedals", list);
         o->setProperty ("scenes", scenes);
         o->setProperty ("scene", board->scene() + 1);
+        return done (o);
+    }
+
+    if (what == "bands" || what == "add-band" || what == "remove-band" || what == "put-inside")
+    {
+        if (const auto e = choosePart (true); e.isNotEmpty()) return failed (e);
+        auto& chain = chosenChain();
+        ParametricEq* eq = nullptr;
+        DelayAdvanced* delay = nullptr;
+        for (int i = 0; i < chain.numEffects(); ++i)
+        {
+            if (has (r, "effect") && (int) r["effect"] - 1 != i) continue;
+            if (eq == nullptr) eq = dynamic_cast<ParametricEq*> (&chain.effectAt (i));
+            if (delay == nullptr) delay = dynamic_cast<DelayAdvanced*> (&chain.effectAt (i));
+        }
+        if (what == "put-inside")
+        {
+            if (delay == nullptr) return failed ("There is no advanced delay there: add-effect with the type delayadv");
+            const auto place = (int) r["place"] - 1;
+            if (! juce::isPositiveAndBelow (place, DelayAdvanced::numInside)) return failed ("\"place\" is from 1 to " + juce::String (DelayAdvanced::numInside));
+            if (delay->putInside (place, text (r, "type")) == nullptr && text (r, "type").isNotEmpty()) return failed ("\"" + text (r, "type") + "\" can't go inside a delay");
+            changed();
+            return done();
+        }
+        if (eq == nullptr) return failed ("There is no parametric EQ there: add-effect with the type parameq");
+        if (what == "add-band")
+        {
+            auto kind = (int) tools::Shape::band;
+            if (has (r, "kind"))
+            {
+                kind = -1;
+                for (int k = 0; k < tools::Shape::numKinds; ++k) if (text (r, "kind").equalsIgnoreCase (tools::Shape::names[k])) kind = k;
+                if (kind < 0) return failed ("There is no kind \"" + text (r, "kind") + "\"");
+            }
+            if (! has (r, "hz")) return failed ("Say where, with \"hz\"");
+            if (eq->addBand ((tools::Shape::Kind) kind, (double) r["hz"], has (r, "gain") ? (double) r["gain"] : 0.0, has (r, "width") ? (double) r["width"] : 1.0) == nullptr)
+                return failed ("There is no room for another band");
+        }
+        if (what == "remove-band")
+        {
+            if (eq->band ((int) r["band"] - 1) == nullptr) return failed ("There is no band " + r["band"].toString());
+            eq->removeBand ((int) r["band"] - 1);
+        }
+        if (what != "bands") changed();
+        juce::Array<juce::var> list;
+        for (auto* b : eq->bands())
+        {
+            auto o = object();
+            o->setProperty ("band", b->number + 1);
+            o->setProperty ("kind", b->kind->text());
+            o->setProperty ("on", b->on->isOn());
+            o->setProperty ("hz", b->hz->natural());
+            o->setProperty ("gain", b->gain->natural());
+            o->setProperty ("width", b->width->natural());
+            list.add (juce::var (o.get()));
+        }
+        auto o = object();
+        o->setProperty ("bands", list);
         return done (o);
     }
 
